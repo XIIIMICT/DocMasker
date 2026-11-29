@@ -8,6 +8,12 @@ decision) · `blocked` (external step) · `OPEN` (operator gate).
 
 ## Follow-up remediation — current state
 
+- **Dependency/PG19 baseline — done.** Locked runtime and tooling at the
+  newest stable patches (`lxml` 6.2.0, `ty` 0.0.113, `Bun` 1.4.5 in CI/image,
+  `actionlint` 1.7.12, monitoring images per `infra/compose.monitoring.yaml`);
+  `setuptools>=80,<81` stays pinned for `pkg_resources`. PostgreSQL 19 across
+  stands, CI, nightly and the backup sidecar; the 18→19 volume move is
+  dump/restore only (`docs/OPERATIONS.md` §3, `docs/RUNBOOKS.md`).
 - **A1 bounded placeholder scan — done.** Contract and exact limits:
   `docs/DOCX_SUPPORT.md` §"Demasking input placeholder count"; measured evidence:
   `docs/PERFORMANCE.md` §"Frontend bounded placeholder scan". No runtime

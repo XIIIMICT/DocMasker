@@ -137,7 +137,7 @@ exercises this only on a throwaway schema in a disposable Postgres service
 
 | Volume | Name | Contents | Backup? |
 |---|---|---|---|
-| PostgreSQL data | `dm-postgres-data` (declared in `infra/compose.db.yaml`) | Authoritative job state, leases, attempts, artifact references | **Yes — automated logical dump** |
+| PostgreSQL data | `dm-postgres-data` (declared in `infra/compose.db.yaml`, `PGDATA=/var/lib/postgresql/19/docker`) | Authoritative job state, leases, attempts, artifact references | **Yes — automated logical dump** |
 | Backup dumps | `dm-postgres-backups` (declared in `infra/compose.db.yaml`) | Verified `pg_dump -Fc` files + fingerprint sidecars | Sidecar's own volume; copy off-host separately |
 | Job artifacts | `dm-jobs-data` (declared in `compose.yaml`) | Id-keyed staged inputs/keys, results and the cache spool, shared by `back`/`worker` | **Yes, consistent with the DB — manual copy** |
 | Valkey | none (no persistence, `appendonly no`, `maxmemory 256mb`, `allkeys-lru`) | Disposable cache index only | **No** |
@@ -145,6 +145,16 @@ exercises this only on a throwaway schema in a disposable Postgres service
 A PostgreSQL dump without its referenced artifacts is not a recovery point, and
 an artifact copy without the matching DB rows is not one either
 (ADR-0003 §Migration/backup notes, Brief §2.4).
+
+**PostgreSQL 19 contract.** Server, CI services, nightly smoke and the backup
+sidecar all use `postgres:19-alpine`; `pg_dump` from an older client refuses a
+newer server, so the sidecar must move with the server
+(`docs/RUNBOOKS.md`). A 19 image cannot reuse an 18 data directory: the local
+disposable `dm-postgres` / `dm-pg-test` stands were recreated from a verified
+`pg_dump -Fc` of the 18 stand, then reseeded and migrated to head. On target
+hardware use a backup-first dump/restore or `pg_upgrade` window instead; never
+point 19 at the old PGDATA and never delete `dm-jobs-data` during a major
+upgrade.
 
 The `dm-pgbackup` sidecar (`infra/backup/`, service in `infra/compose.db.yaml`)
 takes a daily verified full dump and runs a weekly restore drill with a real

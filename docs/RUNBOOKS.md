@@ -13,10 +13,11 @@ point — see «Artifact consistency» below.
 
 ## Decision and evidence
 
-- Local and CI PostgreSQL are `postgres:18-alpine`; the authoritative job state
-  lives on the named volume `dm-postgres-data` (`infra/compose.db.yaml`). The
-  artifact spool is a separate recovery point. RPO/RTO below are assumptions,
-  not accepted SLOs; the target-host rehearsal remains OPEN.
+- Local and CI PostgreSQL are `postgres:19-alpine`; the authoritative job state
+  lives on the named volume `dm-postgres-data` at
+  `PGDATA=/var/lib/postgresql/19/docker` (`infra/compose.db.yaml`). The artifact
+  spool is a separate recovery point. RPO/RTO below are assumptions, not
+  accepted SLOs; the target-host rehearsal remains OPEN.
 - **Chosen: `pg_dump -Fc` custom-format sidecar (`dm-pgbackup` in
   `infra/backup/`), not WAL-G / pgBackRest.** WAL-based tools need server-side
   `archive_mode` / `archive_command` and a separate repository; the external
@@ -24,10 +25,19 @@ point — see «Artifact consistency» below.
   archive access is available here, and no point-in-time-recovery requirement
   is documented. At one logical database with a daily RPO, a verified full
   dump is adequate and can be delivered entirely in-repo.
-- Client compatibility: the sidecar image is `postgres:18-alpine`, so `pg_dump`
-  18 can dump both the local 18 stand and an older external server. The reverse
-  (a 14 client against an 18 server) is not supported — hence no generic
-  `postgresql-client` image.
+- Client compatibility: the sidecar image is `postgres:19-alpine`, so `pg_dump`
+  19 can dump the local 19 stand and older external servers. `pg_dump` refuses
+  to dump a server newer than its own major: moving the server to 19 while the
+  sidecar stays on 18 silently breaks daily dumps and weekly drills until the
+  alert fires, so the sidecar base image must move **in the same change** as the
+  server. `-Fc` custom-format dumps stay valid with a client of the same or a
+  newer major; no generic `postgresql-client` image is used.
+- **Volume/major contract:** a 19 server must never be started against an 18
+  `PGDATA` directory. The local disposable stands were recreated from a verified
+  `pg_dump -Fc` of the 18 data; production needs a backup-first maintenance
+  window with dump/restore or `pg_upgrade`, then reseed/migrate to head. Never
+  delete `dm-jobs-data` as part of a PostgreSQL major change — the dump without
+  its referenced artifacts is not a recovery point.
 - **Escalation criteria (reopen the decision):** RPO < 24 h or a PITR/flashback
   requirement; server-side WAL archive or replication-slot access becoming
   available; more than one logical database, or roles/tablespaces that must be

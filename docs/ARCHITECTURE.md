@@ -46,14 +46,15 @@ Key point: **ports and hosts are set once in the root `.env`** and spread into t
 This table is the single source of truth for versions. It separates the
 manifest constraint from the lock-resolved version, the CI version and the
 Docker/production runtime. When a doc mentions a version, it must agree with
-this table. Python 3.15.0 is the current stable release (final 2026-10-09,
-bugfix support until ~2028-10); the backend targets it explicitly.
+this table. Python 3.15.2 is the current patch release (final 2026-10-09,
+bugfix support until ~2028-10); the backend targets the 3.15 series explicitly
+and the uv-managed host interpreter is 3.15.2.
 
 | Component | Manifest constraint | Resolved (lock/host) | CI | Docker / production runtime |
 |---|---|---|---|---|
-| Python | `==3.15.*` (`back/pyproject.toml`, `uv.lock`) | 3.15.0 (uv-managed) | 3.15 (`setup-uv` python-version) | builder `uv:python3.15-alpine`, runtime `python:3.15-alpine` |
-| uv | — | 0.13.8 (host) | `astral-sh/setup-uv@v10.0.1` | `ghcr.io/astral-sh/uv:python3.15-alpine` (floating tag) |
-| Bun | `engines >=1.4` (`front/package.json`) | 1.4.4 (host) | `setup-bun@v2` bun-version `1.4` | `oven/bun:1.4-slim` (build) |
+| Python | `==3.15.*` (`back/pyproject.toml`, `uv.lock`) | 3.15.2 (uv-managed) | 3.15 (`setup-uv` python-version) | builder `uv:python3.15-alpine`, runtime `python:3.15-alpine` |
+| uv | — | 0.13.8 (host) | `astral-sh/setup-uv@v10.4.0` | `ghcr.io/astral-sh/uv:python3.15-alpine` (floating tag) |
+| Bun | `engines >=1.4.x` (`front/package.json`) | 1.4.4 (host), 1.4.5 in CI | `setup-bun@v2.2.0` bun-version `1.4.5` | `oven/bun:1.4.5-slim` (build) |
 | Node.js | — | 26.13.1 (host) | `setup-node@v7` version `26` | `node:26-alpine` (prod runtime, `node:26` in CI) |
 | FastAPI | `>=0.165.0` | 0.165.0 | — | — |
 | natasha | `>=1.6.0` | 1.6.0 | — | — |
@@ -63,19 +64,21 @@ bugfix support until ~2028-10); the backend targets it explicitly.
 | pydantic / pydantic-settings | `>=2.16.3` (settings) | 2.14.4 / 2.16.3 | — | — |
 | py-yaml12 | `>=0.2.1` | 0.2.1 | — | — |
 | granian | `>=2.8.9` | 2.8.9 | — | ASGI server in both Docker stages |
-| setuptools | `>=80.0.0,<81` | 80.10.2 | — | — |
+| setuptools | `>=80.0.0,<81` | 80.10.2 | — | hard pin: `pkg_resources` for natasha→pymorphy2 |
+| lxml | `>=6.0.0` | 6.2.0 | — | untrusted OOXML parsing; security fix in 6.2.0 |
 | ruff | `>=0.17.6` | 0.17.6 | — | — |
-| ty | `>=0.0.107` | 0.0.107 | — | — |
+| ty | `>=0.0.107` | 0.0.113 | — | — |
 | pytest / pytest-asyncio / pytest-cov | `>=9.2.0` / `>=1.4.0` / `>=7.1.0` | 9.2.0 / 1.5.0 / 7.1.0 | — | — |
 | Next.js | `16.4.6` (pinned) | 16.4.6 | — | — |
 | React / ReactDOM | `19.3.1` (pinned) | 19.3.1 | — | — |
 | @heroui/react, @heroui/styles | `^3.2.8` | 3.2.8 | — | — |
 | docx-preview | `^0.4.1` | 0.4.1 | — | — |
 | jszip | `^3.10.2` | 3.10.2 | — | — |
-| undici | `^8.13.1` | 8.13.1 | — | — |
+| undici | `^8.14.0` | 8.14.0 | — | — |
 | Tailwind CSS / @tailwindcss/postcss | `^4.3.5` | 4.3.5 | — | — |
 | TypeScript | `^7.0.2` | 7.0.2 | — | — |
-| oxlint / oxfmt | `^1.94.0` / `^0.79.0` | 1.94.0 / 0.79.0 | — | — |
+| @types/node / @types/react | `^26.6.11` / `^19.3.3` | 26.6.11 / 19.3.3 | — | — |
+| oxlint / oxfmt | `^1.95.0` / `^0.80.0` | 1.95.0 / 0.80.0 | — | — |
 | @playwright/test | `^1.65.1` | 1.65.1 | — | — |
 
 ### Current deployment exceptions
@@ -323,7 +326,7 @@ thresholds are marked as such.
 
 The backup sidecar `dm-pgbackup` (`infra/backup/`, service declared in
 `infra/compose.db.yaml`, started with `just backup-stand`) is a separate
-`postgres:18-alpine` + python3-stdlib container: daily `pg_dump -Fc` into the
+`postgres:19-alpine` + python3-stdlib container: daily `pg_dump -Fc` into the
 private volume `dm-postgres-backups` and a weekly restore drill into a scratch
 database with a fingerprint assertion. It exposes only a narrow `dm_pg_backup_*`
 endpoint on `pgbackup:9113`, scraped as `docmasker-pg-backup`; its dashboard is

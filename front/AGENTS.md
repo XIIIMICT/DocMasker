@@ -11,8 +11,8 @@ Never edit either by hand; CI checks both for freshness.
 ## Stack and commands (from `front/`)
 
 Next 16.4.6 / React 19.3.1 / HeroUI **3.2.8 (v3 only)** / Tailwind 4, Bun ≥1.4.3
-for `bun check`, Node 26 in the production container. **Exact versions are in
-`bun.lock`**, not in `package.json` ranges.
+for `bun check` (CI and the build image pin 1.4.5), Node 26 in the production
+container. **Exact versions are in `bun.lock`**, not in `package.json` ranges.
 
 | What                         | Command                                                                                 |
 | ---------------------------- | --------------------------------------------------------------------------------------- |

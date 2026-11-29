@@ -18,7 +18,7 @@ x-back-env: &back-env
 
 services:
   postgres:
-    image: postgres:18-alpine
+    image: postgres:19-alpine
     environment:
       POSTGRES_USER: dm
       POSTGRES_PASSWORD: ci_password

@@ -15,8 +15,8 @@ jobs:
     runs-on: ubuntu-24.04
     if: github.event_name == 'pull_request'
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/dependency-review-action@v5
+      - uses: actions/checkout@v7.0.1
+      - uses: actions/dependency-review-action@v5.0.1
         with:
           # Block a PR that introduces a known-vulnerable package. Licence
           # denylist is deliberately not shared with ReportCollector: DocMasker's

@@ -29,9 +29,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - name: Validate GitHub Actions
-        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
+        run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
       - name: Validate Compose
         run: |
           cp .env.example .env
@@ -64,7 +64,7 @@ jobs:
       CACHE_KEY_SECRET: ci-only-cache-secret-32-chars-long
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: dm
           POSTGRES_PASSWORD: ci_password
@@ -80,7 +80,7 @@ jobs:
           --health-cmd "valkey-cli ping"
           --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: "3.15"
@@ -96,7 +96,7 @@ jobs:
         run: uv run --no-sync alembic upgrade head
       - name: Masking + PostgreSQL integration tests with full coverage
         run: uv run --no-sync pytest -q --cov=src --cov-branch --cov-fail-under=80 --cov-report=term --cov-report=xml:coverage.xml --junitxml=test-results.xml --durations=10
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: nightly-backend-reports
@@ -114,13 +114,13 @@ jobs:
       run:
         working-directory: front
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@v7.0.1
+      - uses: oven-sh/setup-bun@v2.2.0
         with:
           # Exact pin shared with ci.yaml: patch drift must not change the
           # coverage output or the 65% gate between a PR and a nightly run.
-          bun-version: "1.4.4"
-      - uses: actions/setup-node@v7
+          bun-version: "1.4.5"
+      - uses: actions/setup-node@v7.1.0
         with:
           node-version: "26"
       - run: bun install --frozen-lockfile
@@ -134,7 +134,7 @@ jobs:
       - run: bun test --coverage --coverage-reporter=lcov
       - name: Enforce frontend coverage threshold
         run: bun scripts/check-coverage.mjs 65
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: nightly-frontend-coverage
@@ -146,7 +146,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: "3.15"
@@ -154,10 +154,10 @@ jobs:
           cache-dependency-glob: back/uv.lock
       - run: uv sync --locked
         working-directory: back
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@v2.2.0
         with:
-          bun-version: "1.4.4"
-      - uses: actions/setup-node@v7
+          bun-version: "1.4.5"
+      - uses: actions/setup-node@v7.1.0
         with:
           node-version: "26"
       - run: bun install --frozen-lockfile
@@ -170,17 +170,17 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.4.0
         with:
           python-version: "3.15"
           enable-cache: true
           cache-dependency-glob: back/uv.lock
-      - uses: oven-sh/setup-bun@v2
+      - uses: oven-sh/setup-bun@v2.2.0
         with:
           # Same exact pin as ci.yaml: patch drift must not change audit or
           # freshness results between a PR run and a nightly run.
-          bun-version: "1.4.4"
+          bun-version: "1.4.5"
       - name: Install frontend lockfile for bun audit
         working-directory: front
         run: bun install --frozen-lockfile
@@ -222,7 +222,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
           echo "Report-only by policy: these exit codes never fail the job."
           exit 0
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: nightly-dependency-reports
@@ -238,7 +238,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
         with:
           # The FULL history: a secret that was committed and then deleted is
           # still in every clone, so a shallow scan would miss exactly the
@@ -261,16 +261,16 @@ jobs:
       # production URL. No deployment endpoint is hardcoded anywhere.
       E2E_BASE_URL: http://127.0.0.1:15001
     steps:
-      - uses: actions/checkout@v7
-      - uses: oven-sh/setup-bun@v2
+      - uses: actions/checkout@v7.0.1
+      - uses: oven-sh/setup-bun@v2.2.0
         with:
-          bun-version: "1.4.4"
-      - uses: actions/setup-node@v7
+          bun-version: "1.4.5"
+      - uses: actions/setup-node@v7.1.0
         with:
           node-version: "26"
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@v4.4.1
       - name: Build backend
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@v7.4.0
         with:
           context: ./back
           target: prod
@@ -280,7 +280,7 @@ jobs:
           cache-from: type=gha,scope=back-nightly
           cache-to: type=gha,mode=max,scope=back-nightly
       - name: Build frontend
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@v7.4.0
         with:
           context: ./front
           target: prod
@@ -310,7 +310,7 @@ jobs:
       - name: Collect container logs
         if: always()
         run: docker compose -f infra/compose.ci.yaml logs --no-color > container-logs.txt
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7.0.2
         if: always()
         with:
           name: nightly-browser-and-container-reports
@@ -343,7 +343,7 @@ jobs:
       CACHE_KEY_SECRET: ci-only-cache-secret-32-chars-long
     services:
       postgres:
-        image: postgres:18-alpine
+        image: postgres:19-alpine
         env:
           POSTGRES_USER: dm
           POSTGRES_PASSWORD: ci_password
@@ -353,12 +353,12 @@ jobs:
           --health-cmd "pg_isready -U dm -d dm_migration_smoke"
           --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7.0.1
       - name: Prepare root .env for Compose (synthetic values only)
         run: cp .env.example .env
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@v4.4.1
       - name: Build the prod backend image
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@v7.4.0
         with:
           context: ./back
           target: prod
@@ -368,7 +368,7 @@ jobs:
       - name: Create throwaway schema
         shell: bash
         run: |
-          docker run --rm --network host postgres:18-alpine sh -c \
+          docker run --rm --network host postgres:19-alpine sh -c \
             'PGPASSWORD=ci_password psql -h 127.0.0.1 -p 15434 -U dm -d dm_migration_smoke -v ON_ERROR_STOP=1 -c "CREATE SCHEMA dm_migration_smoke"'
       - name: Preflight and current revision before migration
         shell: bash
@@ -389,5 +389,5 @@ jobs:
         if: always()
         shell: bash
         run: |
-          docker run --rm --network host postgres:18-alpine sh -c \
+          docker run --rm --network host postgres:19-alpine sh -c \
             'PGPASSWORD=ci_password psql -h 127.0.0.1 -p 15434 -U dm -d dm_migration_smoke -v ON_ERROR_STOP=1 -c "DROP SCHEMA IF EXISTS dm_migration_smoke CASCADE"'

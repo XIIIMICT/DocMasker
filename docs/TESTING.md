@@ -221,7 +221,7 @@ conductor. The placeholder credentials below are deliberately not real:
 ```sh
 docker run -d --name dm-drill-pg-YYYYMMDD --label dm.drill=disposable \
   -e POSTGRES_USER=<user> -e POSTGRES_PASSWORD=<synthetic> \
-  -e POSTGRES_DB=dm_drill_YYYYMMDD -p 127.0.0.1:15533:5432 postgres:18-alpine
+  -e POSTGRES_DB=dm_drill_YYYYMMDD -p 127.0.0.1:15533:5432 postgres:19-alpine
 uv run --directory back python -m src.scripts.operational_drills \
   --database-url "postgresql+psycopg://<user>:<synthetic>@127.0.0.1:15533/dm_drill_YYYYMMDD" \
   --pg-container dm-drill-pg-YYYYMMDD \
@@ -290,7 +290,7 @@ just migrate                  # explicit migration step; just revision "msg" for
 # Config checks (CI `config` job)
 docker compose --profile prod --profile dev config --quiet
 docker compose -f infra/compose.ci.yaml config --quiet
-docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.7 -color
+docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
 
 # Quality gates from §3, then e2e against the dev stack (§4)
 
