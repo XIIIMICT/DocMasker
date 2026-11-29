@@ -145,7 +145,7 @@ feature/*   ← from dev: granular conventional commits (Why/What/Verified)
 |---|---|
 | `config` | actionlint + `docker compose config` for `prod`/`dev` and `infra/compose.ci.yaml` |
 | `back` | locked uv sync, ruff check/format, ty, legacy mask-path AST guard, pytest with branch coverage (real PostgreSQL + Valkey integration via job services; artifact: coverage + JUnit) |
-| `front` | Bun **1.4.4 pinned** + Node 26, `next typegen`, `gen:labels` + freshness check, typecheck, oxlint, oxfmt `--check`, `bun test --coverage` + `scripts/check-coverage.mjs` gate |
+| `front` | Bun **1.4.5 pinned** + Node 26, `next typegen`, `gen:labels` + freshness check, typecheck, oxlint, oxfmt `--check`, `bun test --coverage` + `scripts/check-coverage.mjs` gate |
 | `openapi-contract` | locked uv sync + pinned Bun/Node, `gen:openapi --check` against the in-process schema export (fails on a stale generated declaration) |
 | `secrets` | gitleaks over the full history (`fetch-depth: 0`); findings are reported, never allowlisted away |
 | `production` | needs `config`+`back`+`front`; builds the prod images once, boots `back`+`worker`+`front` via `infra/compose.ci.yaml`, lists the smoke tests explicitly, runs Playwright `smoke`, exports images on a `v*` tag |
@@ -181,9 +181,9 @@ expensive run already in progress.
 
 | Job | What | Artifact (7-day retention) |
 |---|---|---|
-| `Nightly workflow and Compose validation` | pinned `rhysd/actionlint:1.7.7`, both compose configs, internal port bindings | — |
-| `Nightly backend coverage` | locked uv on Python 3.15, ruff/ty/legacy guard, Alembic on disposable PostgreSQL 18 + Valkey 8, full pytest with ≥80% branch coverage; sets `TEST_DATABASE_URL` and `DATABASE_URL` (Alembic) plus `TEST_VALKEY_URL` | `nightly-backend-reports` (coverage.xml, JUnit XML, coverage-data) |
-| `Nightly frontend coverage` | pinned Bun 1.4.4 + Node 26, typegen and generated-file freshness, typecheck/lint/format, `bun test --coverage` + `scripts/check-coverage.mjs 65` | `nightly-frontend-coverage` (lcov) |
+| `Nightly workflow and Compose validation` | pinned `rhysd/actionlint:1.7.12`, both compose configs, internal port bindings | — |
+| `Nightly backend coverage` | locked uv on Python 3.15, ruff/ty/legacy guard, Alembic on disposable PostgreSQL 19 + Valkey 8, full pytest with ≥80% branch coverage; sets `TEST_DATABASE_URL` and `DATABASE_URL` (Alembic) plus `TEST_VALKEY_URL` | `nightly-backend-reports` (coverage.xml, JUnit XML, coverage-data) |
+| `Nightly frontend coverage` | pinned Bun 1.4.5 + Node 26, typegen and generated-file freshness, typecheck/lint/format, `bun test --coverage` + `scripts/check-coverage.mjs 65` | `nightly-frontend-coverage` (lcov) |
 | `Nightly OpenAPI freshness` | `gen:openapi --check` against the in-process schema export | — |
 | `Nightly dependency security and freshness (report-only)` | `pip-audit` on the exported **locked runtime** set (`uv export --no-dev` + `--no-deps`), `bun audit`, `uv tree --outdated`, `bun outdated` | `nightly-dependency-reports` (JSON/text + exit codes) |
 | `Nightly gitleaks (existing green gate)` | full-history gitleaks, reused verbatim from `ci.yaml` | — (summary only) |

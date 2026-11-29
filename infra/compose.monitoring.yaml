@@ -16,7 +16,7 @@
 services:
   alloy:
     container_name: dm-alloy
-    image: grafana/alloy:v1.17.1
+    image: grafana/alloy:v1.22.0
     restart: unless-stopped
     command: [run, /etc/alloy/config.alloy, --server.http.listen-addr=0.0.0.0:12345]
     environment:
@@ -54,7 +54,7 @@ services:
 
   prometheus:
     container_name: dm-prometheus
-    image: prom/prometheus:v3.6.0
+    image: prom/prometheus:v3.16.0
     restart: unless-stopped
     # entrypoint.sh renders the config and prepends --config.file=/tmp/prometheus.yml;
     # all flags below are passed through as "$@".
@@ -88,7 +88,7 @@ services:
 
   alertmanager:
     container_name: dm-alertmanager
-    image: prom/alertmanager:v0.28.1
+    image: prom/alertmanager:v0.35.1
     restart: unless-stopped
     environment:
       SUPPORT_MAIL: ${SUPPORT_MAIL:-}
@@ -109,7 +109,7 @@ services:
 
   grafana:
     container_name: dm-grafana
-    image: grafana/grafana:13.1-slim
+    image: grafana/grafana:13.3.2-slim
     restart: unless-stopped
     environment:
       GF_SECURITY_ADMIN_USER: ${GF_SECURITY_ADMIN_USER:?GF_SECURITY_ADMIN_USER is required — set it in .env}

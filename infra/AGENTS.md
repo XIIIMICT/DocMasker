@@ -37,8 +37,11 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   ports), never load the developer's `.env`, and the `jobs-data` volume is
   mounted into `back` and `worker`. CI boots `back worker front` with
   `--wait --wait-timeout 180` after the infra healthchecks pass.
-- Two private volumes: `postgres-data` (`dm-postgres-data`) holds the
-  authoritative job state and **must be backed up**; `jobs-data`
+- Two private volumes: `postgres-data` (`dm-postgres-data`, PGDATA
+  `/var/lib/postgresql/19/docker` on PostgreSQL 19) holds the authoritative job
+  state and **must be backed up**; a 19 image must never be pointed at an 18
+  data directory — recreate the volume with a dump/restore or `pg_upgrade`
+  (`docs/RUNBOOKS.md`); `jobs-data`
   (`dm-jobs-data`) holds id-keyed input/result artifacts (`JOBS_DIR=/app/jobs`),
   shared by `back` and `worker` only. Neither is published. PostgreSQL does
   **not** make local files distributed — multi-host workers need a shared or
@@ -153,4 +156,4 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   `TODO.md`, never claim it is active.
 - `docker compose --profile prod --profile dev config --quiet` and
   `docker compose -f infra/compose.ci.yaml config --quiet` must stay green;
-  actionlint via `rhysd/actionlint:1.7.7` must pass after workflow edits.
+  actionlint via `rhysd/actionlint:1.7.12` must pass after workflow edits.
