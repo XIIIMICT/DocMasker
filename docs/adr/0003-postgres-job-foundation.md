@@ -58,6 +58,9 @@ Baseline facts verified on this host (2026-11-24):
   allowed equivalent to the async baseline.
 - **PostgreSQL 18** (`postgres:18-alpine`) and **Valkey 8**
   (`valkey/valkey:8-alpine`) as Compose services for prod, dev and CI.
+  Historical decision as recorded above; since 2026-11-29 the Compose services
+  and backup sidecar use `postgres:19-alpine` (`docs/OPERATIONS.md`). The ADR is
+  kept as the original decision record; current pins live in Compose.
 - **Artifacts stay on a private shared volume** (filesystem spool). PostgreSQL
   coordinates workers; the volume is the storage boundary. Multi-host
   horizontal scaling needs an object-store adapter — explicitly out of scope
