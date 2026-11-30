@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from src.scripts.check_migration_target import main, resolve_target, validate_image_pin
+from src.scripts.check_migration_target import DEFAULT_LOCAL_IMAGE, main, resolve_target, validate_image_pin
 
 _ENVVARS = (
     "DATABASE_URL",
@@ -115,11 +115,30 @@ def test_missing_compose_database_fails(clean_env: pytest.MonkeyPatch, capsys: p
     assert "POSTGRES_DB is required" in capsys.readouterr().err
 
 
-@pytest.mark.parametrize("image", ["", "ghcr.io/example/dm-back", "ghcr.io/example/dm-back:latest", ":latest"])
-def test_image_pin_rejects_ambiguous_images(clean_env: pytest.MonkeyPatch, image: str) -> None:
+def test_missing_image_pin_uses_freshly_rebuilt_local_image(clean_env: pytest.MonkeyPatch) -> None:
+    assert validate_image_pin(dict(os.environ)) == DEFAULT_LOCAL_IMAGE
+
+
+@pytest.mark.parametrize(
+    "image",
+    ["ghcr.io/example/dm-back", "ghcr.io/example/dm-back:latest", ":latest"],
+)
+def test_explicit_image_pin_rejects_ambiguous_images(clean_env: pytest.MonkeyPatch, image: str) -> None:
     clean_env.setenv("DM_BACK_IMAGE", image)
     with pytest.raises(ValueError, match="DM_BACK_IMAGE"):
         validate_image_pin(dict(os.environ))
+
+
+def test_default_local_latest_passes_preflight_with_confirmed_db(
+    clean_env: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _compose_env(clean_env)
+    clean_env.setenv("DM_BACK_IMAGE", "")
+    clean_env.setenv("ALLOW_LOCAL_DB", "1")
+    assert main() == 0
+    out, err = capsys.readouterr()
+    assert f"image           : {DEFAULT_LOCAL_IMAGE} (locally rebuilt by just migrate-docker)" in out
+    assert err == ""
 
 
 @pytest.mark.parametrize(

@@ -44,9 +44,11 @@ Aggregators: `just lint`, `just typecheck`, `just test`, `just e2e`.
 Database recipes: `just db-stand`, `just seed`, `just migrate` (legacy host),
 `just migrate-docker`, `just migrate-docker-current`, `just revision "msg"`.
 Integration tests need the stand (`just db-stand` + `just seed`) and
-`TEST_DATABASE_URL` / `TEST_VALKEY_URL`. The Docker migration recipes require
-`DM_BACK_IMAGE` pinned to the deployed tag/digest and a preflight-confirmed
-target (`ALLOW_LOCAL_DB=1` for local/disposable stands).
+`TEST_DATABASE_URL` / `TEST_VALKEY_URL`. The Docker migration recipes rebuild
+`docmasker-back:latest` from the current tree first (no tag needed locally);
+`DM_BACK_IMAGE` is optional for registry-pinned releases. All migrations still
+require a preflight-confirmed target (`ALLOW_LOCAL_DB=1` for local/disposable
+stands).
 
 ### Back
 

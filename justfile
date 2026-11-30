@@ -65,18 +65,22 @@ seed:
 migrate:
     uv run --directory back alembic upgrade head
 
-# One-off migration from the exact deployed prod image (DM_BACK_IMAGE, never
-# latest). Preflight prints host/port/schema and refuses an ambiguous local
-# target unless ALLOW_LOCAL_DB=1; no password is printed. `-e DATABASE_URL`
-# forwards an explicit URL only when set in the environment. `--no-deps`
-# keeps worker/front out of the one-off container. See docs/OPERATIONS.md §2.
+# One-off migration in the prod backend image. By default we rebuild
+# docmasker-back:latest from the current tree first, so the migration always
+# uses the same code as `just prod-build` without a manual image tag. Set
+# DM_BACK_IMAGE to a release tag/digest only when migrating against a
+# registry-pinned deployment. Preflight prints host/port/schema and refuses an
+# ambiguous local target unless ALLOW_LOCAL_DB=1; no password is printed.
+# `--no-deps` keeps worker/front out of the one-off container.
 migrate-docker:
     uv run --no-sync --directory back python -m src.scripts.check_migration_target
+    docker compose -f compose.yaml --profile prod build back
     docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod run --rm --no-deps -T -e DATABASE_URL back alembic upgrade head
 
 # Read-only counterpart of `migrate-docker`: current revision before/after.
 migrate-docker-current:
     uv run --no-sync --directory back python -m src.scripts.check_migration_target
+    docker compose -f compose.yaml --profile prod build back
     docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod run --rm --no-deps -T -e DATABASE_URL back alembic current
 
 # Новая ревизия Alembic: just revision "описание"
