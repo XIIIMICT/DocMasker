@@ -46,10 +46,12 @@ runtime dependency.
 
 ## One-off Docker migrations — target-host gate OPEN
 
-- Deployments migrate from the **same pinned prod image** as the app:
-  `just migrate-docker` / `just migrate-docker-current` via
-  `infra/compose.migrate.yaml` with `--no-deps` and `DM_BACK_IMAGE` set to a
-  release tag/digest, never `latest`. No second migrate image, no new secret
+- Deployments migrate in the **freshly rebuilt local prod image**:
+  `just migrate-docker` / `just migrate-docker-current` rebuild
+  `docmasker-back:latest` from the current tree via `--profile prod build back`,
+  then run one-off Alembic through `infra/compose.migrate.yaml` with `--no-deps`.
+  `DM_BACK_IMAGE` is optional and only for registry-pinned releases (explicit
+  `latest` pins are still rejected). No second migrate image, no new secret
   store; the root `.env` stays the only credential source.
 - `back/src/scripts/check_migration_target.py` is a loud, stdlib-only preflight:
   target host/port/database/schema/image, never a password; `DATABASE_URL` wins
@@ -176,7 +178,7 @@ passes, not target-hardware gates. Remaining, all OPEN in
   local SYNTHETIC fixtures were measured);
 - backup/restore on the authorized host with the real RO-mounted private config
   and named volumes, plus a configured off-host destination;
-- pinned-image migration rehearsal on the deployed schema;
+- migration rehearsal on the deployed schema (pinned registry image when applicable);
 - clean-install → migration → prod-image build → Compose health → e2e repeated
   on the target machine.
 

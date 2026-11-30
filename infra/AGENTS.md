@@ -20,7 +20,9 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   `0002_staging_recovery`, and verifies the `jobs` table) before starting the
   app. `just migrate` applies migrations without seeding (legacy host path);
   `just revision "msg"` creates an Alembic revision. Deployment migrations use
-  `just migrate-docker` from the pinned image — see `docs/OPERATIONS.md` §2.2.
+  `just migrate-docker`, which rebuilds `docmasker-back:latest` from the current
+  tree; `DM_BACK_IMAGE` is optional for registry-pinned releases — see
+  `docs/OPERATIONS.md` §2.2.
 - `infra/compose.monitoring.yaml` is included with **no profiles**: alloy is
   always started (`just monitoring`, external Loki), the rest is selected by
   `just monitoring-stand`. Every published monitoring/admin port is bound to

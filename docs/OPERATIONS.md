@@ -76,13 +76,16 @@ runs. `POSTGRES_PASSWORD` is read from the same components in both places.
 ### 2.2 One-off Docker migration (deployment path)
 
 The prod backend image already contains Alembic, `migrations/` and
-`alembic.ini`; no Dockerfile change and no second migrate image. The image
-**must be the exact pinned image deployed as `back`/`worker`**, never `latest`
-(the cached `docmasker-back:latest` on a host can be stale and lack Alembic).
-`infra/compose.migrate.yaml` requires `DM_BACK_IMAGE` and the preflight rejects
-untagged/`:latest` pins. Set `DM_BACK_IMAGE=ghcr.io/<owner>/dm-back:<release-tag-or-sha>`
-in the root `.env` or the operator shell; it is not a secret — DB credentials
-stay in the root `.env` (no new secret store, no GitHub Secrets for prod DB).
+`alembic.ini`; no Dockerfile change and no second migrate image. By default
+`just migrate-docker` **rebuilds `docmasker-back:latest` from the current tree**
+immediately before the one-off container, so the local `latest` tag is always
+fresh and matches `just prod-build`. No `DM_BACK_IMAGE` is needed for local or
+single-host development. For a registry-pinned deployment, set
+`DM_BACK_IMAGE=ghcr.io/<owner>/dm-back:<release-tag-or-sha>` in the root `.env`
+or the operator shell; an explicit untagged/`:latest` pin is still rejected by
+the preflight because a cached registry `latest` may be stale. `DM_BACK_IMAGE`
+is not a secret — DB credentials stay in the root `.env` (no new secret store,
+no GitHub Secrets for prod DB).
 
 The preflight (`back/src/scripts/check_migration_target.py`) prints target
 host, port, database, schema and image — **never a password** — and refuses an
@@ -97,7 +100,8 @@ reachability from *inside* the one-off container.
 Maintenance sequence (announce the window; stop writers before DDL):
 
 ```sh
-# from the repository root, with DM_BACK_IMAGE pinned to the deployed image
+# from the repository root; locally the image is rebuilt fresh by each recipe,
+# or set DM_BACK_IMAGE to the pinned registry image for a release deployment
 just migrate-docker-current          # read-only: revision before
 docker compose --profile prod stop worker back   # skip if the stack is not up yet
 just migrate-docker                  # one-off `alembic upgrade head`
@@ -109,6 +113,7 @@ The recipes run exactly:
 
 ```sh
 uv run --no-sync --directory back python -m src.scripts.check_migration_target
+docker compose -f compose.yaml --profile prod build back
 docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
   run --rm --no-deps -T -e DATABASE_URL back alembic upgrade head
 ```
