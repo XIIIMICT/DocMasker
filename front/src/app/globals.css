@@ -350,10 +350,21 @@ html {
 
 .docx-review__step-navigation {
     display: flex;
+    flex: none;
     justify-content: space-between;
+    align-items: center;
     gap: 0.75rem;
     padding: 0.9rem 1rem 1rem;
     border-top: 1px solid var(--border-subtle);
+    background: var(--surface);
+    z-index: 1;
+}
+
+.docx-review__step-count {
+    color: var(--text-secondary);
+    font-size: 0.78rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
 }
 
 .docx-review__step-summary {

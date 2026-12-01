@@ -500,9 +500,6 @@ export function DocxReviewWorkspace({
                                         {review.includeAmounts ? "включена" : "выключена"}. Все
                                         решения сохранены.
                                     </p>
-                                    <Button variant="primary" fullWidth onPress={() => goToStep(2)}>
-                                        К проверке предложений <span aria-hidden="true">→</span>
-                                    </Button>
                                 </div>
                             ) : null}
                             {activeStep === 2 ? (
@@ -1175,21 +1172,6 @@ export function DocxReviewWorkspace({
                                                   : "Все решения готовы. Сформируйте предпросмотр кнопкой в верхней панели."}
                                         </p>
                                     </div>
-                                    <nav
-                                        className="docx-review__step-navigation"
-                                        aria-label="Переход между шагами"
-                                    >
-                                        <Button variant="secondary" onPress={() => goToStep(1)}>
-                                            <span aria-hidden="true">←</span> Шаг 1
-                                        </Button>
-                                        <Button
-                                            variant="primary"
-                                            {...disabledProps(pending > 0)}
-                                            onPress={() => goToStep(3)}
-                                        >
-                                            Шаг 3 <span aria-hidden="true">→</span>
-                                        </Button>
-                                    </nav>
                                 </>
                             ) : null}
                             {activeStep === 3 ? (
@@ -1216,15 +1198,41 @@ export function DocxReviewWorkspace({
                                         }
                                         . Просмотрите итоговый DOCX слева перед сохранением.
                                     </p>
-                                    <Button
-                                        variant="secondary"
-                                        fullWidth
-                                        onPress={() => goToStep(2)}
-                                    >
-                                        <span aria-hidden="true">←</span> Вернуться к предложениям
-                                    </Button>
                                 </div>
                             ) : null}
+                            <nav
+                                className="docx-review__step-navigation"
+                                aria-label="Переход между шагами"
+                            >
+                                {activeStep === 1 ? (
+                                    <>
+                                        <span className="docx-review__step-count">ШАГ 1 ИЗ 3</span>
+                                        <Button variant="primary" onPress={() => goToStep(2)}>
+                                            К шагу 2 <span aria-hidden="true">→</span>
+                                        </Button>
+                                    </>
+                                ) : activeStep === 2 ? (
+                                    <>
+                                        <Button variant="secondary" onPress={() => goToStep(1)}>
+                                            <span aria-hidden="true">←</span> Шаг 1
+                                        </Button>
+                                        <Button
+                                            variant="primary"
+                                            {...disabledProps(pending > 0)}
+                                            onPress={() => goToStep(3)}
+                                        >
+                                            Шаг 3 <span aria-hidden="true">→</span>
+                                        </Button>
+                                    </>
+                                ) : (
+                                    <>
+                                        <Button variant="secondary" onPress={() => goToStep(2)}>
+                                            <span aria-hidden="true">←</span> Шаг 2
+                                        </Button>
+                                        <span className="docx-review__step-count">ШАГ 3 ИЗ 3</span>
+                                    </>
+                                )}
+                            </nav>
                         </>
                     )}
                 </Card>
