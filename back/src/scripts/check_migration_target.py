@@ -4,8 +4,7 @@ Preflight for the one-off Docker Alembic migration.
 Prints the target host/port/database/schema (never a password) and refuses an
 ambiguous local target unless ``ALLOW_LOCAL_DB=1`` confirms it. By default the
 migration recipes rebuild ``docmasker-back:latest`` from the current tree, so
-``latest`` is safe locally; an explicit ``DM_BACK_IMAGE`` must still be a
-non-``latest`` tag or digest of the deployed release image.
+``latest`` is safe: there is no image version parameter.
 """
 
 from __future__ import annotations
@@ -19,7 +18,6 @@ from typing import TextIO
 from urllib.parse import parse_qsl, urlsplit
 
 DEFAULT_PORT = 5432
-DEFAULT_LOCAL_IMAGE = "docmasker-back:latest"
 LOCAL_HOSTS = frozenset({"localhost", "127.0.0.1", "::1", "postgres", "db", "dm-postgres", "host.docker.internal"})
 SEARCH_PATH_RE = re.compile(r"(?:search_path|currentSchema)\s*=\s*([^\s,;]+)", re.IGNORECASE)
 
@@ -103,26 +101,6 @@ def resolve_target(env: Mapping[str, str]) -> MigrationTarget:
     return target_from_url(explicit) if explicit else target_from_compose(env)
 
 
-def validate_image_pin(env: Mapping[str, str]) -> str:
-    """Use the freshly rebuilt local image, or validate an explicit release pin."""
-    image = env.get("DM_BACK_IMAGE", "").strip()
-    if not image:
-        # `just migrate-docker` rebuilds this image from the current tree
-        # immediately before the one-off container, so it cannot be stale.
-        return DEFAULT_LOCAL_IMAGE
-    name = image.rsplit("/", 1)[-1]
-    if "@sha256:" in name:
-        return image
-    if ":" not in name:
-        msg = "DM_BACK_IMAGE needs an explicit tag or digest, never an untagged image"
-        raise ValueError(msg)
-    tag = name.rsplit(":", 1)[1]
-    if not tag or tag.lower() == "latest":
-        msg = "DM_BACK_IMAGE must never resolve to `:latest` (the cached image may be stale)"
-        raise ValueError(msg)
-    return image
-
-
 def render(env: Mapping[str, str], stdout: TextIO, stderr: TextIO) -> int:
     """Print the target and return 0 only when the migration target is safe."""
     try:
@@ -132,24 +110,14 @@ def render(env: Mapping[str, str], stdout: TextIO, stderr: TextIO) -> int:
         return 1
 
     errors: list[str] = []
-    try:
-        image = validate_image_pin(env)
-    except ValueError as exc:
-        image = "<invalid>"
-        errors.append(str(exc))
-
     stdout.write("Docker migration preflight (credentials are never printed)\n")
     stdout.write(f"  target host     : {target.host}\n")
     stdout.write(f"  target port     : {target.port}\n")
     stdout.write(f"  target database : {target.database}\n")
     stdout.write(f"  target schema   : {target.schema}\n")
     stdout.write(f"  target source   : {target.source}\n")
-    image_source = (
-        "DM_BACK_IMAGE (pinned deployed image)"
-        if env.get("DM_BACK_IMAGE", "").strip()
-        else "locally rebuilt by just migrate-docker"
-    )
-    stdout.write(f"  image           : {image} ({image_source})\n")
+    # The image is rebuilt from the current tree by the just recipe; there is
+    # no version parameter to print or validate.
     if target.is_local and env.get("ALLOW_LOCAL_DB") != "1":
         errors.append(
             "Ambiguous LOCAL database target; confirm the disposable/local stand with ALLOW_LOCAL_DB=1 "

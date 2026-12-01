@@ -223,7 +223,6 @@ ALLOW_SEED=1 ALLOW_LOCAL_DB=1 just seed-docker           # additive, no --reset
 ALLOW_SEED=1 ALLOW_LOCAL_DB=1 just seed-docker
 
 # Static gates after any Compose/workflow change
-DM_BACK_IMAGE=ghcr.io/example/dm-back:v0.0.0 \
   docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod config --quiet
 docker compose --profile prod --profile dev config --quiet
 docker compose -f infra/compose.ci.yaml config --quiet

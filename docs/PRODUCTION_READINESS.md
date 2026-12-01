@@ -14,7 +14,7 @@ off-host copy and migration-window details are in `docs/RUNBOOKS.md`.
 |---|---|---|---|
 | 1 | Clean install | `cp .env.example .env` with host values; `just deps` green; no credentials or real exception values in git | **OPEN — operator only** |
 | 2 | Private config mount | `back/config/masking/exceptions.yaml` present, RO-mounted into `back`/`worker`; only its digest is recorded, never its values | **OPEN — operator only** |
-| 3 | Migration from empty DB | `just db-stand` → `just seed` (applies Alembic to head); deployments use `just migrate-docker` / `just migrate-docker-current`, which rebuild `docmasker-back:latest` from the current tree (`DM_BACK_IMAGE` optional for pinned releases). Verify `alembic current` at head, the `jobs` table and `jobs.staging_until` (`docs/OPERATIONS.md` §2) | **OPEN — operator only** |
+| 3 | Migration from empty DB | `just db-stand` → `just seed` (applies Alembic to head); deployments use `just migrate-docker` / `just migrate-docker-current`, which always rebuild `docmasker-back:latest` from the current tree. Verify `alembic current` at head, the `jobs` table and `jobs.staging_until` (`docs/OPERATIONS.md` §2) | **OPEN — operator only** |
 | 4 | Prod image build | `docker compose -f infra/compose.ci.yaml build`; images `dm-back:ci` / `dm-front:ci` (or host equivalents) built from the exact commit | **OPEN — operator only** |
 | 5 | Compose health | `up -d --no-build --wait --wait-timeout 180 back worker front`; `/health` 200, `GET /ready` 200 after migration; private volumes only | **OPEN — operator only** |
 | 6 | E2E | `E2E_BASE_URL=… bun run --cwd front test:e2e --project=smoke`; exact spec discovery and all smoke tests pass | **OPEN — operator only** |

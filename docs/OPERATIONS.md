@@ -79,13 +79,9 @@ The prod backend image already contains Alembic, `migrations/` and
 `alembic.ini`; no Dockerfile change and no second migrate image. By default
 `just migrate-docker` **rebuilds `docmasker-back:latest` from the current tree**
 immediately before the one-off container, so the local `latest` tag is always
-fresh and matches `just prod-build`. No `DM_BACK_IMAGE` is needed for local or
-single-host development. For a registry-pinned deployment, set
-`DM_BACK_IMAGE=ghcr.io/<owner>/dm-back:<release-tag-or-sha>` in the root `.env`
-or the operator shell; an explicit untagged/`:latest` pin is still rejected by
-the preflight because a cached registry `latest` may be stale. `DM_BACK_IMAGE`
-is not a secret — DB credentials stay in the root `.env` (no new secret store,
-no GitHub Secrets for prod DB).
+fresh and matches `just prod-build`. There is no image version parameter:
+the newest available source is always used. DB credentials stay in the root
+`.env` (no new secret store, no GitHub Secrets for prod DB).
 
 The preflight (`back/src/scripts/check_migration_target.py`) prints target
 host, port, database, schema and image — **never a password** — and refuses an
@@ -100,8 +96,7 @@ reachability from *inside* the one-off container.
 Maintenance sequence (announce the window; stop writers before DDL):
 
 ```sh
-# from the repository root; locally the image is rebuilt fresh by each recipe,
-# or set DM_BACK_IMAGE to the pinned registry image for a release deployment
+# from the repository root; each recipe rebuilds the image from the current tree
 just migrate-docker-current          # read-only: revision before
 docker compose --profile prod stop worker back   # skip if the stack is not up yet
 just migrate-docker                  # one-off `alembic upgrade head`
@@ -158,7 +153,6 @@ copy before touching anything.
 |---|---|---|
 | `ALLOW_SEED` | operator shell, **every** seed recipe, any target | `1` |
 | `ALLOW_LOCAL_DB` | migration preflight, local/compose targets | `1` |
-| `DM_BACK_IMAGE` | operator shell for a registry-pinned release | tag/digest, never `:latest` |
 | `ALLOW_SEED_RESET` | `seed-docker-reset` only | `1` |
 | `SEED_BACKUP_VERIFIED` | `seed-docker-reset` only | `1` = verified dump **and** artifact copy acknowledged |
 
@@ -168,8 +162,7 @@ every future seed. `back/src/scripts/check_seed_guard.py` is stdlib-only and
 runs on the **host first**; a missing opt-in exits **2** before the preflight,
 the image build or any container. It prints only gate state (no password, no
 DSN). The §2.2 preflight still follows it for all three recipes: an explicit
-`DATABASE_URL` wins, `ALLOW_LOCAL_DB=1` is required for local targets, and an
-explicit `DM_BACK_IMAGE` must be a tag/digest.
+`DATABASE_URL` wins and `ALLOW_LOCAL_DB=1` is required for local targets.
 
 ```sh
 # from the repository root; shell opt-ins, never .env

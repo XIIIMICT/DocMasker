@@ -50,8 +50,7 @@ runtime dependency.
   `just migrate-docker` / `just migrate-docker-current` rebuild
   `docmasker-back:latest` from the current tree via `--profile prod build back`,
   then run one-off Alembic through `infra/compose.migrate.yaml` with `--no-deps`.
-  `DM_BACK_IMAGE` is optional and only for registry-pinned releases (explicit
-  `latest` pins are still rejected). No second migrate image, no new secret
+  There is no image version parameter. No second migrate image, no new secret
   store; the root `.env` stays the only credential source.
 - `back/src/scripts/check_migration_target.py` is a loud, stdlib-only preflight:
   target host/port/database/schema/image, never a password; `DATABASE_URL` wins
@@ -68,12 +67,12 @@ runtime dependency.
 
 ## Docker-based seed — target-host gate OPEN
 
-- `just seed-docker` mirrors the migration contract with the **same** pinned
-  image and `infra/compose.migrate.yaml`: host-side
+- `just seed-docker` mirrors the migration contract with the **same freshly
+  rebuilt** image and `infra/compose.migrate.yaml`: host-side
   `src.scripts.check_seed_guard.py` (stdlib, exit 2 before any container)
   requires `ALLOW_SEED=1` for **any** target; the existing preflight still
-  applies (`ALLOW_LOCAL_DB=1` for local/compose hosts, `DM_BACK_IMAGE`
-  tag/digest for releases). The default seeder is additive/idempotent and never
+  applies (`ALLOW_LOCAL_DB=1` for local/compose hosts). The default seeder is
+  additive/idempotent and never
   passes `--reset`. All opt-ins stay in the operator shell, never in `.env`.
 - `just seed-docker-current` is read-only: `alembic current` plus a probe for
   `jobs.staging_until`; head **and** the column make the `0001/0002` gate

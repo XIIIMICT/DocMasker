@@ -153,8 +153,8 @@ disposable local rehearsal below was executed.
 
 ## Maintenance window: one-off Docker migration
 
-Schema changes use the one-off `just migrate-docker` recipe from the **exact
-deployed image** (`DM_BACK_IMAGE` tag/digest, never `latest`); exact commands,
+Schema changes use the one-off `just migrate-docker` recipe from a
+**freshly rebuilt image**; exact commands,
 preflight and the `0001/0002` gate are in `docs/OPERATIONS.md` §2.2. The
 preflight echoes target host/port/database/schema, never a password, and
 refuses an ambiguous local target without `ALLOW_LOCAL_DB=1`. Plan the window
@@ -178,7 +178,7 @@ as for a restore:
 4. **Rollback:** do not blindly `alembic downgrade -1` (0001 drops `jobs`).
    Restore the pre-window dump into a new database (steps 3–6 of "Restore
    procedure" above), restore the matching artifact copy, redeploy the
-   **previous image tag** as `DM_BACK_IMAGE`, then verify
+   **previous release checkout**, then verify
    `just migrate-docker-current` and a round-trip job. Keep the original
    database and dump until verification passes.
 
@@ -195,7 +195,7 @@ The additive `just seed-docker` reuses the same deployed image and
 the `0001/0002` gate are in `docs/OPERATIONS.md` §2.3. The host-side
 `check_seed_guard.py` exits 2 before any container when `ALLOW_SEED` is not
 `1`; local/disposable targets still need the preflight's `ALLOW_LOCAL_DB=1`,
-and a registry-pinned image must be a tag/digest. All opt-ins live in the
+All opt-ins live in the
 operator shell, never in the root `.env`.
 
 1. Announce the window and stop writers as for a migration. Seed is a write

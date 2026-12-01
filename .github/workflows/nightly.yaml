@@ -37,9 +37,7 @@ jobs:
           cp .env.example .env
           docker compose --profile prod --profile dev config --quiet
           docker compose -f infra/compose.ci.yaml config --quiet
-          # The one-off migration override needs a pinned image (never latest).
-          DM_BACK_IMAGE=ghcr.io/example/dm-back:v0.0.0 \
-            docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod config --quiet
+          docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod config --quiet
       - name: Validate internal port bindings
         run: python3 infra/check-monitoring-binds.py
 
@@ -334,8 +332,6 @@ jobs:
       POSTGRES_PASSWORD: ci_password
       POSTGRES_DB: dm_migration_smoke
       POSTGRES_HOST_DOCKER: postgres
-      # Locally built from this checkout, tagged explicitly (never `latest`).
-      DM_BACK_IMAGE: dm-back:migration-smoke
       ALLOW_LOCAL_DB: "1"
       # The service is published on the runner loopback; host.docker.internal
       # is mapped into the one-off container by infra/compose.migrate.yaml.
@@ -404,7 +400,6 @@ jobs:
       POSTGRES_PASSWORD: ci_password
       POSTGRES_DB: dm_seed_smoke
       POSTGRES_HOST_DOCKER: postgres
-      DM_BACK_IMAGE: dm-back:seed-smoke
       ALLOW_SEED: "1"
       ALLOW_LOCAL_DB: "1"
       # host.docker.internal is mapped into the one-off container by
