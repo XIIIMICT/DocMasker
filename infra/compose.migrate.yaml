@@ -1,7 +1,14 @@
-# One-off Alembic migration override. The `just migrate-docker` recipes rebuild
+# Shared override for the one-off Alembic migration AND the gated seed recipes.
+# The `just migrate-docker` / `just seed-docker` recipes rebuild
 # docmasker-back:latest from the current tree immediately before running, so
 # the default local image is fresh. For registry-pinned deployments, set
 # DM_BACK_IMAGE to the exact release tag/digest (never `latest`).
+#
+# Only `image` and `extra_hosts` are overridden; env_file, environment, networks
+# and volumes are INHERITED from the base `back` service. Measured by
+# `docker compose config`: the one-off container does see `jobs-data:/app/jobs`
+# and the read-only exceptions bind. Seeding/migrating never reads or writes
+# that spool — do not treat a DB seed as an artifact recovery point.
 #
 # Usage (see docs/OPERATIONS.md §2):
 #   docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \

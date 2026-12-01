@@ -39,6 +39,8 @@ for a live stress drill.
 | Readiness and coarse metrics | `test_readiness.py` |
 | Cross-field settings validation | `test_settings_validation.py` |
 | Isolated operational drills | `test_operational_drills.py`, `drill_support.py`, `src/scripts/operational_drills.py` (needs `TEST_DATABASE_URL`; optional `DOCMASKER_DRILL_PG_CONTAINER` for the disposable backup rehearsal) |
+| Docker migration preflight | `test_migration_target_preflight.py` (`src.scripts.check_migration_target`; target echo, no password, `ALLOW_LOCAL_DB` and image pin) |
+| Docker seed opt-in guard | `test_seed_guard.py` (`src.scripts.check_seed_guard`; exit 2 before any container, `ALLOW_SEED`, reset/backup gates, no DSN in output) |
 
 `test_jobs_*.py`, `test_cache.py`, `test_operational_drills.py` and parts of
 `test_jobs_api.py` skip without a real PostgreSQL/Valkey stand (`just db-stand`
@@ -139,6 +141,9 @@ current state"; contracts: `docs/FRONTEND-AUDIT.md`.
 |---|---|---|
 | Migration from an empty DB | **Covered** | CI `back` job runs `alembic upgrade head`; isolated prod stack migrates before smoke (`.github/workflows/ci.yaml`) |
 | Previous-schema / live-data migration | **Recorded** | The pre-migration SQLite `jobs` table had 0 rows; the approved path was quiesce/reset, not a data migration (ADR-0003 §Migration notes; history in git). No live-data migration drill |
+| Docker seed without `ALLOW_SEED` | **Covered** | `test_seed_guard.py` proves exit 2 for a missing/wrong opt-in for **any** target before preflight/build/container; no password or DSN is printed. Negative end-to-end proof on a disposable stand: `just seed-docker` stops at the guard with no preflight/compose output |
+| Destructive seed without `ALLOW_SEED_RESET` / backup ack | **Covered** | `test_seed_guard.py` covers both directions (reset requires `ALLOW_SEED`, `ALLOW_SEED_RESET` and `SEED_BACKUP_VERIFIED`); the safe recipe never passes `--reset` |
+| Additive seed idempotency + `0001/0002` gate | **Drilled (local)** / **Covered (nightly)** | Two `just seed-docker` runs on a disposable scratch schema leave a canary row intact; `just seed-docker-current` asserts `alembic current` and `jobs.staging_until: PRESENT`. Nightly `seed_smoke` repeats with a throwaway schema and `DROP SCHEMA ... CASCADE`; no production DB is contacted |
 | Two workers claim without duplicate live ownership; `SKIP LOCKED` | **Covered** | `test_jobs_store.py::test_concurrent_claims_never_share_a_lease`, `::test_claim_is_exclusive_and_bounded`, `::test_staging_is_not_claimable` |
 | Heartbeat survives a blocking operation beyond the lease | **Covered** | `test_jobs_worker.py::test_heartbeat_keeps_a_long_operation_owned` (sleeps >2 lease intervals), `::test_lease_loss_stops_execution` |
 | Stale fencing token cannot heartbeat / fail / cancel / succeed / publish | **Covered** | `test_jobs_worker.py::test_stale_token_cannot_publish_a_result`; `test_jobs_store.py::test_heartbeat_fails_without_ownership` |
@@ -211,7 +216,27 @@ cd front && bun test --coverage --coverage-reporter=lcov && bun scripts/check-co
 just lint
 just typecheck
 just test
+
+# Gated Docker seed recipes (disposable stand only; opt-ins in the SHELL, never .env)
+ALLOW_SEED=1 ALLOW_LOCAL_DB=1 just seed-docker-current   # read-only: revision + column
+ALLOW_SEED=1 ALLOW_LOCAL_DB=1 just seed-docker           # additive, no --reset
+ALLOW_SEED=1 ALLOW_LOCAL_DB=1 just seed-docker
+
+# Static gates after any Compose/workflow change
+DM_BACK_IMAGE=ghcr.io/example/dm-back:v0.0.0 \
+  docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod config --quiet
+docker compose --profile prod --profile dev config --quiet
+docker compose -f infra/compose.ci.yaml config --quiet
+docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
 ```
+
+The seed guard unit tests are offline and need no Docker:
+`uv run --directory back pytest -q tests/test_seed_guard.py`. Negative
+end-to-end proofs must run on a disposable stand: without `ALLOW_SEED` the
+recipe exits 2 before the preflight, a build or any container; without
+`ALLOW_SEED_RESET` (or `SEED_BACKUP_VERIFIED`) `seed-docker-reset` exits 2
+before `--reset` can drop anything. `docs/OPERATIONS.md` §2.3 owns the exact
+commands and the `0001/0002` gate.
 
 ### Isolated drill harness (DM-3)
 

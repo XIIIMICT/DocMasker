@@ -34,6 +34,7 @@ The browser only calls its own origin; Next proxies `/api/*` server-side.
 |---|---|
 | Data stand, once | `just db-stand` (PostgreSQL + Valkey from `infra/compose.db.yaml`) |
 | Schema / migration | `just seed` · `just migrate` (legacy host) · `just migrate-docker` / `just migrate-docker-current` (deployments) · `just revision "msg"` — procedure in `docs/OPERATIONS.md` §2.2 |
+| Gated Docker seed | `just seed-docker` (additive/idempotent) · `just seed-docker-current` (read-only: revision + `jobs.staging_until`) · `just seed-docker-reset` (destructive, maintainer approval only) — `docs/OPERATIONS.md` §2.3 |
 | Dev / prod app stack | `just dev` / `just prod` (after the stand is seeded) |
 | Quality | `just lint` · `just typecheck` · `just test` · `just e2e` |
 | Monitoring | `just monitoring` (Alloy only, external Loki) · `just monitoring-stand` (full stack) — see `infra/AGENTS.md`, `docs/OPERATIONS.md` §8 |
@@ -53,6 +54,12 @@ The browser only calls its own origin; Next proxies `/api/*` server-side.
   foreign or untracked work. No commit/push without explicit maintainer
   instruction. Conventional `type(scope)` + Why/What/Verified body; task branch
   per phase from `dev`, `git merge --no-ff`, no squash. `main`/`dev`/`feature/*`.
+- **Seed opt-ins:** `ALLOW_SEED=1` is mandatory for any Docker seed, plus the
+  preflight's `ALLOW_LOCAL_DB=1` for local targets. `ALLOW_SEED_RESET=1` and
+  `SEED_BACKUP_VERIFIED=1` gate the separate destructive recipe only. Keep all
+  of them in the operator shell, **never** in the shared root `.env`; never seed
+  production or run the reset without explicit maintainer approval. Details:
+  `docs/OPERATIONS.md` §2.3.
 - **Files:** UTF-8, no BOM, LF (`.gitattributes` + prek). PowerShell
   `Set-Content -Encoding UTF8` adds a BOM — use the file tools.
 - **Hook policy (shared, maintainer decision 2026-11-25):** every static checker

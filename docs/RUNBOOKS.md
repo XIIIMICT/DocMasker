@@ -165,9 +165,11 @@ as for a restore:
 2. Take the pre-window **logical dump** (`just backup-now`, or the scheduled
    dump verified by `just backup-drill`) **and** a copy of `dm-jobs-data` in the
    same quiesced window. Migrations change PostgreSQL only; `dm-jobs-data`
-   (staged inputs, keys, results) is **not** covered by Alembic and is not
-   mounted into the one-off container. Without both, there is no recovery
-   point (`docs/OPERATIONS.md` §3, "Artifact consistency" above).
+   (staged inputs, keys, results) is **not** modified by Alembic. Measured
+   `docker compose config`: the one-off container inherits that volume from the
+   base `back` service (it is not "not mounted"), but nothing in the migration
+   reads or writes it. Without both a dump and the artifact copy there is no
+   recovery point (`docs/OPERATIONS.md` §2.2/§3, "Artifact consistency" above).
 3. Run exactly one migration container to `head` (currently
    `0002_staging_recovery`), verify `alembic current` equals head and that
    `jobs.staging_until` exists, then restart `back`/`worker`/`front` with
@@ -185,6 +187,40 @@ export an explicit `DATABASE_URL` (the same escape hatch as the sidecar
 above); no new credentials are introduced. CI exercises this only against a
 throwaway schema in a disposable Postgres service — no shared or production
 database is contacted.
+
+## Maintenance window: gated Docker seed
+
+The additive `just seed-docker` reuses the same deployed image and
+`infra/compose.migrate.yaml` as the migration recipe. Exact commands, gates and
+the `0001/0002` gate are in `docs/OPERATIONS.md` §2.3. The host-side
+`check_seed_guard.py` exits 2 before any container when `ALLOW_SEED` is not
+`1`; local/disposable targets still need the preflight's `ALLOW_LOCAL_DB=1`,
+and a registry-pinned image must be a tag/digest. All opt-ins live in the
+operator shell, never in the root `.env`.
+
+1. Announce the window and stop writers as for a migration. Seed is a write
+   action even when the database is already at head.
+2. Verify the baseline with `just seed-docker-current`: it prints
+   `alembic current` and `jobs.staging_until: PRESENT|MISSING`. Head alone is
+   not enough; a DB at `0001`, or a `0002` row with the column missing, must
+   be handled before the application is trusted (`docs/OPERATIONS.md` §2.1).
+3. Take the same pre-window dump **and** artifact copy as above, then run one
+   `just seed-docker` (no `--reset`). Re-running it is additive/idempotent:
+   no rows are deleted and an existing canary row survives. Do not treat the
+   seed as an artifact recovery point or clean the spool as a side effect.
+4. Verify with `just seed-docker-current` (expect `0002_staging_recovery` and
+   `PRESENT`), then restart the stack and check a round-trip job.
+
+`just seed-docker-reset` is a **separate destructive recipe**: it passes
+`--reset`, which runs `alembic downgrade base` and drops the index,
+`jobs.staging_until` and the `jobs` table with its rows. It requires
+`ALLOW_SEED=1`, `ALLOW_SEED_RESET=1` and `SEED_BACKUP_VERIFIED=1` (an explicit
+acknowledgement of a verified dump plus matching `dm-jobs-data` copy) and is
+**NEVER for production without explicit maintainer approval**. Rollback is
+never a blind downgrade: restore the dump into a new database, restore the
+matching artifact copy, redeploy the previous image tag and verify. Nightly
+CI exercises only the safe path on a throwaway schema; no production database
+is contacted.
 
 ## Drill cadence and trigger
 

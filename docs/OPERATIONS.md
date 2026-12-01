@@ -129,14 +129,108 @@ migration pass. Always run the one-off **before** starting the app stack; CI's
 `exec`-after-start ordering for a disposable schema is not a production pattern.
 
 **Scope and rollback.** Migrations change PostgreSQL only: `dm-jobs-data`
-(staged inputs, keys, results) is **NOT covered** and must never be mounted into
-the migration container. A consistent recovery point still needs the quiesce +
-DB dump + artifact copy procedure in §3 and `docs/RUNBOOKS.md`. There is no
-blind `alembic downgrade -1` (0001 drops `jobs`): roll back by redeploying the
+(staged inputs, keys, results) is **NOT modified** by Alembic and is not a
+recovery point on its own. **Measured contract** (`docker compose config` on the
+merged migration override): the one-off container **does inherit** the base
+`back` volumes — `jobs-data:/app/jobs` (rw) and
+`./back/config/masking/exceptions.yaml:/app/config/masking/exceptions.yaml:ro`
+— along with `env_file`, `environment` and `networks`; only `image` and
+`extra_hosts` are overridden. Neither migration nor seed reads or writes the
+spool, but "not mounted" is no longer a true statement: do not mount extra
+volumes, copy, truncate or delete the spool as part of a migration/seed. A
+consistent recovery point still needs the quiesce + DB dump + artifact copy
+procedure in §3 and `docs/RUNBOOKS.md`. There is no blind
+`alembic downgrade -1` (0001 drops `jobs`): roll back by redeploying the
 **previous image tag** and restoring the pre-window backup into a new database
 plus its matching artifact copy; never delete volumes blindly. Nightly CI
 exercises this only on a throwaway schema in a disposable Postgres service
 (`.github/workflows/nightly.yaml`), never on a shared or production database.
+
+### 2.3 One-off Docker seed (gated, additive by default)
+
+The gated seed recipes reuse the **same** prod image and
+`infra/compose.migrate.yaml` as §2.2 — no second image, no new secret, no new
+override file. Treat a seed on a live database like a migration window:
+announce it, stop writers, and have a verified dump plus a matching artifact
+copy before touching anything.
+
+| Opt-in | Where | Required value |
+|---|---|---|
+| `ALLOW_SEED` | operator shell, **every** seed recipe, any target | `1` |
+| `ALLOW_LOCAL_DB` | migration preflight, local/compose targets | `1` |
+| `DM_BACK_IMAGE` | operator shell for a registry-pinned release | tag/digest, never `:latest` |
+| `ALLOW_SEED_RESET` | `seed-docker-reset` only | `1` |
+| `SEED_BACKUP_VERIFIED` | `seed-docker-reset` only | `1` = verified dump **and** artifact copy acknowledged |
+
+`just` loads the root `.env` into every recipe (`justfile:1`), so **none of
+these opt-ins belongs in `.env`** — an accidental line there pre-authorises
+every future seed. `back/src/scripts/check_seed_guard.py` is stdlib-only and
+runs on the **host first**; a missing opt-in exits **2** before the preflight,
+the image build or any container. It prints only gate state (no password, no
+DSN). The §2.2 preflight still follows it for all three recipes: an explicit
+`DATABASE_URL` wins, `ALLOW_LOCAL_DB=1` is required for local targets, and an
+explicit `DM_BACK_IMAGE` must be a tag/digest.
+
+```sh
+# from the repository root; shell opt-ins, never .env
+just seed-docker-current       # read-only baseline: current revision + column
+just seed-docker               # additive/idempotent seed, no --reset
+just seed-docker-current       # expect 0002_staging_recovery + PRESENT
+```
+
+`seed-docker` runs exactly:
+
+```sh
+uv run --no-sync --directory back python -m src.scripts.check_seed_guard --mode seed
+uv run --no-sync --directory back python -m src.scripts.check_migration_target
+docker compose -f compose.yaml --profile prod build back
+docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
+  run --rm --no-deps -T -e DATABASE_URL back python -m src.scripts.seed_database
+```
+
+`seed-docker-current` is read-only (no `ALLOW_SEED` needed), runs exactly one
+build, then `alembic current` plus an `information_schema` probe for
+`jobs.staging_until` in the resolved current schema:
+
+```sh
+uv run --no-sync --directory back python -m src.scripts.check_migration_target
+docker compose -f compose.yaml --profile prod build back
+docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
+  run --rm --no-deps -T -e DATABASE_URL back alembic current
+docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
+  run --rm --no-deps -T -e DATABASE_URL back python -c "import os,sys; from sqlalchemy import create_engine,text; e=create_engine(os.environ['DATABASE_URL']); c=e.connect(); ok=bool(c.execute(text('SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=:t AND column_name=:n)'), {'t':'jobs','n':'staging_until'}).scalar()); c.close(); e.dispose(); print('jobs.staging_until: ' + ('PRESENT' if ok else 'MISSING')); sys.exit(0 if ok else 'ERROR: jobs.staging_until is missing')"
+```
+
+A revision of `0002_staging_recovery` **and** `jobs.staging_until: PRESENT`
+are both required. That is the §2.1 0001/0002 gate: `alembic_version` alone can
+lie, and `upgrade head` is a no-op when the row says `0002` but the column is
+absent. No row is ever deleted by these recipes; the maintainer owns all
+production data decisions.
+
+**Idempotency.** The default seeder passes no `--reset`: it creates `public`
+only when missing, runs `alembic upgrade head` (a no-op at head) and verifies
+`jobs` exists. A re-run at head logs success and changes no rows; a canary row
+survives it (verified on a disposable stand, `docs/TESTING.md`). A database at
+`0001` is advanced to `0002`; a database already at head is left as-is.
+
+**Destructive path — separate recipe.** `seed-docker-reset` is the **only**
+recipe that passes `--reset`, and it is gated by `ALLOW_SEED=1`,
+`ALLOW_SEED_RESET=1` and `SEED_BACKUP_VERIFIED=1` (mode `reset` in the guard):
+
+```sh
+ALLOW_SEED=1 ALLOW_SEED_RESET=1 SEED_BACKUP_VERIFIED=1 just seed-docker-reset
+```
+
+`--reset` runs `alembic downgrade base` first: it drops
+`ix_jobs_staging_until`, `jobs.staging_until` and then the whole `jobs` table.
+**Never use it on production without explicit maintainer approval**; it is for
+disposable stands and a consciously rebuilt database. Rollback is the §2.2
+restore path (dump into a new database + matching artifact copy + previous
+image tag), not a blind downgrade. There is no automatic row deletion, spool
+cleanup or volume removal in any seed recipe. Nightly CI exercises only the
+safe `seed-docker` path against a throwaway schema in a disposable Postgres
+service, with the gates set explicitly and `DROP SCHEMA ... CASCADE` cleanup
+(`.github/workflows/nightly.yaml`); it is not part of `CI required`.
 
 ## 3. Volumes, backup and restore
 

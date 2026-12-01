@@ -23,6 +23,12 @@ uv run --directory back pytest -q        # offline, filterwarnings=error, ≥80%
 uv run --directory back python -m src.masking.validate_config
 ```
 
+One-off scripts: `src.scripts.check_migration_target` (host preflight, never
+prints credentials) and `src.scripts.check_seed_guard` (host `ALLOW_SEED` /
+reset / backup-ack gates, exit 2 before any container). Their tests are
+`tests/test_migration_target_preflight.py` and `tests/test_seed_guard.py`;
+contracts in `docs/OPERATIONS.md` §2.2/§2.3.
+
 Module map: `src/main.py` (app + `/health` `/ready` `/metrics` Prometheus-only scrape + error handlers),
 `src/errors.py`, `src/config.py`, `src/api.py`, `src/uploads.py`, then the two
 area trees above. Tests: `back/tests/` (see `docs/TESTING.md`).

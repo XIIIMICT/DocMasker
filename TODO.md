@@ -66,6 +66,31 @@ runtime dependency.
 - **OPEN:** rehearsal on the authorized target host with the real deployed image
   pin and a matching backup/artifact copy. No production migration is claimed.
 
+## Docker-based seed — target-host gate OPEN
+
+- `just seed-docker` mirrors the migration contract with the **same** pinned
+  image and `infra/compose.migrate.yaml`: host-side
+  `src.scripts.check_seed_guard.py` (stdlib, exit 2 before any container)
+  requires `ALLOW_SEED=1` for **any** target; the existing preflight still
+  applies (`ALLOW_LOCAL_DB=1` for local/compose hosts, `DM_BACK_IMAGE`
+  tag/digest for releases). The default seeder is additive/idempotent and never
+  passes `--reset`. All opt-ins stay in the operator shell, never in `.env`.
+- `just seed-docker-current` is read-only: `alembic current` plus a probe for
+  `jobs.staging_until`; head **and** the column make the `0001/0002` gate
+  (`docs/OPERATIONS.md` §2.1). No automatic row deletion or spool cleanup.
+- The one-off container inherits the base `back` volumes (measured
+  `docker compose config`): `dm-jobs-data:/app/jobs` and the RO exceptions bind.
+  Seeding does not read or write the spool; a dump alone is not a recovery
+  point (`docs/OPERATIONS.md` §2.2/§3, `docs/RUNBOOKS.md`).
+- `just seed-docker-reset` is a separate destructive recipe gated by
+  `ALLOW_SEED=1` + `ALLOW_SEED_RESET=1` + `SEED_BACKUP_VERIFIED=1` (verified
+  dump **and** artifact copy). It is NEVER for production without explicit
+  maintainer approval; `--reset` drops the index, column and `jobs` table.
+- Nightly CI exercises only the safe path on a throwaway schema with explicit
+  gates and `DROP SCHEMA ... CASCADE` cleanup; it adds no required PR check.
+- **OPEN:** rehearsal on the authorized target host with the real deployed image
+  pin. No production seed or reset is claimed.
+
 ## Completed (index only)
 
 Phases 0–8 and the follow-up fixes are merged into `dev`. Per-change evidence,

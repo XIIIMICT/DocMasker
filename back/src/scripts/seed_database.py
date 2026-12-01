@@ -17,7 +17,10 @@ LOGGER = logging.getLogger("docmasker.seed")
 def _alembic_config(database_url: str) -> Config:
     cfg = Config(str(_REPO_ROOT / "alembic.ini"))
     cfg.set_main_option("script_location", str(_REPO_ROOT / "migrations"))
-    cfg.set_main_option("sqlalchemy.url", database_url)
+    # Alembic stores options in a ConfigParser: a URL with a percent-encoded
+    # query value (e.g. search_path via %3D) would raise on set. Doubling the
+    # percent signs round-trips through get_main_option() to the original URL.
+    cfg.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
     return cfg
 
 

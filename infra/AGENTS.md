@@ -22,7 +22,11 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   `just revision "msg"` creates an Alembic revision. Deployment migrations use
   `just migrate-docker`, which rebuilds `docmasker-back:latest` from the current
   tree; `DM_BACK_IMAGE` is optional for registry-pinned releases — see
-  `docs/OPERATIONS.md` §2.2.
+  `docs/OPERATIONS.md` §2.2. The gated `just seed-docker` /
+  `just seed-docker-current` / `just seed-docker-reset` reuse the **same** image
+  and `infra/compose.migrate.yaml` (no second image, no new secret);
+  `ALLOW_SEED=1` gates any seed and the reset needs two more shell opt-ins —
+  `docs/OPERATIONS.md` §2.3.
 - `infra/compose.monitoring.yaml` is included with **no profiles**: alloy is
   always started (`just monitoring`, external Loki), the rest is selected by
   `just monitoring-stand`. Every published monitoring/admin port is bound to
@@ -45,7 +49,11 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   data directory — recreate the volume with a dump/restore or `pg_upgrade`
   (`docs/RUNBOOKS.md`); `jobs-data`
   (`dm-jobs-data`) holds id-keyed input/result artifacts (`JOBS_DIR=/app/jobs`),
-  shared by `back` and `worker` only. Neither is published. PostgreSQL does
+  shared by `back` and `worker`. Measured `docker compose config`: one-off
+  `run` containers from `infra/compose.migrate.yaml` **inherit** this volume
+  from the base `back` service (plus the RO exceptions bind) — migrations/seeds
+  never touch it, but it is not "not mounted". Neither volume is published.
+  PostgreSQL does
   **not** make local files distributed — multi-host workers need a shared or
   object-storage adapter (out of scope). `back/Dockerfile` creates `/app/jobs`
   owned by `appuser`.
@@ -153,6 +161,11 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   (tag-triggered publication of the exact images CI tested) mirror the other
   two repositories. Backend CI sets `DATABASE_URL` for Alembic in addition to
   `TEST_DATABASE_URL` for pytest — migrations read the former.
+- `.github/workflows/nightly.yaml` adds a `seed_smoke` job: pinned `just`,
+  `just seed-docker` twice with explicit `ALLOW_SEED=1` / `ALLOW_LOCAL_DB=1`
+  and `DM_BACK_IMAGE=dm-back:seed-smoke`, `just seed-docker-current` to assert
+  `0002_staging_recovery` + `jobs.staging_until: PRESENT`, and `DROP SCHEMA ...
+  CASCADE` cleanup on a throwaway schema. It is not part of `CI required`.
 - Branch protection / required check `CI required` is configured in **GitHub
   repository settings** — the repo cannot enable it; keep the checklist in
   `TODO.md`, never claim it is active.
