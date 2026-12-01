@@ -834,6 +834,13 @@ test("DOCX рецензирование применяет только прин
     await page.getByRole("button", { name: "Принять оставшиеся предложения" }).click();
     await expect(page.getByRole("heading", { name: "Результат готов" })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "Переход между шагами" })).toBeVisible();
+    await expect(page.getByRole("tab", { name: "Итоговый DOCX", exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+    await expect(
+        page.locator(".docx-review__document mark.docx-marker").filter({ hasText: "[PHONE_1]" }),
+    ).toBeVisible();
     await page.getByRole("button", { name: /Шаг 2/ }).click();
     await expect(page.locator(".docx-review__phase")).toContainText("ШАГ 2");
     const acceptedStack = page.getByRole("button", { name: /Принятые предложения/ });
@@ -848,6 +855,9 @@ test("DOCX рецензирование применяет только прин
     );
     await expect(page.locator(".docx-review__document")).toContainText("[PHONE_1]");
     await expect(page.locator(".docx-review__document")).toContainText("Иван Петров");
+    await expect(
+        page.locator(".docx-review__document mark.docx-marker").filter({ hasText: "[PHONE_1]" }),
+    ).toBeVisible();
     await expect(page.getByRole("button", { name: "Скачать итоговый DOCX" })).toBeEnabled();
 
     const downloadPromise = page.waitForEvent("download");

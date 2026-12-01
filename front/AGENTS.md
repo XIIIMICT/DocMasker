@@ -365,6 +365,7 @@ and opens a prefilled `mailto:` draft. The operator must attach the downloaded
 file manually because browsers do not support automatic `mailto` attachments.
 After detection, a persistent bottom bar keeps sidebar arrow controls available
 on every step, including step 3. Navigation among steps 1–3 preserves proposals
-and decisions; step 3 stays locked until every proposal is resolved. The
+and decisions; step 3 stays locked until every proposal is resolved and always
+shows the generated DOCX with its preview-only placeholder highlights. The
 filename subtitle remains neutral while the reviewer moves between steps.
 Center «Каштанка» beneath the brand descriptor.

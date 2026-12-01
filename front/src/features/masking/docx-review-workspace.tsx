@@ -146,7 +146,8 @@ export function DocxReviewWorkspace({
     const pending = proposals.filter((item) => item.decision === "pending").length;
     const activeStep: 1 | 2 | 3 = !review.loaded ? 1 : (stepOverride ?? (pending === 0 ? 3 : 2));
     const selectedIndex = selected ? proposals.findIndex((item) => item.id === selected.id) : -1;
-    const showingResult = previewMode === "result";
+    // Step 3 always presents the final artifact and its preview-only highlights.
+    const showingResult = previewMode === "result" || activeStep === 3;
     function goToStep(step: 1 | 2 | 3) {
         if (step === 3 && pending > 0) return;
         setStepOverride(step);
@@ -332,8 +333,9 @@ export function DocxReviewWorkspace({
                     <header className="docx-review__document-toolbar">
                         <Tabs
                             className="docx-review__preview-tabs"
-                            selectedKey={previewMode}
+                            selectedKey={showingResult ? "result" : "source"}
                             onSelectionChange={(key) => {
+                                if (activeStep === 3) return;
                                 const nextMode = key as "source" | "result";
                                 setPreviewMode(nextMode);
                                 if (nextMode === "result" && !resultFile && !busy) onPrepare();

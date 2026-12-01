@@ -313,8 +313,10 @@ list with the selected proposal expanded for decisions, then presents a result
 summary alongside the final preview. Arrow controls navigate between all three
 steps without discarding proposals or decisions. A persistent bottom navigation
 bar remains visible on each loaded step, including the final result step, and
-the result step stays locked until every proposal has a decision. The file-name
-subtitle remains neutral so it does not contradict the currently selected step. Status badges
+the result step stays locked until every proposal has a decision. Step 3 forces
+the final DOCX preview and its screen-only placeholder highlights. The
+file-name subtitle remains neutral so it does not contradict the currently
+selected step. Status badges
 show only the user's decision state (`На проверке`, `Принято`, `Отклонено`);
 they do not imply detector confidence because the detector has no calibrated
 confidence estimate. Review actions, cards, preview switch, type filter, labels,
