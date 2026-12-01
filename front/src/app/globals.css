@@ -627,6 +627,7 @@ html {
 }
 
 .docx-review__phase--complete {
+    margin-top: 0.5rem;
     border-color: color-mix(in srgb, var(--success) 32%, var(--border));
     background: color-mix(in srgb, var(--success) 8%, var(--surface));
 }
