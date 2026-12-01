@@ -11,7 +11,13 @@ from itertools import pairwise
 import pytest
 
 from src.masking.config import get_config
-from src.masking.rule_based import DETECTOR_ORDER, Entity, RuleBasedMasker, _merge_spans
+from src.masking.rule_based import (
+    DETECTOR_ORDER,
+    Entity,
+    RuleBasedMasker,
+    _merge_spans,
+    snils_checksum_is_valid,
+)
 
 
 def _masker() -> RuleBasedMasker:
@@ -115,6 +121,36 @@ def test_currency_amount_detection_is_opt_in() -> None:
     assert all(entity.label != "amount" for entity in masker.detect(text))
     amounts = [entity.text for entity in masker.detect(text, include_amounts=True) if entity.label == "amount"]
     assert amounts == ["150 000 руб.", "$2,500"]
+
+
+def test_snils_detects_supported_spacing_and_reports_exact_offsets() -> None:
+    text = "A 11223344595; 112-233-445 95; 112\u00a0233\u202f445\t95 Z"
+    entities = [entity for entity in RuleBasedMasker.for_labels(["snils"]).detect(text, prefilter=True)]
+    assert [entity.text for entity in entities] == ["11223344595", "112-233-445 95", "112\u00a0233\u202f445\t95"]
+    assert [(entity.start, entity.end) for entity in entities] == [
+        (2, 13),
+        (15, 29),
+        (31, 45),
+    ]
+    assert all(entity.checksum_valid is True for entity in entities)
+
+
+def test_snils_invalid_checksum_is_still_masked_and_flagged() -> None:
+    masker = RuleBasedMasker.for_labels(["snils"])
+    value = "112-233-445 96"
+    entities = masker.detect(f"СНИЛС: {value}")
+    assert len(entities) == 1
+    assert entities[0].checksum_valid is False
+    assert masker.mask(f"СНИЛС: {value}", entities) == "СНИЛС: [SNILS]"
+    assert snils_checksum_is_valid("11223344595") is True
+    assert snils_checksum_is_valid("11223344596") is False
+    assert snils_checksum_is_valid("112233445") is False
+
+
+def test_snils_digit_boundaries_and_near_matches() -> None:
+    text = "1122334459 112233445955"
+    entities = RuleBasedMasker.for_labels(["snils"]).detect(text)
+    assert entities == []
 
 
 def test_masks_address() -> None:
@@ -277,7 +313,7 @@ def test_duplicate_labels_are_rejected() -> None:
 
 def test_default_labels_come_from_the_canonical_catalogue() -> None:
     assert RuleBasedMasker().labels == get_config().label_ids()
-    assert DETECTOR_ORDER == ("email", "link", "phone", "person", "address", "organization")
+    assert DETECTOR_ORDER == ("email", "link", "snils", "phone", "person", "address", "organization")
 
 
 def _entity(label: str, start: int, end: int, score: float = 1.0) -> Entity:

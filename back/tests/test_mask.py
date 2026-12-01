@@ -39,6 +39,13 @@ def test_mask_with_injected_masker_is_deterministic() -> None:
     }
 
 
+def test_snils_uses_a_reversible_catalogue_section() -> None:
+    masked, entities, keys = mask_with(RuleBasedMasker(), "СНИЛС 112-233-445 96")
+    assert masked == "СНИЛС [SNILS_1]"
+    assert [entity.label for entity in entities] == ["snils"]
+    assert parse_keys_yaml(keys.to_yaml()) == {"СНИЛС": ["112-233-445 96"]}
+
+
 def test_mask_document_uses_settings_singleton() -> None:
     request = MaskRequest(text="Иван Петров, тел +7 900 123-45-67")
     masked, entities, keys = mask_document(request)

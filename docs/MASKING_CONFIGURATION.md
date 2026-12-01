@@ -60,6 +60,10 @@ labels:
     title: Организации
   - id: address
     title: Адреса
+  - id: amount
+    title: Суммы
+  - id: snils
+    title: СНИЛС
 ```
 
 It is published as `GET /api/labels` and compiled into
@@ -188,3 +192,16 @@ ordinary masking and review by default. DOCX review can opt in using the
 explicit checkbox. Its deterministic currency pattern covers examples such as
 `150 000 руб.` and `$2,500`. It is not classified as personal data, and the
 usual keys YAML label section preserves reversible export behavior.
+
+### СНИЛС
+
+`snils` («СНИЛС») is a standard detector category and uses the existing
+reversible keys section. It finds eleven ASCII digits, allowing one optional
+separator between digits: space, tab, non-breaking space, narrow
+non-breaking space, or hyphen. The detector keeps the exact source substring
+and offsets, including separators. It masks every format candidate even when
+the control number is invalid, so OCR and source-data errors are not left
+exposed. Review proposals separately include `checksum_valid`; this only
+checks the control number and does not establish that the number was issued.
+
+The control-number algorithm follows the [FNS description](https://www.nalog.gov.ru/RN77/TAXATION/insprem/).

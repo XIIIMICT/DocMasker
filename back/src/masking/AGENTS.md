@@ -33,7 +33,7 @@ contracts and durable specs live in `docs/` — link, do not duplicate:
 
 ## Detector contracts & order
 
-- `DETECTOR_ORDER = (email, link, phone, person, address, organization)` is the stable run order and the final tie-break in span sorting. Adding a label = one `_find_*` provider + one `DETECTORS` entry + one `labels.yaml` row (regenerate front catalogue).
+- `DETECTOR_ORDER = (email, link, snils, phone, person, address, organization)` is the stable run order and the final tie-break in span sorting. Adding a label = one `_find_*` provider + one `DETECTORS` entry + one `labels.yaml` row (regenerate front catalogue).
 - natasha 1.6: use `extractor(text)` for all matches; `.find(text)` returns only the first `Match` (and is iterable → unpacks to ints). No `natasha.OrganisationsExtractor`; `AddrExtractor` yields one `AddrPart` per component, not one whole address.
 - `NamesExtractor` over-fires: keep a match only with a given name **and** surname/patronymic that are plausible proper names (`_is_name_token`), with surname pass `_surname_accepted` (role/greeting/топоним/common-noun exclusions). Initials/name-pair fallbacks recover split FIOs. Never drop these guards: `из Сторон`, `Оператор ЭДО`, `Привет Иван` must stay unmasked.
 - Span overlap policy: sort by (start asc, length desc, score desc, detector order); keep a span unless it overlaps a kept one. `_merge_spans` is an O(n log n) sweep, not the old quadratic `any()` scan.
@@ -84,3 +84,8 @@ round-trips and sync/job manifest parity live in `test_ooxml.py`.
 - `amount` is an opt-in review detector only (`include_amounts=True`); ordinary
   masking remains unchanged. Keep it in the canonical label catalogue and
   regenerate the frontend catalogue with `bun run --cwd front gen:labels`.
+- `snils` matches eleven ASCII digits with optional single spaces, tabs,
+  non-breaking/narrow non-breaking spaces, or hyphens between digits. It runs
+  before phone detection and masks every format match regardless of checksum.
+  Review proposals expose `checksum_valid` as a separate FNS control-number
+  check; a valid checksum is not proof of issuance. Never use it to suppress masking.

@@ -22,7 +22,7 @@ from src.config import get_settings
 
 SCHEMA_VERSION = 1
 MATCH_MODES = frozenset({"exact", "case_insensitive", "token_sequence"})
-KNOWN_LABELS = frozenset({"person", "phone", "email", "link", "organization", "address", "amount"})
+KNOWN_LABELS = frozenset({"person", "phone", "email", "link", "organization", "address", "amount", "snils"})
 
 
 class MaskingConfigError(ValueError):

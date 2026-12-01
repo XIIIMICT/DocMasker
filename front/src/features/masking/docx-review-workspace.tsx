@@ -745,6 +745,24 @@ export function DocxReviewWorkspace({
                                                                           ? "× Отклонено"
                                                                           : "● На проверке"}
                                                                 </Chip>
+                                                                {item.label === "snils" &&
+                                                                item.checksum_valid !== null &&
+                                                                item.checksum_valid !==
+                                                                    undefined ? (
+                                                                    <Chip
+                                                                        size="sm"
+                                                                        variant="soft"
+                                                                        color={
+                                                                            item.checksum_valid
+                                                                                ? "success"
+                                                                                : "danger"
+                                                                        }
+                                                                    >
+                                                                        {item.checksum_valid
+                                                                            ? "Контрольное число верно"
+                                                                            : "Контрольное число не прошло"}
+                                                                    </Chip>
+                                                                ) : null}
                                                             </span>
                                                         </span>
                                                         <span

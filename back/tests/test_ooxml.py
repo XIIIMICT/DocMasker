@@ -270,6 +270,27 @@ def test_review_proposal_has_structural_paragraph_and_text_node_ranges() -> None
     ]
 
 
+def test_snils_review_proposal_preserves_invalid_checksum_status_and_locator() -> None:
+    source = _build_package()
+    with zipfile.ZipFile(io.BytesIO(source)) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    snils = "112-233-445 96"
+    entries["word/document.xml"] = entries["word/document.xml"].replace(
+        f"<w:t>{_PERSON}</w:t>".encode(), f"<w:t>{snils}</w:t>".encode(), 1
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, payload in entries.items():
+            archive.writestr(name, payload)
+
+    proposals, _coverage = review_docx_in_memory(buffer.getvalue(), RuleBasedMasker.for_labels(["snils"]))
+    main = next(item for item in proposals if item["part"] == "word/document.xml")
+    assert main["text"] == snils
+    assert main["container_text"] == snils
+    assert main["checksum_valid"] is False
+    assert main["node_ranges"] == [{"node_index": 0, "start": 0, "end": len(snils)}]
+
+
 def test_manual_review_selection_resolves_exact_paragraph_and_text_nodes() -> None:
     source = _build_package()
     with zipfile.ZipFile(io.BytesIO(source)) as archive:

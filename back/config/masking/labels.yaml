@@ -15,3 +15,5 @@ labels:
     title: Адреса
   - id: amount
     title: Суммы
+  - id: snils
+    title: СНИЛС

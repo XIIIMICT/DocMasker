@@ -233,9 +233,12 @@ Multipart: `file` (`.docx`) and optional `include_amounts` (`false` by default).
 Returns a JSON array of real detector proposals, each with a stable source
 locator (`part`, `container_index`, `paragraph_index`, exact container text,
 and text-node ranges), label, candidate text, and offsets within that
-structural container. These values are returned only to the reviewer for the
-uploaded document; they are not logged. Structural coordinates are rechecked
-against the original upload at apply time. Above `SYNC_MAX_DOCX_BYTES` or
+structural container. Detector-generated SNILS proposals include
+`checksum_valid` (boolean); proposals for other labels return null. This check
+validates only the control number and does not confirm issuance; it never
+affects whether the candidate is masked. These values are returned only to the
+reviewer for the uploaded document; they are not logged. Structural
+coordinates are rechecked against the original upload at apply time. Above `SYNC_MAX_DOCX_BYTES` or
 `SYNC_MAX_DOCX_PARAGRAPHS`, the endpoint returns the standard `JobAccepted`
 response. Poll `status_url`; on success, `result_url` is the standard job ZIP
 containing `review.json` with the proposal array. Failed, cancelled and

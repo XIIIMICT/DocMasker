@@ -73,6 +73,7 @@ class ReviewProposal(BaseModel):
     text: str
     start: int
     end: int
+    checksum_valid: bool | None = Field(default=None, description="СНИЛС control-number check; null for other labels.")
 
 
 class ReviewDecision(BaseModel):

@@ -27,6 +27,7 @@ def test_default_config_is_valid_and_immutable() -> None:
         "organization",
         "address",
         "amount",
+        "snils",
     )
     assert config.titles()["person"] == "Физлица"
     assert len(config.digest) == 64

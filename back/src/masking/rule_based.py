@@ -35,9 +35,10 @@ ADDRESS = "address"
 ORGANIZATION = "organization"
 LINK = "link"
 AMOUNT = "amount"
+SNILS = "snils"
 
 #: Stable detector run order (the profile abstraction was removed in Phase 4).
-DETECTOR_ORDER: tuple[str, ...] = ("email", "link", "phone", "person", "address", "organization")
+DETECTOR_ORDER: tuple[str, ...] = ("email", "link", "snils", "phone", "person", "address", "organization")
 
 # --- Structural regexes (algorithm, not vocabulary) -------------------------
 _EMAIL_RE = re.compile(
@@ -77,6 +78,24 @@ _AMOUNT_RE = re.compile(
     r")(?!\w)",
     re.IGNORECASE,
 )
+_SNILS_RE = re.compile(r"(?<![0-9])(?:[0-9][ \t\u00a0\u202f-]?){10}[0-9](?![0-9])")
+
+
+def snils_checksum_is_valid(value: str) -> bool:
+    """Check the FNS control number; validity does not prove issuance."""
+    digits = re.sub(r"[^0-9]", "", value)
+    if len(digits) != 11:
+        return False
+    total = sum(int(digit) * weight for digit, weight in zip(digits[:9], range(9, 0, -1), strict=True))
+    if total < 100:
+        expected = total
+    elif total in (100, 101):
+        expected = 0
+    else:
+        expected = total % 101
+        if expected == 100:
+            expected = 0
+    return int(digits[9:]) == expected
 
 
 @lru_cache(maxsize=1)
@@ -152,6 +171,7 @@ class Entity:
     start: int
     end: int
     score: float = 1.0
+    checksum_valid: bool | None = None
 
 
 class Span(Protocol):
@@ -330,6 +350,7 @@ _DETECTOR_PRECONDITIONS: dict[str, Callable[[str], bool]] = {
     "email": lambda text: "@" in text,
     "link": lambda text: "://" in text,
     "phone": lambda text: any(char.isdigit() for char in text),
+    "snils": lambda text: _SNILS_RE.search(text) is not None,
     "person": lambda text: any(char.isupper() for char in text),
     "address": lambda text: any(char.isdigit() for char in text) or "адрес" in text.lower(),
     "organization": lambda text: any(char.isupper() for char in text),
@@ -402,6 +423,13 @@ class RuleBasedMasker:
             return
         for match in phonenumbers.PhoneNumberMatcher(text, "RU"):
             yield Entity(PHONE, match.raw_string, match.start, match.end)
+
+    def _find_snils(self, text: str) -> Iterator[Entity]:
+        if SNILS not in self.labels:
+            return
+        for match in _SNILS_RE.finditer(text):
+            value = match.group(0)
+            yield Entity(SNILS, value, match.start(), match.end(), checksum_valid=snils_checksum_is_valid(value))
 
     def _find_persons(self, text: str) -> Iterator[Entity]:
         if PERSON not in self.labels:
