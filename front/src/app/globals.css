@@ -619,15 +619,14 @@ html {
     flex-direction: column;
     align-items: flex-start;
     gap: 0.45rem;
-    margin: 0 1rem;
+    margin: 1.5rem 1rem 0;
     padding: 0.9rem 1rem;
     border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border));
-    border-radius: var(--radius-lg);
+    border-radius: calc(var(--field-radius) * 1.5);
     background: color-mix(in srgb, var(--accent) 7%, var(--surface));
 }
 
 .docx-review__phase--complete {
-    margin-top: 0.5rem;
     border-color: color-mix(in srgb, var(--success) 32%, var(--border));
     background: color-mix(in srgb, var(--success) 8%, var(--surface));
 }
