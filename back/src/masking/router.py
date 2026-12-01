@@ -4,21 +4,36 @@ import base64
 import json
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated
+from typing import TYPE_CHECKING, Annotated, Any
 from urllib.parse import quote
 
 from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile, status
 from fastapi.responses import JSONResponse
+from pydantic import TypeAdapter, ValidationError
 
 from src.config import get_settings
 from src.jobs.cache import build_cache_key, canonical_json, fingerprint_for
 from src.jobs.dependencies import result_cache
 from src.jobs.repository import JobQueueFullError
-from src.jobs.routing import count_docx_paragraphs, enqueue, needs_job
+from src.jobs.routing import (
+    count_docx_paragraphs,
+    enqueue,
+    enqueue_docx_review,
+    enqueue_docx_review_apply,
+    needs_job,
+)
 from src.masking.config import SCHEMA_VERSION, get_config
 
 from .archives import mask_archive, restore_archive
-from .docx_service import CoverageReport, OoxmlPackageError, mask_docx_in_memory, unmask_docx_in_memory
+from .docx_service import (
+    CoverageReport,
+    OoxmlPackageError,
+    apply_docx_review_in_memory,
+    locate_docx_review_selection,
+    mask_docx_in_memory,
+    review_docx_in_memory,
+    unmask_docx_in_memory,
+)
 from .docx_validation import DocxValidationError, upload_limits, validate_docx_package
 from .executor import ExecutorBusyError, run_blocking, run_cpu
 from .mapping import KeysValidationError, MaskKeys, placeholders_from_document, validate_keys_yaml
@@ -29,6 +44,8 @@ from .schemas import (
     MaskedEntity,
     MaskRequest,
     MaskResponse,
+    ReviewDecision,
+    ReviewProposal,
     UnmaskRequest,
     UnmaskResponse,
 )
@@ -179,7 +196,7 @@ def _build_mask_archive(
     source: bytes,
     masked_bytes: bytes,
     keys_yaml: str,
-    entities: list[MaskedEntity],
+    entities: list[MaskedEntity | dict[str, object]],
     coverage: CoverageReport,
     base: str,
 ) -> tuple[bytes, dict[str, str]]:
@@ -191,7 +208,7 @@ def _build_mask_archive(
         source_bytes=source,
         document_name=document_name,
         keys_name=keys_name,
-        entities=[entity.model_dump() for entity in entities],
+        entities=[entity.model_dump() if isinstance(entity, MaskedEntity) else entity for entity in entities],
         coverage=coverage.as_manifest(),
         cache_hit=False,
         namespace_version=namespace,
@@ -200,6 +217,151 @@ def _build_mask_archive(
     )
     archive = mask_archive(masked_bytes, keys_yaml, base, manifest)
     return archive, _download_headers(f"{base} (замаскированный).zip")
+
+
+@router.post("/review-file")
+async def review_file_endpoint(
+    file: Annotated[UploadFile, File(description="DOCX file to review")],
+    include_amounts: Annotated[bool, Form()] = False,
+) -> Any:  # noqa: ANN401 - synchronous proposal list or durable job acceptance
+    """Detect review candidates with stable OPC/text-node positions; do not modify the source."""
+    if not file.filename or not file.filename.lower().endswith(".docx"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл должен иметь расширение .docx."
+        )
+    source = await file.read()
+    if not source:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
+    try:
+        await _validate_docx_async(source)
+    except DocxValidationError as error:
+        raise HTTPException(status_code=error.http_status, detail=str(error)) from error
+    if (
+        len(source) > get_settings().sync_max_docx_bytes
+        or await _count_paragraphs_async(source) > get_settings().sync_max_docx_paragraphs
+    ):
+        try:
+            accepted = await run_blocking(
+                enqueue_docx_review,
+                input_bytes=source,
+                filename=file.filename,
+                include_amounts=include_amounts,
+            )
+            return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=accepted.model_dump())
+        except JobQueueFullError as error:
+            raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(error)) from error
+    try:
+        proposals, _coverage = await run_cpu(
+            lambda: review_docx_in_memory(source, get_masker(), include_amounts=include_amounts)
+        )
+    except ExecutorBusyError as error:
+        raise _busy() from error
+    except OoxmlPackageError as error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
+    return proposals
+
+
+@router.post("/review-selection", response_model=ReviewProposal)
+async def review_selection_endpoint(
+    file: Annotated[UploadFile, File(description="Original DOCX file")],
+    container_text: Annotated[str, Form()],
+    text: Annotated[str, Form()],
+    start: Annotated[int, Form(ge=0)],
+    end: Annotated[int, Form(gt=0)],
+    label: Annotated[str, Form()],
+) -> dict[str, object]:
+    """Resolve a user-added span against an exact source paragraph and OOXML nodes."""
+    if not file.filename or not file.filename.lower().endswith(".docx"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл должен иметь расширение .docx."
+        )
+    source = await file.read()
+    if not source:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
+    try:
+        await _validate_docx_async(source)
+    except DocxValidationError as error:
+        raise HTTPException(status_code=error.http_status, detail=str(error)) from error
+    try:
+        return await run_cpu(
+            locate_docx_review_selection,
+            source,
+            container_text=container_text,
+            text=text,
+            start=start,
+            end=end,
+            label=label,
+        )
+    except ExecutorBusyError as error:
+        raise _busy() from error
+    except (OoxmlPackageError, ValueError) as error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
+
+
+@router.post("/apply-review")
+async def apply_review_endpoint(
+    file: Annotated[UploadFile, File(description="Original DOCX file")],
+    decisions: Annotated[str, Form(description="Review decisions as JSON")],
+) -> Any:  # noqa: ANN401 - synchronous archive or durable job acceptance
+    """Apply accepted decisions to a fresh source copy and return the legacy result archive."""
+    if not file.filename or not file.filename.lower().endswith(".docx"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл должен иметь расширение .docx."
+        )
+    try:
+        parsed = TypeAdapter(list[ReviewDecision]).validate_json(decisions)
+    except (ValidationError, ValueError) as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Список решений рецензирования некорректен."
+        ) from error
+    if len({item.id for item in parsed}) != len(parsed):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Список решений содержит дубликаты."
+        )
+    source = await file.read()
+    if not source:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
+    try:
+        await _validate_docx_async(source)
+    except DocxValidationError as error:
+        raise HTTPException(status_code=error.http_status, detail=str(error)) from error
+    if (
+        len(source) > get_settings().sync_max_docx_bytes
+        or await _count_paragraphs_async(source) > get_settings().sync_max_docx_paragraphs
+    ):
+        try:
+            accepted = await run_blocking(
+                enqueue_docx_review_apply,
+                input_bytes=source,
+                filename=file.filename,
+                decisions=json.dumps([item.model_dump() for item in parsed], ensure_ascii=False).encode("utf-8"),
+            )
+            return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=accepted.model_dump())
+        except JobQueueFullError as error:
+            raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(error)) from error
+    payload = [item.model_dump() for item in parsed]
+    try:
+        masked_bytes, entities, keys, coverage = await run_cpu(
+            apply_docx_review_in_memory,
+            source,
+            payload,
+            MaskKeys(),
+        )
+    except ExecutorBusyError as error:
+        raise _busy() from error
+    except (OoxmlPackageError, ValueError) as error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
+    base = Path(file.filename).stem
+    archive, headers = await run_blocking(
+        _build_mask_archive,
+        source=source,
+        masked_bytes=masked_bytes,
+        keys_yaml=keys.to_yaml(),
+        entities=entities,
+        coverage=coverage,
+        base=base,
+    )
+    return Response(content=archive, media_type=_ZIP_CONTENT_TYPE, headers=headers)
 
 
 def _build_restore_archive(

@@ -22,7 +22,7 @@ STATUSES = (
     "cancelled",
     "expired",
 )
-KINDS = ("mask_text", "mask_file", "unmask_text", "unmask_file")
+KINDS = ("mask_text", "mask_file", "unmask_text", "unmask_file", "review_docx", "apply_review")
 
 #: Allowed transitions (brief §3.2). Enforced centrally by the repository;
 #: the DB CHECK constraint only guards the status vocabulary itself.
@@ -65,7 +65,7 @@ jobs: Table = sa.Table(
     sa.Column("cache_key", sa.Text()),
     sa.Column("error_code", sa.Text()),
     sa.Column("next_attempt_at", sa.DateTime(timezone=True)),
-    sa.CheckConstraint("kind IN ('mask_text','mask_file','unmask_text','unmask_file')", name="ck_jobs_kind"),
+    sa.CheckConstraint(f"kind IN {KINDS}", name="ck_jobs_kind"),
     sa.CheckConstraint(
         "status IN ('staging','queued','running','cancelling','succeeded','failed','cancelled','expired')",
         name="ck_jobs_status",

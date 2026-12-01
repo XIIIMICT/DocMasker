@@ -109,6 +109,14 @@ def test_masks_email_including_subdomains() -> None:
     assert masked == "Пишите на [EMAIL] или [EMAIL]."
 
 
+def test_currency_amount_detection_is_opt_in() -> None:
+    masker = _masker()
+    text = "Итого 150 000 руб. и предоплата $2,500."
+    assert all(entity.label != "amount" for entity in masker.detect(text))
+    amounts = [entity.text for entity in masker.detect(text, include_amounts=True) if entity.label == "amount"]
+    assert amounts == ["150 000 руб.", "$2,500"]
+
+
 def test_masks_address() -> None:
     masked = _masker().mask("Адрес: г. Москва, ул. Ленина, д. 5, кв. 10.")
     assert "[ADDRESS]" in masked

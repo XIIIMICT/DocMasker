@@ -13,3 +13,5 @@ labels:
     title: Организации
   - id: address
     title: Адреса
+  - id: amount
+    title: Суммы

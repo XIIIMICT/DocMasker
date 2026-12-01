@@ -6,7 +6,7 @@ import "./globals.css";
 
 export const metadata: Metadata = {
     description: "Маскирование чувствительной информации в тексте и DOCX-файлах",
-    applicationName: "ДокМаскер",
+    applicationName: "Маскировщик документов Каштанка",
     icons: {
         icon: "/ruschem_icon.png",
         apple: "/ruschem_icon.png",
@@ -25,7 +25,7 @@ export default function RootLayout({
                     metadata title after hydration and would overwrite the
                     client-set per-mode title. This static value is only the
                     pre-hydration label; MaskerPage sets the mode-specific one. */}
-                <title>ДокМаскер / Маскировка</title>
+                <title>Каштанка / Маскировка</title>
             </head>
             <body className="bg-background text-foreground min-h-full font-sans">
                 <Providers>{children}</Providers>

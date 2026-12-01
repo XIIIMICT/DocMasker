@@ -10,11 +10,14 @@ modified ZIP entries are re-serialized — all other entries are copied verbatim
 """
 
 import io
+import itertools
 import zipfile
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol
 
 from defusedxml.lxml import fromstring as safe_fromstring
+
+from src.masking.config import get_config
 
 # lxml ships no PEP 561 type information; a dynamic import keeps static type
 # checkers quiet while still using lxml's serializer/QName helpers at runtime.
@@ -92,6 +95,14 @@ _REL_TYPES: dict[str, str] = {
 
 class OoxmlPackageError(ValueError):
     """A package is malformed, unsafe or contains unprocessable content."""
+
+
+class _ReviewMasker(Protocol):
+    def detect(self, text: str, *, prefilter: bool, include_amounts: bool) -> list[Any]: ...
+
+
+class _ReviewKeys(Protocol):
+    def placeholder(self, label: str, text: str) -> str: ...
 
 
 @dataclass(frozen=True, slots=True)
@@ -301,12 +312,13 @@ class _Container:
     refs: list[_TextRef]
     part_name: str
     category: str
+    paragraph_index: int | None = None
 
     def text(self) -> str:
         return "".join(ref.get() for ref in self.refs)
 
 
-def _containers(root: etree._Element, part_name: str, category: str) -> list[_Container]:
+def _containers(root: etree._Element, part_name: str, category: str, *, review_mode: bool = False) -> list[_Container]:
     """
     Collect editable text refs grouped by logical container.
 
@@ -315,17 +327,22 @@ def _containers(root: etree._Element, part_name: str, category: str) -> list[_Co
     are listed once by `build_inventory`, so no double processing occurs.
     """
     result: list[_Container] = []
-    by_para: dict[int, list[_TextRef]] = {}
+    by_para: dict[etree._Element, list[_TextRef]] = {}
+    paragraph_ordinals = {
+        element: index for index, element in enumerate(item for item in root.iter() if item.tag == _PARAGRAPH_TAG)
+    }
     standalone: list[_TextRef] = []
 
     for element in root.iter():
         tag = element.tag if isinstance(element.tag, str) else ""
         if tag in _TEXT_TAGS and element.text:
+            if review_mode and _in_deleted_revision(element):
+                continue
             para = _closest_paragraph(element)
             if para is None:
                 standalone.append(_TextRef(element))
             else:
-                by_para.setdefault(id(para), []).append(_TextRef(element))
+                by_para.setdefault(para, []).append(_TextRef(element))
         for attr_tag, attr_name in _TEXT_ATTRS:
             if tag == attr_tag and element.get(attr_name):
                 para = _closest_paragraph(element)
@@ -333,7 +350,7 @@ def _containers(root: etree._Element, part_name: str, category: str) -> list[_Co
                 if para is None:
                     standalone.append(ref)
                 else:
-                    by_para.setdefault(id(para), []).append(ref)
+                    by_para.setdefault(para, []).append(ref)
         # Relationship Target attributes: external URLs / mailto: (§6.2 item 3).
         if tag == _RELS_TAG and element.get("TargetMode") == "External":
             value = element.get("Target", "")
@@ -342,9 +359,16 @@ def _containers(root: etree._Element, part_name: str, category: str) -> list[_Co
 
     # Keep paragraph groups in document order (dict preserves insertion order,
     # which follows root.iter() document order).
-    for refs in by_para.values():
+    for para, refs in by_para.items():
         if refs:
-            result.append(_Container(refs=refs, part_name=part_name, category=category))
+            result.append(
+                _Container(
+                    refs=refs,
+                    part_name=part_name,
+                    category=category,
+                    paragraph_index=paragraph_ordinals.get(para),
+                )
+            )
     # Standalone refs are INDEPENDENT values (docProps fields, external
     # relationship targets, paragraph-less text). Concatenating them into one
     # container would create false entities that span field boundaries — e.g.
@@ -353,6 +377,257 @@ def _containers(root: etree._Element, part_name: str, category: str) -> list[_Co
     for ref in standalone:
         result.append(_Container(refs=[ref], part_name=part_name, category=category))
     return result
+
+
+def _in_deleted_revision(element: etree._Element) -> bool:
+    current: etree._Element | None = element
+    while current is not None:
+        if isinstance(current.tag, str) and _local(current.tag) in {"del", "moveFrom"}:
+            return True
+        current = current.getparent()
+    return False
+
+
+def _node_ranges(container: _Container, start: int, end: int) -> list[dict[str, int]]:
+    """Return the exact text-node slices covered by a logical-container span."""
+    ranges: list[dict[str, int]] = []
+    cursor = 0
+    for index, ref in enumerate(container.refs):
+        length = len(ref.get())
+        left, right = max(start, cursor), min(end, cursor + length)
+        if left < right:
+            ranges.append({"node_index": index, "start": left - cursor, "end": right - cursor})
+        cursor += length
+    return ranges
+
+
+def review_package(
+    data: bytes, masker: _ReviewMasker, *, include_amounts: bool = False
+) -> tuple[list[dict[str, Any]], CoverageReport]:
+    """Detect candidates without modifying the source OPC package."""
+    parts, coverage = build_inventory(data)
+    if coverage.rejected_parts:
+        msg = "Документ содержит неподдерживаемое вложенное содержимое, которое нельзя безопасно обработать."
+        raise OoxmlPackageError(msg)
+    proposals: list[dict[str, Any]] = []
+    for part in parts:
+        if not part.is_xml or part.category in ("content_types", "media", "embedded_object", "other_binary"):
+            continue
+        root = _secure_parse(part.data)
+        if part.category in {"comments", "core_properties", "app_properties"}:
+            continue
+        for container_index, container in enumerate(_containers(root, part.name, part.category, review_mode=True)):
+            text = container.text()
+            if not text.strip():
+                continue
+            for entity in masker.detect(text, prefilter=True, include_amounts=include_amounts):
+                proposal_id = f"{part.name}:{container_index}:{entity.start}:{entity.end}"
+                proposals.append(
+                    {
+                        "id": proposal_id,
+                        "part": part.name,
+                        "category": part.category,
+                        "container_index": container_index,
+                        "paragraph_index": container.paragraph_index,
+                        "container_text": text,
+                        "node_ranges": _node_ranges(container, entity.start, entity.end),
+                        "label": entity.label,
+                        "text": entity.text,
+                        "start": entity.start,
+                        "end": entity.end,
+                    }
+                )
+    return proposals, coverage
+
+
+def locate_review_selection(
+    data: bytes,
+    *,
+    container_text: str,
+    text: str,
+    start: int,
+    end: int,
+    label: str,
+) -> dict[str, Any]:
+    """Resolve a reviewer-selected span to one exact OOXML text container."""
+    if label not in get_config().label_ids():
+        raise ValueError("Выбран неизвестный тип данных.")
+    if not text or start < 0 or end <= start or end > len(container_text) or container_text[start:end] != text:
+        raise ValueError("Выделенный фрагмент не совпадает с текстом документа.")
+
+    parts, coverage = build_inventory(data)
+    if coverage.rejected_parts:
+        msg = "Документ содержит неподдерживаемое вложенное содержимое, которое нельзя безопасно обработать."
+        raise OoxmlPackageError(msg)
+    matches: list[tuple[_Part, int, _Container]] = []
+    for part in parts:
+        if not part.is_xml or part.category in ("content_types", "media", "embedded_object", "other_binary"):
+            continue
+        if part.category in {"comments", "core_properties", "app_properties"}:
+            continue
+        root = _secure_parse(part.data)
+        for index, container in enumerate(_containers(root, part.name, part.category, review_mode=True)):
+            if container.paragraph_index is not None and container.text() == container_text:
+                matches.append((part, index, container))
+
+    if len(matches) != 1:
+        raise ValueError("Выделение не удалось однозначно сопоставить с абзацем DOCX.")
+
+    part, container_index, container = matches[0]
+    return {
+        "id": f"{part.name}:{container_index}:{start}:{end}",
+        "part": part.name,
+        "category": part.category,
+        "container_index": container_index,
+        "paragraph_index": container.paragraph_index,
+        "container_text": container_text,
+        "node_ranges": _node_ranges(container, start, end),
+        "label": label,
+        "text": text,
+        "start": start,
+        "end": end,
+    }
+
+
+def _strip_review_history(root: etree._Element) -> None:
+    """Remove tracked revisions and comment markers before final export."""
+    remove_names = {
+        "del",
+        "moveFrom",
+        "commentRangeStart",
+        "commentRangeEnd",
+        "commentReference",
+        "customXmlDelRangeStart",
+        "customXmlDelRangeEnd",
+        "customXmlInsRangeStart",
+        "customXmlInsRangeEnd",
+        "moveFromRangeStart",
+        "moveFromRangeEnd",
+        "moveToRangeStart",
+        "moveToRangeEnd",
+    }
+    unwrap_names = {"ins", "moveTo"}
+    for element in list(root.iter()):
+        if element is root or not isinstance(element.tag, str):
+            continue
+        name = _local(element.tag)
+        parent = element.getparent()
+        if parent is None:
+            continue
+        if name in remove_names or name.endswith("Change"):
+            parent.remove(element)
+        elif name in unwrap_names:
+            index = parent.index(element)
+            for child in list(element):
+                element.remove(child)
+                parent.insert(index, child)
+                index += 1
+            parent.remove(element)
+
+
+def _serialize_package(
+    data: bytes,
+    edited: dict[str, bytes],
+    *,
+    removed: set[str] | None = None,
+) -> bytes:
+    removed_names = removed or set()
+    out = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(data)) as source, zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED) as target:
+        infos = {info.filename: info for info in source.infolist() if not info.is_dir()}
+        for name in sorted(infos):
+            if name in removed_names:
+                continue
+            info = infos[name]
+            payload = edited.get(name, source.read(name))
+            clone = zipfile.ZipInfo(name, date_time=info.date_time)
+            clone.compress_type = info.compress_type
+            clone.external_attr = info.external_attr
+            clone.internal_attr = info.internal_attr
+            clone.create_system = info.create_system
+            target.writestr(clone, payload)
+    return out.getvalue()
+
+
+def apply_review_package(
+    data: bytes, decisions: list[dict[str, Any]], keys: _ReviewKeys
+) -> tuple[bytes, list[dict[str, Any]], CoverageReport]:
+    """Apply accepted spans after verifying each locator against the uploaded source."""
+    parts, coverage = build_inventory(data)
+    if coverage.rejected_parts:
+        msg = "Документ содержит неподдерживаемое вложенное содержимое, которое нельзя безопасно обработать."
+        raise OoxmlPackageError(msg)
+    selected = [item for item in decisions if item.get("accepted") is True]
+    by_part: dict[str, dict[int, list[dict[str, Any]]]] = {}
+    for item in selected:
+        by_part.setdefault(str(item["part"]), {}).setdefault(int(item["container_index"]), []).append(item)
+
+    edited: dict[str, bytes] = {}
+    all_entities: list[dict[str, Any]] = []
+    removed: set[str] = set()
+    known_names = {part.name for part in parts}
+    if any(part not in known_names for part in by_part):
+        raise ValueError("Предложения не соответствуют исходному документу.")
+
+    for part in parts:
+        if not part.is_xml or part.category in ("content_types", "media", "embedded_object", "other_binary"):
+            continue
+        root = _secure_parse(part.data)
+        containers = _containers(root, part.name, part.category, review_mode=True)
+        changed = False
+        for index, items in by_part.get(part.name, {}).items():
+            if index < 0 or index >= len(containers):
+                raise ValueError("Предложения не соответствуют исходному документу.")
+            container = containers[index]
+            text = container.text()
+            local: list[tuple[int, int, str]] = []
+            for item in items:
+                start, end = int(item["start"]), int(item["end"])
+                label, expected = str(item["label"]), str(item["text"])
+                if label not in get_config().label_ids():
+                    raise ValueError("Предложение содержит неизвестный тип данных.")
+                if start < 0 or end <= start or end > len(text) or text[start:end] != expected:
+                    raise ValueError("Фрагмент изменился относительно исходного документа.")
+                local.append((start, end, keys.placeholder(label, expected)))
+                all_entities.append({"label": label, "text": expected, "start": start, "end": end})
+            ordered = sorted(local)
+            if any(current[0] < previous[1] for previous, current in itertools.pairwise(ordered)):
+                raise ValueError("Принятые фрагменты пересекаются.")
+            _rewrite_container(container, local)
+            changed = True
+        if part.name.startswith("docProps/") and part.is_xml:
+            for element in root.iter():
+                element.text = None
+                for attr in list(element.attrib):
+                    element.attrib[attr] = ""
+            changed = True
+        if part.name.endswith(".rels"):
+            for element in list(root):
+                if element.tag == _RELS_TAG and "/comments" in element.get("Type", ""):
+                    target = element.get("Target", "")
+                    owner = (
+                        part.name.rsplit("/_rels/", 1)[0] + "/" + part.name.rsplit("/", 1)[1][:-5]
+                        if "/_rels/" in part.name
+                        else ""
+                    )
+                    removed.add(_resolve(owner, target))
+                    root.remove(element)
+                    changed = True
+        else:
+            before = etree.tostring(root)
+            _strip_review_history(root)
+            if etree.tostring(root) != before:
+                changed = True
+        if part.name == "[Content_Types].xml":
+            for element in list(root):
+                if _local(element.tag) == "Override" and element.get("PartName", "").lstrip("/") in removed:
+                    root.remove(element)
+                    changed = True
+        if changed:
+            edited[part.name] = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
+            coverage.processed_parts.append(part.category)
+            coverage.processed.append(ProcessedPart(part.name, part.category, len(containers)))
+    return _serialize_package(data, edited, removed=removed), all_entities, coverage
 
 
 def _closest_paragraph(element: etree._Element) -> etree._Element | None:

@@ -179,3 +179,12 @@ fingerprint (they are HMAC'd so predictable PII cannot be guessed).
   `TODO.md`), profile selector, hot reload.
 - Generated TypeScript types for the whole API from OpenAPI (Phase 6).
 - A broad precision/recall corpus instead of focused exception regressions.
+
+### Optional financial amounts
+
+`amount` («Суммы») is a separate catalogue category and is excluded from
+ordinary masking and review by default. DOCX review can opt in using the
+`include_amounts` field on `/api/review-file`; the UI exposes this as an
+explicit checkbox. Its deterministic currency pattern covers examples such as
+`150 000 руб.` and `$2,500`. It is not classified as personal data, and the
+usual keys YAML label section preserves reversible export behavior.

@@ -48,6 +48,8 @@ a real PostgreSQL/Valkey stand (`just db-stand` + `just seed`, then
 `shared/api/__tests__/jobs.test.ts`, `shared/api/__tests__/timeouts.test.ts`,
 `shared/ui/__tests__/docx-viewer.test.ts`, `shared/ui/__tests__/theme-switcher.test.ts`,
 `shared/ui/__tests__/support-button.test.ts`,
+`features/masking/__tests__/corrections.test.ts` (align → re-mask → keys
+round-trip, label change, add/move/remove, overlap rejection),
 `shared/hooks/__tests__/use-synced-scroll.test.ts`. Setup: `front/bunfig.toml`
 → `front/src/test-setup.ts` (`front/AGENTS.md`).
 
@@ -62,6 +64,10 @@ are discovered via `playwright test --project=smoke --list` before running them
 Probe files (`*-probe*`, `probe/`) are excluded. Recorded run counts differ
 between `docs/WORKFLOW.md` and `docs/PRODUCTION_READINESS.md` — treat those as
 historical records and rely on the `--list` assertion for the current set.
+`smoke.spec.ts` also covers client-side manual correction: entity chips, label
+change with keys rewrite, the mirrored highlight in the original pane, the
+hover tooltip with the original value, the three-action placeholder menu and
+the word-based range editor, plus reset.
 
 ## 2. Required failure scenarios (Brief §14, condensed)
 
@@ -207,3 +213,10 @@ full matrix are recorded in `docs/PRODUCTION_READINESS.md` and `TODO.md`;
 repeat the commands above for the current branch rather than inheriting a
 recorded pass. CI branch protection / `CI required` remains a GitHub-side
 setting and cannot be asserted from the repository.
+
+DOCX review coverage includes structural locator mapping across split runs,
+accepted-only rewriting, source-text revalidation, amount opt-in detection, and
+exact preview matching. The large-document smoke case verifies queue-backed
+proposal detection and export above the synchronous paragraph threshold. Run
+the existing smoke Playwright project against a running local stack to cover
+the end-to-end proposal/decision/export flow.

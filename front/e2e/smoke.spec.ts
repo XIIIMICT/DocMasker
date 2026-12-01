@@ -1,3 +1,4 @@
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 import { expect, test, type Page } from "@playwright/test";
@@ -17,7 +18,12 @@ async function switchMode(page: Page, name: string): Promise<void> {
 
 test("страница маскирования загружается с обоими полями", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByText("ДокМаскер")).toBeVisible();
+    await expect(page.getByText("Маскировщик документов")).toBeVisible();
+    await expect(page.getByText("Каштанка", { exact: true })).toBeVisible();
+    await expect(page.getByRole("img", { name: "Логотип РОСХИМА" })).toBeVisible();
+    await expect(
+        page.getByRole("img", { name: "Рыжая собачка Каштанка роняет каштаны" }),
+    ).toBeVisible();
     await expect(page.getByRole("textbox", { name: MASK_DATA })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Результат маскировки" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Замаскировать" })).toBeVisible();
@@ -25,20 +31,26 @@ test("страница маскирования загружается с обо
 
 test("заголовок вкладки следует за режимом", async ({ page }) => {
     await page.goto("/");
-    await expect(page).toHaveTitle("ДокМаскер / Маскировка");
+    await expect(page).toHaveTitle("Каштанка / Маскировка");
     await switchMode(page, "Демаскировка");
-    await expect(page).toHaveTitle("ДокМаскер / Демаскировка");
+    await expect(page).toHaveTitle("Каштанка / Демаскировка");
     await switchMode(page, "Маскировка");
-    await expect(page).toHaveTitle("ДокМаскер / Маскировка");
+    await expect(page).toHaveTitle("Каштанка / Маскировка");
+});
+
+test("первая загрузка остаётся светлой даже при тёмной системной теме", async ({ page }) => {
+    await page.emulateMedia({ colorScheme: "dark" });
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveClass(/light/);
 });
 
 test("последний режим восстанавливается после перезагрузки", async ({ page }) => {
     await page.goto("/");
     await switchMode(page, "Демаскировка");
-    await expect(page).toHaveTitle("ДокМаскер / Демаскировка");
+    await expect(page).toHaveTitle("Каштанка / Демаскировка");
     await page.reload();
     // The mode is restored after hydration; its controls belong to demasking.
-    await expect(page).toHaveTitle("ДокМаскер / Демаскировка");
+    await expect(page).toHaveTitle("Каштанка / Демаскировка");
     await expect(page.getByRole("button", { name: "Демаскировать" })).toBeVisible();
     await expect(page.getByRole("tab", { name: "Ключи демаскировки" })).toBeVisible();
 });
@@ -131,6 +143,73 @@ test("текст с PII маскируется через /api/mask", async ({ p
     await expect(page.getByRole("button", { name: "Скачать ключи демаскировки" })).toBeEnabled();
 });
 
+test("ручная корректировка меняет тип сущности и зеркально подсвечивает оригинал", async ({
+    page,
+}) => {
+    await page.goto("/");
+    await page
+        .getByRole("textbox", { name: MASK_DATA })
+        .fill("Иван Петров, тел +7 900 123-45-67 приходите.");
+    await page.getByRole("button", { name: "Замаскировать" }).click();
+    const result = page.getByRole("textbox", { name: "Результат" });
+    await expect.poll(() => result.inputValue()).toBe("[PERSON_1], тел [PHONE_1] приходите.");
+
+    const bar = page.locator(".correction-bar");
+    await expect(bar).toBeVisible();
+    await expect(bar.getByRole("button", { name: "[PERSON_1]", exact: true })).toBeVisible();
+    await expect(page.locator(".marked-textarea__mirror mark.source-marker")).toHaveCount(2);
+
+    await bar.getByRole("button", { name: "[PERSON_1]", exact: true }).click();
+    await bar.locator("select").selectOption("phone");
+    await expect(result).toHaveValue("[PHONE_1], тел [PHONE_2] приходите.");
+
+    await page.getByRole("tab", { name: "Ключи демаскировки" }).click();
+    await expect(page.getByRole("textbox", { name: "Ключи демаскировки" })).toHaveValue(
+        /Номера телефонов:\n  - "Иван Петров"\n  - "\+7 900 123-45-67"/,
+    );
+    await page.getByRole("tab", { name: "Результат маскировки" }).click();
+    await bar.getByRole("button", { name: "Сбросить правки" }).click();
+    await expect(result).toHaveValue("[PERSON_1], тел [PHONE_1] приходите.");
+});
+
+test("клик по плейсхолдеру: тултип, меню и редактор границ", async ({ page }) => {
+    await page.goto("/");
+    await page
+        .getByRole("textbox", { name: MASK_DATA })
+        .fill("Иван Петров, тел +7 900 123-45-67 приходите.");
+    await page.getByRole("button", { name: "Замаскировать" }).click();
+    const result = page.getByRole("textbox", { name: "Результат" });
+    await expect.poll(() => result.inputValue()).toBe("[PERSON_1], тел [PHONE_1] приходите.");
+
+    const hit = page.locator(".result-placeholder-hit").first();
+    await hit.hover();
+    await expect(page.locator(".hover-tooltip")).toHaveText("Иван Петров");
+
+    await hit.click();
+    const menu = page.locator(".context-menu");
+    await expect(menu).toBeVisible();
+    await expect(menu).toContainText("[PERSON_1]");
+    await expect(
+        menu.getByRole("button", { name: "Подтвердить маскировку выделенного" }),
+    ).toBeVisible();
+    await expect(menu.getByRole("button", { name: "Отменить маскировку" })).toBeVisible();
+    await expect(menu.getByRole("button", { name: "Изменить…" })).toBeVisible();
+    await menu.locator("select").selectOption("organization");
+    await expect(result).toHaveValue("[ORGANIZATION_1], тел [PHONE_1] приходите.");
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+
+    await hit.click();
+    await menu.getByRole("button", { name: "Изменить…" }).click();
+    const editor = page.locator(".range-editor");
+    await expect(editor).toBeVisible();
+    await editor.getByRole("button", { name: "+ слово справа" }).click();
+    await expect(editor).toContainText("Иван Петров, тел");
+    await editor.getByRole("button", { name: "Сохранить" }).click();
+    await expect(editor).toHaveCount(0);
+    await expect(result).toHaveValue("[ORGANIZATION_1] [PHONE_1] приходите.");
+});
+
 test("нет PII — сообщение и неактивные кнопки", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("textbox", { name: MASK_DATA }).fill("Просто текст без данных.");
@@ -209,7 +288,21 @@ test("на демаскировке выбранный файл данных д�
 test("замаскированный превью подсвечивает плейсхолдеры ровно один раз", async ({ page }) => {
     await page.goto("/");
     await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
-    await page.getByRole("button", { name: "Замаскировать" }).click();
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await expect(page.locator(".review-card").first()).toBeVisible();
+    await expect(page.getByRole("button", { name: "Итоговый DOCX", exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+    );
+    await expect(page.locator(".docx-review__document")).toContainText("[PERSON_1]");
+    await page.getByRole("button", { name: "Принять оставшиеся предложения" }).click();
+    await page.locator(".app-header__review-export").click();
+    await expect(page.getByRole("button", { name: "Итоговый DOCX", exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+    );
+    await expect(page.locator(".docx-review__document")).toContainText("[PERSON_1]");
+    await page.getByRole("button", { name: "Скачать итоговый DOCX" }).click();
     // The masked preview is the second surface (the first is the source file).
     const surfaces = page.locator(".docx-viewer__surface");
     await expect(surfaces).toHaveCount(2);
@@ -459,7 +552,28 @@ test("результат маскировки файла требует manifest
     zip.file("manifest.json", JSON.stringify(manifest));
     const archive = Buffer.from(await zip.generateAsync({ type: "nodebuffer" }));
 
-    await page.route("**/api/mask-file", async (route) => {
+    await page.route("**/api/review-docx", async (route) => {
+        await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify([
+                {
+                    id: "word/document.xml:0:11:22",
+                    part: "word/document.xml",
+                    category: "main_document",
+                    container_index: 0,
+                    paragraph_index: 0,
+                    container_text: "Контакты: Иван Петров, тел +7 900 123-45-67.",
+                    node_ranges: [{ node_index: 0, start: 11, end: 22 }],
+                    label: "person",
+                    text: "Иван Петров",
+                    start: 11,
+                    end: 22,
+                },
+            ]),
+        });
+    });
+    await page.route("**/api/apply-review", async (route) => {
         await route.fulfill({
             status: 200,
             contentType: "application/zip",
@@ -470,7 +584,41 @@ test("результат маскировки файла требует manifest
 
     await page.goto("/");
     await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
-    await page.getByRole("button", { name: "Замаскировать" }).click();
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await expect(page.locator(".app-header__review-tool--print")).toBeVisible();
+    await expect(page.locator(".app-header__review-tool--email")).toHaveAttribute(
+        "aria-disabled",
+        "true",
+    );
+    await page.emulateMedia({ media: "print" });
+    await expect(page.locator(".app-header")).toBeHidden();
+    await expect(page.locator(".docx-review__sidebar")).toBeHidden();
+    await page.emulateMedia({ media: "screen" });
+    await page.evaluate(() => {
+        window.print = () => {
+            document.documentElement.dataset.printRequested = "true";
+        };
+    });
+    await page.locator(".app-header__review-tool--print").click();
+    await expect(page.locator("html")).toHaveAttribute("data-print-requested", "true");
+    await page.getByRole("button", { name: "Принять оставшиеся предложения" }).click();
+    await page.locator(".app-header__review-export").click();
+    await expect(page.locator(".app-header__review-tool--email")).toHaveAttribute(
+        "aria-disabled",
+        "false",
+    );
+    await page.evaluate(() => {
+        window.open = (url) => {
+            document.documentElement.dataset.mailtoUrl = String(url);
+            return null;
+        };
+    });
+    const emailDownloadPromise = page.waitForEvent("download");
+    await page.locator(".app-header__review-tool--email").click();
+    const emailDownload = await emailDownloadPromise;
+    expect(emailDownload.suggestedFilename()).toMatch(/замаскированный\)\.docx$/);
+    await expect(page.locator("html")).toHaveAttribute("data-mailto-url", /^mailto:\?subject=/);
+    await page.getByRole("button", { name: "Скачать итоговый DOCX" }).click();
     // Statistics come from the manifest, not from headers.
     await expect(page.locator(".editor-pane__stats")).toHaveText("2 фрагмента", { timeout: 15000 });
     await expect(page.getByRole("button", { name: "Скачать ключи демаскировки" })).toBeEnabled();
@@ -480,12 +628,257 @@ test("результат маскировки файла требует manifest
     badZip.file("doc (замаскированный).docx", "masked-docx");
     badZip.file("doc (ключи демаскировки).yaml", "Физлица:\n  - Иван Петров");
     const badArchive = Buffer.from(await badZip.generateAsync({ type: "nodebuffer" }));
-    await page.unroute("**/api/mask-file");
-    await page.route("**/api/mask-file", async (route) => {
+    await page.unroute("**/api/apply-review");
+    await page.route("**/api/apply-review", async (route) => {
         await route.fulfill({ status: 200, contentType: "application/zip", body: badArchive });
     });
     await page.getByRole("button", { name: "Удалить файл" }).click();
     await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
-    await page.getByRole("button", { name: "Замаскировать" }).click();
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page.getByRole("button", { name: "Принять оставшиеся предложения" }).click();
+    await page.locator(".app-header__review-export").click();
     await expect(page.getByText(/отчёт о результате/i)).toBeVisible({ timeout: 15000 });
+});
+
+test("DOCX рецензирование применяет только принятые предложения", async ({ page }) => {
+    await page.goto("/");
+    await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+
+    const cards = page.locator(".review-card");
+    await expect(cards.first()).toBeVisible({ timeout: 15000 });
+    await page.locator(".docx-viewer__surface").evaluate((surface) => {
+        (
+            surface as HTMLElement & {
+                scrollTo: (options?: ScrollToOptions | number, y?: number) => void;
+            }
+        ).scrollTo = function (options) {
+            (this as HTMLElement).dataset.reviewScrollTop =
+                typeof options === "number" ? String(options) : String(options?.top);
+            (this as HTMLElement).dataset.reviewScrollBehavior =
+                typeof options === "number" ? "auto" : String(options?.behavior);
+        };
+    });
+    await cards.nth(1).locator(".review-card__select").click();
+    await expect(page.locator(".review-card.is-selected")).toHaveCount(1);
+    await expect
+        .poll(() => page.locator(".docx-viewer__surface").getAttribute("data-review-scroll-top"))
+        .not.toBeNull();
+    await expect(page.locator(".docx-viewer__surface")).toHaveAttribute(
+        "data-review-scroll-behavior",
+        "smooth",
+    );
+    await cards.nth(1).locator(".review-card__select").click();
+    const actionRows = await cards
+        .first()
+        .locator(".review-card__actions .button")
+        .evaluateAll((buttons) =>
+            buttons.map((button) => Math.round(button.getBoundingClientRect().top)),
+        );
+    expect(new Set(actionRows).size).toBe(1);
+    await cards.first().getByRole("button", { name: "Отклонить" }).click();
+    await expect(page.locator(".review-card--rejected")).toContainText("Отклонено");
+    const nextPending = page.locator(".review-card--pending").first();
+    await expect(nextPending).toBeVisible();
+    await expect(nextPending.getByRole("button", { name: "Принять" })).toBeVisible();
+    await expect(nextPending.getByRole("button", { name: "Отклонить" })).toBeVisible();
+    await expect(nextPending.getByRole("button", { name: "Изменить фрагмент" })).toBeVisible();
+    await page.getByRole("button", { name: "Принять оставшиеся предложения" }).click();
+    const acceptedStack = page.getByRole("button", { name: /Принято: \d+/ });
+    await expect(acceptedStack).toBeVisible();
+    await expect(page.locator(".review-card--accepted")).toHaveCount(0);
+    await acceptedStack.click();
+    await expect(page.locator(".review-card--accepted").first()).toBeVisible();
+    await page.getByRole("button", { name: "Итоговый DOCX", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Итоговый DOCX", exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+    );
+    await expect(page.locator(".docx-review__document")).toContainText("[PHONE_1]");
+    await expect(page.locator(".docx-review__document")).toContainText("Иван Петров");
+    await expect(page.getByRole("button", { name: "Скачать итоговый DOCX" })).toBeEnabled();
+
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Скачать итоговый DOCX" }).click();
+    const download = await downloadPromise;
+    expect(download.suggestedFilename()).toMatch(/замаскированный\)\.docx$/);
+});
+
+test("переключатель итогового DOCX остаётся доступен после решения", async ({ page }) => {
+    await page.goto("/");
+    await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    const first = page.locator(".review-card--pending").first();
+    await expect(first).toBeVisible({ timeout: 15000 });
+    await first.getByRole("button", { name: "Принять" }).click();
+
+    const resultToggle = page.getByRole("button", { name: "Итоговый DOCX", exact: true });
+    await expect(resultToggle).toBeEnabled();
+    await resultToggle.click();
+    await expect(page.locator(".docx-review__document")).toContainText("[PHONE_1]", {
+        timeout: 15000,
+    });
+});
+
+test("большой DOCX проходит рецензирование и экспорт через очередь заданий", async ({ page }) => {
+    const JSZip = (await import("jszip")).default;
+    const archive = await JSZip.loadAsync(await readFile(SAMPLE_DOCX));
+    const documentXml = await archive.file("word/document.xml")!.async("string");
+    const repeatedParagraphs = Array.from(
+        { length: 205 },
+        (_, index) =>
+            `<w:p><w:r><w:t>Пункт ${index}: Контакты Иван Петров +7 900 123-45-67</w:t></w:r></w:p>`,
+    ).join("");
+    archive.file(
+        "word/document.xml",
+        documentXml.replace("</w:body>", `${repeatedParagraphs}</w:body>`),
+    );
+    const largeDocx = Buffer.from(await archive.generateAsync({ type: "nodebuffer" }));
+
+    await page.goto("/");
+    await page.setInputFiles('input[type="file"][accept*=".docx"]', {
+        name: "large-review.docx",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        buffer: largeDocx,
+    });
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await expect(page.locator(".review-card").first()).toBeVisible({ timeout: 90000 });
+    await expect(page.getByRole("button", { name: "Итоговый DOCX", exact: true })).toBeEnabled({
+        timeout: 90000,
+    });
+});
+
+test("выделенный текст можно добавить в предложения через контекстное меню", async ({ page }) => {
+    const JSZip = (await import("jszip")).default;
+    const previewArchive = new JSZip();
+    previewArchive.file("review (замаскированный).docx", await readFile(SAMPLE_MASKED_DOCX));
+    previewArchive.file("review (ключи демаскировки).yaml", "Организации:\n  - Контакты");
+    previewArchive.file(
+        "manifest.json",
+        JSON.stringify({
+            schema_version: 1,
+            operation: "mask_file",
+            status: "succeeded",
+            complete: true,
+            masking_ruleset_version: 1,
+            exception_config_digest: "test",
+            input: { sha256: "test", size_bytes: 1 },
+            output: {
+                document_name: "review (замаскированный).docx",
+                keys_name: "review (ключи демаскировки).yaml",
+            },
+            statistics: { total_occurrences: 1, occurrences_by_label: {}, unique_by_label: {} },
+            coverage: {
+                processed_parts: ["main_document"],
+                unprocessed_text_parts: [],
+                rejected_parts: [],
+                raster_image_ocr: "not_performed",
+            },
+            cache: { hit: false, namespace_version: 1 },
+        }),
+    );
+    const archive = Buffer.from(await previewArchive.generateAsync({ type: "nodebuffer" }));
+    await page.route("**/api/apply-review", async (route) => {
+        await route.fulfill({ status: 200, contentType: "application/zip", body: archive });
+    });
+    await page.route("**/api/review-selection", async (route) => {
+        await route.fulfill({
+            status: 200,
+            contentType: "application/json",
+            body: JSON.stringify({
+                id: "word/document.xml:0:0:9",
+                part: "word/document.xml",
+                category: "main_document",
+                container_index: 0,
+                paragraph_index: 0,
+                container_text: "Контакты: Иван Петров, тел +7 900 123-45-67.",
+                node_ranges: [{ node_index: 0, start: 0, end: 9 }],
+                label: "organization",
+                text: "Контакты",
+                start: 0,
+                end: 9,
+            }),
+        });
+    });
+    await page.goto("/");
+    await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await expect(page.getByRole("button", { name: "Итоговый DOCX", exact: true })).toHaveAttribute(
+        "aria-pressed",
+        "true",
+    );
+    await page.getByRole("button", { name: "Оригинал с пометками", exact: true }).click();
+    await expect(page.locator(".docx-viewer__surface")).toContainText("Контакты", {
+        timeout: 10000,
+    });
+
+    await page.locator(".docx-viewer__surface").evaluate((surface) => {
+        const paragraph = surface.querySelector("p");
+        if (!paragraph) throw new Error("Synthetic paragraph missing");
+        const walker = document.createTreeWalker(paragraph!, NodeFilter.SHOW_TEXT);
+        let textNode = walker.nextNode() as Text | null;
+        while (textNode && !textNode.data.includes("Контакты"))
+            textNode = walker.nextNode() as Text;
+        if (!textNode) throw new Error("Synthetic paragraph text missing");
+        const start = textNode.data.indexOf("Контакты");
+        const range = document.createRange();
+        range.setStart(textNode, start);
+        range.setEnd(textNode, start + "Контакты".length);
+        const selection = window.getSelection();
+        selection?.removeAllRanges();
+        selection?.addRange(range);
+        paragraph.dispatchEvent(
+            new MouseEvent("contextmenu", {
+                bubbles: true,
+                cancelable: true,
+                clientX: 120,
+                clientY: 120,
+            }),
+        );
+    });
+    await page
+        .getByRole("menu", { name: "Добавить выделение как чувствительные данные" })
+        .getByRole("menuitem", { name: "Организации" })
+        .click();
+    const manualCard = page.locator(".review-card--organization");
+    await expect(manualCard).toContainText("Контакты");
+    await expect(manualCard).toContainText("На проверке");
+    const resultToggle = page.getByRole("button", { name: "Итоговый DOCX", exact: true });
+    await expect(resultToggle).toBeEnabled();
+    await resultToggle.click();
+    await expect(page.locator(".docx-review__document")).toContainText(
+        "Предпросмотр точного DOCX, который будет скачан.",
+        { timeout: 15000 },
+    );
+});
+
+test("мобильный экран рецензирования укладывает документ и список в ширину экрана", async ({
+    page,
+}) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto("/");
+    await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await expect(page.locator(".review-card").first()).toBeVisible({ timeout: 15000 });
+
+    const layout = await page.evaluate(() => {
+        const documentPane = document
+            .querySelector(".docx-review__document")
+            ?.getBoundingClientRect();
+        const sidebar = document.querySelector(".docx-review__sidebar")?.getBoundingClientRect();
+        const header = document.querySelector(".app-header") as HTMLElement | null;
+        return {
+            documentFits: documentPane !== undefined && documentPane.right <= window.innerWidth + 1,
+            sidebarFits: sidebar !== undefined && sidebar.right <= window.innerWidth + 1,
+            panesStacked:
+                documentPane !== undefined &&
+                sidebar !== undefined &&
+                sidebar.top >= documentPane.bottom,
+            headerFits: header !== null && header.scrollWidth <= header.clientWidth + 1,
+        };
+    });
+    expect(layout.documentFits).toBe(true);
+    expect(layout.sidebarFits).toBe(true);
+    expect(layout.panesStacked).toBe(true);
+    expect(layout.headerFits).toBe(true);
 });

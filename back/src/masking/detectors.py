@@ -38,4 +38,5 @@ DETECTORS: dict[str, Detector] = {
     "person": Detector(detector_id="person", label="person", method="_find_persons"),
     "address": Detector(detector_id="address", label="address", method="_find_addresses"),
     "organization": Detector(detector_id="organization", label="organization", method="_find_organizations"),
+    "amount": Detector(detector_id="amount", label="amount", method="_find_amounts"),
 }

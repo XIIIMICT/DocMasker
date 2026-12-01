@@ -6,6 +6,11 @@
  * during the stage-5 frontend decomposition.
  */
 
+import type {
+    CorrectionSelection,
+    CorrectionSnapshot,
+    MaskedEntity,
+} from "@/features/masking/corrections";
 import type { JobAccepted } from "@/shared/api/jobs";
 import type { MaskStats } from "@/shared/mask-stats";
 import type { AppMode } from "@/shared/ui/brand";
@@ -24,6 +29,30 @@ export interface DocxResult {
     name: string;
 }
 
+export interface DocxReviewProposal {
+    id: string;
+    part: string;
+    category: string;
+    container_index: number;
+    paragraph_index: number | null;
+    container_text: string;
+    node_ranges: Array<{ node_index: number; start: number; end: number }>;
+    label: string;
+    text: string;
+    start: number;
+    end: number;
+    decision: "pending" | "accepted" | "rejected";
+    editing: boolean;
+}
+
+export interface DocxReviewState {
+    loaded: boolean;
+    proposals: DocxReviewProposal[];
+    selectedId: string | null;
+    filter: string;
+    includeAmounts: boolean;
+}
+
 export const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
 export const TEXT_MIME = "text/plain";
 export const ACCEPTED_EXTENSIONS = [".docx", ".txt"] as const;
@@ -38,6 +67,7 @@ export const MODE_STORAGE_KEY = "docmasker.mode";
 export interface ModeState {
     input: string;
     selectedFile: File | null;
+    docxReview: DocxReviewState | null;
     textBaseName: string | null;
     // Masking result.
     result: string;
@@ -45,6 +75,14 @@ export interface ModeState {
     stats: MaskStats | null;
     maskedFile: MaskedFileResult | null;
     resultTab: string;
+    // Client-only manual correction in text mode. `corrections` is null for
+    // file results and whenever the backend result cannot be aligned with the
+    // original input; `correctionBaseline` keeps the unedited result so reset
+    // does not have to call the backend again.
+    corrections: MaskedEntity[] | null;
+    correctionBaseline: CorrectionSnapshot | null;
+    selectedEntityId: string | null;
+    selection: CorrectionSelection | null;
     // Demasking input and result.
     demaskKeys: string;
     inputTab: string;
@@ -65,12 +103,17 @@ export function emptyModeState(): ModeState {
     return {
         input: "",
         selectedFile: null,
+        docxReview: null,
         textBaseName: null,
         result: "",
         keys: "",
         stats: null,
         maskedFile: null,
         resultTab: "result",
+        corrections: null,
+        correctionBaseline: null,
+        selectedEntityId: null,
+        selection: null,
         demaskKeys: "",
         inputTab: "data",
         restored: "",

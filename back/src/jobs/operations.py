@@ -12,18 +12,25 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+from pydantic import TypeAdapter
+
 from src.config import get_settings
 from src.masking.config import get_config
-from src.masking.docx_service import mask_docx_in_memory, unmask_docx_in_memory
+from src.masking.docx_service import (
+    apply_docx_review_in_memory,
+    mask_docx_in_memory,
+    review_docx_in_memory,
+    unmask_docx_in_memory,
+)
 from src.masking.docx_validation import upload_limits, validate_docx_package
-from src.masking.mapping import placeholders_from_document, validate_keys_yaml
+from src.masking.mapping import MaskKeys, placeholders_from_document, validate_keys_yaml
 from src.masking.ooxml.manifest import (
     MANIFEST_NAME,
     build_mask_manifest,
     build_unmask_manifest,
 )
 from src.masking.rule_based import get_masker
-from src.masking.schemas import MaskRequest, UnmaskRequest
+from src.masking.schemas import MaskRequest, ReviewDecision, UnmaskRequest
 from src.masking.service import mask_document, mask_stats, unmask_document
 
 from .models import JobPhase
@@ -127,6 +134,59 @@ def execute(
             document_name=document_name,
             keys_name=keys_name,
             entities=[entity.model_dump() for entity in entities],
+            coverage=coverage.as_manifest(),
+            cache_hit=False,
+            namespace_version=ctx["namespace_version"],
+            masking_ruleset_version=ctx["masking_ruleset_version"],
+            exception_config_digest=ctx["exception_config_digest"],
+        )
+        progress("archive", 95)
+        return {
+            document_name: masked_bytes,
+            keys_name: keys.to_yaml().encode("utf-8"),
+            MANIFEST_NAME: json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"),
+        }
+
+    if kind == "review_docx":
+        data = safe_read("input")
+        try:
+            validate_docx_package(data, upload_limits())
+        except Exception as error:
+            raise JobExecutionError("invalid_package") from error
+        check()
+        progress("detection", 40)
+        include_amounts = safe_read("keys").decode("ascii") == "True"
+        proposals, _coverage = review_docx_in_memory(data, masker, include_amounts=include_amounts)
+        check()
+        progress("archive", 95)
+        return {"review.json": json.dumps(proposals, ensure_ascii=False).encode("utf-8")}
+
+    if kind == "apply_review":
+        data = safe_read("input")
+        try:
+            validate_docx_package(data, upload_limits())
+            decisions = [
+                item.model_dump() for item in TypeAdapter(list[ReviewDecision]).validate_json(safe_read("keys"))
+            ]
+        except Exception as error:
+            raise JobExecutionError("invalid_input") from error
+        check()
+        progress("rewrite", 60)
+        try:
+            masked_bytes, entities, keys, coverage = apply_docx_review_in_memory(data, decisions, MaskKeys())
+        except Exception as error:
+            raise JobExecutionError("invalid_input") from error
+        check()
+        name = safe_read("name").decode("utf-8") or "document.docx"
+        base = Path(name).stem
+        ctx = _manifest_ctx()
+        document_name = f"{base} (замаскированный).docx"
+        keys_name = f"{base} (ключи демаскировки).yaml"
+        manifest = build_mask_manifest(
+            source_bytes=data,
+            document_name=document_name,
+            keys_name=keys_name,
+            entities=entities,
             coverage=coverage.as_manifest(),
             cache_hit=False,
             namespace_version=ctx["namespace_version"],

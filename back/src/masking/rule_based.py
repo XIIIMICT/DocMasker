@@ -34,6 +34,7 @@ EMAIL = "email"
 ADDRESS = "address"
 ORGANIZATION = "organization"
 LINK = "link"
+AMOUNT = "amount"
 
 #: Stable detector run order (the profile abstraction was removed in Phase 4).
 DETECTOR_ORDER: tuple[str, ...] = ("email", "link", "phone", "person", "address", "organization")
@@ -69,6 +70,13 @@ _SURNAME_INITIALS_RE = re.compile(rf"(?<!\w)(?P<surname>[А-ЯЁ][а-яё]+)\s+{
 _NAME_PAIR_RE = re.compile(r"(?=(?P<first>[А-ЯЁ][а-яё]+)[ \t]+(?P<last>[А-ЯЁ][а-яё]+))")
 _ADDRESS_LINE_RE = re.compile(r"(?im)\bадрес\w*\s*:\s*(?P<value>[^\n]+)")
 _ADDRESS_SENTENCE_END_RE = re.compile(r"[.!?\n]+\s*")
+_AMOUNT_RE = re.compile(
+    r"(?<!\w)(?:"
+    r"(?:[$€£]\s*\d[\d,\u00a0 ]*(?:[.,]\d{1,2})?)"
+    r"|(?:\d[\d,\u00a0 ]*(?:[.,]\d{1,2})?\s*(?:руб(?:\.|лей|ля)?|₽|RUB|USD|EUR))"
+    r")(?!\w)",
+    re.IGNORECASE,
+)
 
 
 @lru_cache(maxsize=1)
@@ -451,6 +459,15 @@ class RuleBasedMasker:
                 yield Entity(ORGANIZATION, match.group(0), match.start(), match.end())
         yield from self._find_full_forms(text)
 
+    def _find_amounts(self, text: str) -> Iterator[Entity]:
+        """Find explicit currency amounts; this category is opt-in per review."""
+        if AMOUNT not in self.labels:
+            return
+        for match in _AMOUNT_RE.finditer(text):
+            value = match.group(0).strip()
+            start = match.start() + len(match.group(0)) - len(match.group(0).lstrip())
+            yield Entity(AMOUNT, value, start, start + len(value))
+
     def _find_full_forms(self, text: str) -> Iterator[Entity]:
         morph = self._morph
         for start in _suspicious_positions(text):
@@ -514,6 +531,7 @@ class RuleBasedMasker:
         *,
         checkpoint: Callable[[], None] | None = None,
         prefilter: bool = False,
+        include_amounts: bool = False,
     ) -> list[Entity]:
         """
         Non-overlapping entities, with never_mask suppression and force-mask.
@@ -531,7 +549,12 @@ class RuleBasedMasker:
         kept = [entity for entity in merged if not _suppressed(entity, self._never_patterns)]
         # always_mask runs over the FULL text, never a window / prefiltered
         # subset: a configured value must never be suppressed by this shortcut.
-        return _merge_spans([*kept, *self._find_always_masked(text)])
+        optional = (
+            [entity for entity in self._find_amounts(text) if not _suppressed(entity, self._never_patterns)]
+            if include_amounts
+            else []
+        )
+        return _merge_spans([*kept, *self._find_always_masked(text), *optional])
 
     def mask(self, text: str, entities: list[Entity] | None = None) -> str:
         if entities is None:

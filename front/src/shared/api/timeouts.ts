@@ -27,6 +27,9 @@ export type ProxyRoute =
     | "unmask"
     | "labels"
     | "mask-file"
+    | "review-file"
+    | "review-selection"
+    | "apply-review"
     | "unmask-file"
     | "job-submit"
     | "job-status"
@@ -40,6 +43,9 @@ export function timeoutForRoute(route: ProxyRoute): number {
         case "labels":
             return JSON_TIMEOUT_MS;
         case "mask-file":
+        case "review-file":
+        case "review-selection":
+        case "apply-review":
         case "unmask-file":
             return UPLOAD_TIMEOUT_MS;
         case "job-submit":

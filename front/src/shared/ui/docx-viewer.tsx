@@ -1,7 +1,20 @@
 "use client";
 
 import { renderAsync } from "docx-preview";
-import { type RefObject, useCallback, useEffect, useRef, useState } from "react";
+import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+
+import type { ReviewTextSelection } from "@/shared/api/docx-review";
+
+export interface DocxReviewHighlight {
+    id: string;
+    part: string;
+    paragraphIndex: number | null;
+    containerText: string;
+    start: number;
+    end: number;
+    decision: "pending" | "accepted" | "rejected";
+    selected: boolean;
+}
 
 /**
  * Renders a .docx Blob into a scrollable pane via the `docx-preview` library.
@@ -20,10 +33,16 @@ export function DocxViewer({
     blob,
     surfaceRef: externalRef,
     highlight = [],
+    reviewHighlights = [],
+    onReviewSelect,
+    onManualSelection,
 }: {
     blob: Blob;
     surfaceRef?: RefObject<HTMLDivElement | null>;
     highlight?: string[];
+    reviewHighlights?: DocxReviewHighlight[];
+    onReviewSelect?: (id: string) => void;
+    onManualSelection?: (selection: ReviewTextSelection) => void;
 }) {
     const internalRef = useRef<HTMLDivElement>(null);
     const surfaceRef = externalRef ?? internalRef;
@@ -31,6 +50,8 @@ export function DocxViewer({
     // Latest highlight list, read by the render pass without re-triggering it.
     const highlightRef = useRef(highlight);
     highlightRef.current = highlight;
+    const reviewHighlightsRef = useRef(reviewHighlights);
+    reviewHighlightsRef.current = reviewHighlights;
     // Whether a document has finished rendering (so highlights can be applied).
     const renderedRef = useRef(false);
     // Generation guard: renderAsync() is async and can resolve after the Blob
@@ -57,6 +78,7 @@ export function DocxViewer({
             if (highlightRef.current.length > 0) {
                 highlightTexts(container, highlightRef.current);
             }
+            applyReviewHighlights(container, reviewHighlightsRef.current);
         } catch {
             if (generation !== generationRef.current) return;
             setLocalError("Не удалось отобразить предпросмотр документа.");
@@ -77,19 +99,163 @@ export function DocxViewer({
 
     // Re-apply highlights when the list changes, but only once a render exists
     // and only for the generation currently on screen.
-    useEffect(() => {
+    useLayoutEffect(() => {
         const container = surfaceRef.current;
         if (!container || !renderedRef.current) return;
         if (lastAppliedRef.current !== generationRef.current) return;
         highlightTexts(container, highlight);
-    }, [highlight, surfaceRef]);
+        applyReviewHighlights(container, reviewHighlights);
+    }, [highlight, reviewHighlights, surfaceRef]);
 
     return (
         <div className="docx-viewer">
             {localError ? <div className="docx-viewer__error">{localError}</div> : null}
-            <div ref={surfaceRef} className="docx-viewer__surface" />
+            <div
+                ref={surfaceRef}
+                className="docx-viewer__surface"
+                onClick={(event) => {
+                    const target = event.target;
+                    if (!(target instanceof Element)) return;
+                    const id =
+                        target.closest<HTMLElement>("[data-docx-review-id]")?.dataset.docxReviewId;
+                    if (id) onReviewSelect?.(id);
+                }}
+                onContextMenu={(event) => {
+                    if (!onManualSelection) return;
+                    const selection = window.getSelection();
+                    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
+                    const range = selection.getRangeAt(0);
+                    const closestParagraph = (node: Node) => {
+                        const element =
+                            node.nodeType === Node.ELEMENT_NODE
+                                ? (node as Element)
+                                : node.parentElement;
+                        return element?.closest("p") ?? null;
+                    };
+                    const startParagraph = closestParagraph(range.startContainer);
+                    const endParagraph = closestParagraph(range.endContainer);
+                    if (
+                        !startParagraph ||
+                        startParagraph !== endParagraph ||
+                        !event.currentTarget.contains(startParagraph)
+                    )
+                        return;
+                    const text = range.toString();
+                    const containerText = startParagraph.textContent ?? "";
+                    const offsetAt = (node: Node, offset: number) => {
+                        const before = document.createRange();
+                        before.selectNodeContents(startParagraph);
+                        before.setEnd(node, offset);
+                        return before.toString().length;
+                    };
+                    const start = offsetAt(range.startContainer, range.startOffset);
+                    const end = offsetAt(range.endContainer, range.endOffset);
+                    if (!text.trim() || containerText.slice(start, end) !== text) return;
+                    event.preventDefault();
+                    onManualSelection({
+                        text,
+                        containerText,
+                        start,
+                        end,
+                        x: event.clientX,
+                        y: event.clientY,
+                    });
+                }}
+            />
         </div>
     );
+}
+
+/** Apply review markers only when the rendered paragraph matches source text exactly. */
+export function applyReviewHighlights(root: HTMLElement, items: DocxReviewHighlight[]): void {
+    for (const mark of Array.from(root.querySelectorAll("mark.docx-review-marker"))) {
+        const parent = mark.parentNode;
+        if (!parent) continue;
+        while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
+        parent.removeChild(mark);
+    }
+    const paragraphs = Array.from(root.querySelectorAll("p"));
+    const byParagraph = new Map<HTMLParagraphElement, DocxReviewHighlight[]>();
+    for (const item of items) {
+        const matches = paragraphs.filter(
+            (paragraph) => paragraph.textContent === item.containerText,
+        );
+        let paragraph: HTMLParagraphElement | undefined;
+        if (
+            item.part === "word/document.xml" &&
+            item.paragraphIndex !== null &&
+            paragraphs[item.paragraphIndex]?.textContent === item.containerText
+        ) {
+            paragraph = paragraphs[item.paragraphIndex];
+        } else if (matches.length === 1) {
+            paragraph = matches[0];
+        }
+        if (
+            !paragraph ||
+            item.start < 0 ||
+            item.end <= item.start ||
+            item.end > item.containerText.length
+        ) {
+            continue;
+        }
+        const list = byParagraph.get(paragraph) ?? [];
+        list.push(item);
+        byParagraph.set(paragraph, list);
+    }
+    for (const [paragraph, spans] of byParagraph) {
+        for (const item of spans.sort((a, b) => b.start - a.start)) {
+            const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+            let cursor = 0;
+            let startNode: Text | null = null;
+            let endNode: Text | null = null;
+            let startOffset = 0;
+            let endOffset = 0;
+            let current = walker.nextNode() as Text | null;
+            while (current) {
+                const text = current.textContent ?? "";
+                if (
+                    startNode === null &&
+                    item.start >= cursor &&
+                    item.start <= cursor + text.length
+                ) {
+                    startNode = current;
+                    startOffset = item.start - cursor;
+                }
+                if (item.end >= cursor && item.end <= cursor + text.length) {
+                    endNode = current;
+                    endOffset = item.end - cursor;
+                    break;
+                }
+                cursor += text.length;
+                current = walker.nextNode() as Text | null;
+            }
+            if (!startNode || !endNode) continue;
+            const range = document.createRange();
+            range.setStart(startNode, startOffset);
+            range.setEnd(endNode, endOffset);
+            const mark = document.createElement("mark");
+            mark.className = `docx-review-marker docx-review-marker--${item.decision}${item.selected ? " is-selected" : ""}`;
+            mark.dataset.docxReviewId = item.id;
+            mark.append(range.extractContents());
+            range.insertNode(mark);
+        }
+    }
+    const selected = root.querySelector<HTMLElement>("mark.docx-review-marker.is-selected");
+    if (selected) {
+        const surface = root.closest<HTMLElement>(".docx-viewer__surface") ?? root;
+        const centerSelected = () => {
+            if (!selected.isConnected) return;
+            const surfaceRect = surface.getBoundingClientRect();
+            const selectedRect = selected.getBoundingClientRect();
+            const visibleCenter = surfaceRect.top + surface.clientTop + surface.clientHeight / 2;
+            const selectedCenter = selectedRect.top + selectedRect.height / 2;
+            surface.scrollTo({
+                top: surface.scrollTop + selectedCenter - visibleCenter,
+                behavior: "smooth",
+            });
+        };
+        centerSelected();
+    }
 }
 
 /** Wrap every occurrence of any `needles` in `root` (preview-only). */

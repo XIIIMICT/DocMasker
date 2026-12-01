@@ -11,8 +11,14 @@ import zipfile
 
 import pytest
 
-from src.masking.docx_service import mask_docx_in_memory, unmask_docx_in_memory
-from src.masking.mapping import parse_keys_yaml, placeholders_from_document
+from src.masking.docx_service import (
+    apply_docx_review_in_memory,
+    locate_docx_review_selection,
+    mask_docx_in_memory,
+    review_docx_in_memory,
+    unmask_docx_in_memory,
+)
+from src.masking.mapping import MaskKeys, parse_keys_yaml, placeholders_from_document
 from src.masking.ooxml.manifest import build_mask_manifest, validate_manifest
 from src.masking.ooxml.package import OoxmlPackageError, build_inventory, transform_package
 from src.masking.rule_based import RuleBasedMasker
@@ -239,6 +245,101 @@ def test_relationship_target_and_metadata_are_masked() -> None:
     assert _EMAIL not in core
     assert _PERSON not in app
     assert _EMAIL not in app
+
+
+def test_review_proposal_has_structural_paragraph_and_text_node_ranges() -> None:
+    source = _build_package()
+    with zipfile.ZipFile(io.BytesIO(source)) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    entries["word/document.xml"] = entries["word/document.xml"].replace(
+        f"<w:t>{_PERSON}</w:t>".encode(), "<w:t>Иван </w:t><w:t>Петров</w:t>".encode(), 1
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, payload in entries.items():
+            archive.writestr(name, payload)
+
+    proposals, _coverage = review_docx_in_memory(buffer.getvalue(), RuleBasedMasker.for_labels(["person"]))
+    main = next(item for item in proposals if item["part"] == "word/document.xml" and item["paragraph_index"] == 0)
+    assert main["text"] == _PERSON
+    assert main["container_text"] == _PERSON
+    assert main["node_ranges"] == [
+        {"node_index": 0, "start": 0, "end": 5},
+        {"node_index": 1, "start": 0, "end": 6},
+    ]
+
+
+def test_manual_review_selection_resolves_exact_paragraph_and_text_nodes() -> None:
+    source = _build_package()
+    with zipfile.ZipFile(io.BytesIO(source)) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    entries["word/document.xml"] = entries["word/document.xml"].replace(
+        f"<w:t>{_PERSON}</w:t>".encode(), "<w:t>Коммерческая тайна</w:t>".encode(), 1
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, payload in entries.items():
+            archive.writestr(name, payload)
+
+    container_text = "Коммерческая тайна"
+    start = container_text.index("тайна")
+    candidate = locate_docx_review_selection(
+        buffer.getvalue(),
+        container_text=container_text,
+        text="тайна",
+        start=start,
+        end=start + len("тайна"),
+        label="person",
+    )
+
+    assert candidate["part"] == "word/document.xml"
+    assert candidate["paragraph_index"] == 0
+    assert candidate["text"] == "тайна"
+    assert candidate["node_ranges"] == [{"node_index": 0, "start": start, "end": start + 5}]
+
+
+def test_review_applies_only_accepted_spans_and_cleans_revision_history() -> None:
+    source = _build_package()
+    proposals, _coverage = review_docx_in_memory(source, RuleBasedMasker.for_labels(["person"]))
+    target = next(item for item in proposals if item["part"] == "word/document.xml" and item["paragraph_index"] == 0)
+    decision = {
+        "id": target["id"],
+        "part": target["part"],
+        "container_index": target["container_index"],
+        "label": target["label"],
+        "text": target["text"],
+        "start": target["start"],
+        "end": target["end"],
+        "accepted": True,
+    }
+    result, _entities, keys, _coverage = apply_docx_review_in_memory(source, [decision], MaskKeys())
+    all_text = _all_text(result)
+    assert "[PERSON_1]" in all_text
+    assert keys.to_yaml().count(_PERSON) == 1
+    with zipfile.ZipFile(io.BytesIO(result)) as archive:
+        assert "word/comments.xml" not in archive.namelist()
+        document = archive.read("word/document.xml")
+        assert b"<w:del>" not in document
+        assert _PERSON.encode() not in archive.read("docProps/core.xml")
+        assert _EMAIL.encode() not in archive.read("docProps/app.xml")
+
+
+def test_review_rejects_a_stale_or_tampered_range() -> None:
+    source = _build_package()
+    proposals, _coverage = review_docx_in_memory(source, RuleBasedMasker.for_labels(["person"]))
+    target = next(item for item in proposals if item["part"] == "word/document.xml" and item["paragraph_index"] == 0)
+    decision = {
+        "id": target["id"],
+        "part": target["part"],
+        "container_index": target["container_index"],
+        "label": target["label"],
+        "text": "other value",
+        "start": target["start"],
+        "end": target["end"],
+        "accepted": True,
+    }
+    with pytest.raises(ValueError, match="изменился относительно исходного документа"):
+        apply_docx_review_in_memory(source, [decision], MaskKeys())
 
 
 def test_shared_part_is_processed_exactly_once() -> None:

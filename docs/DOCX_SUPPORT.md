@@ -84,3 +84,17 @@ malformed XML, embedded objects, and mask → keys → unmask round-trips with
 byte-for-byte preservation of an unrelated PNG entry. Sync/job manifest parity
 is asserted with the same source and config. `front/e2e/smoke.spec.ts` includes
 a manifest-required/validated-statistics case.
+
+## Human review
+
+`POST /api/review-file` runs the existing detector on each logical OOXML
+container and returns part/container coordinates plus exact slices in its
+underlying text nodes. The browser maps proposals to the DOCX preview only
+when paragraph text and position match exactly (with a unique-text fallback
+for rendered sections without matching paragraph order); ambiguous or
+unmatched preview text is left unhighlighted rather than guessed. At export,
+`POST /api/apply-review` revalidates selected ranges against the unchanged
+source package and rewrites only accepted decisions. Review is synchronous and
+uses the configured sync DOCX size and paragraph thresholds. The returned
+DOCX removes tracked deletions/changes and comments and clears `docProps` text,
+so these sources do not retain discarded values in the export.

@@ -203,13 +203,21 @@ export function parseSimpleYaml(text: string): Record<string, unknown> | unknown
     return result;
 }
 
-/** Strip a single pair of matching quotes from a YAML scalar. */
+/**
+ * Strip a single pair of matching quotes from a YAML scalar. Double-quoted
+ * scalars use YAML 1.2 escapes, which coincide with JSON for the values our
+ * keys files carry; JSON.parse restores `\n` and `\"` instead of leaving the
+ * escape sequences in the value.
+ */
 function unquote(value: string): string {
-    if (
-        value.length >= 2 &&
-        ((value.startsWith('"') && value.endsWith('"')) ||
-            (value.startsWith("'") && value.endsWith("'")))
-    ) {
+    if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+        try {
+            return JSON.parse(value) as string;
+        } catch {
+            return value.slice(1, -1);
+        }
+    }
+    if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
         return value.slice(1, -1);
     }
     return value;

@@ -3,16 +3,31 @@
 import { useEffect, useRef, useState, type DragEvent } from "react";
 
 import {
+    addEntity,
+    deriveEntities,
+    moveEntity,
+    remask,
+    withoutEntity,
+    withLabel,
+    type MaskedEntity,
+} from "@/features/masking/corrections";
+import {
     emptyModeState,
     fileKind,
     MODE_STORAGE_KEY,
+    type DocxReviewProposal,
     type ModeState,
 } from "@/features/masking/types";
+import {
+    applyReviewDecisions,
+    fetchReviewCandidates,
+    locateManualReviewSelection,
+    type ReviewTextSelection,
+} from "@/shared/api/docx-review";
 import { ACTIVE_JOB_KEY, cancelJob, type JobAccepted, waitForJob } from "@/shared/api/jobs";
 import { type MaskResponse, type UnmaskResponse, validateKeysYaml } from "@/shared/api/mask";
 import { unpackMaskArchive, unpackRestoreArchive } from "@/shared/api/mask-archive";
 import {
-    jobBundle,
     jobRestoreBundle,
     jobToMaskResponse,
     jobToUnmaskResponse,
@@ -44,7 +59,7 @@ export function useMaskerWorkflow() {
             /* private mode / storage blocked: keep the default */
         }
         if (effective !== mode) setMode(effective);
-        document.title = `ДокМаскер / ${effective === "mask" ? "Маскировка" : "Демаскировка"}`;
+        document.title = `Каштанка / ${effective === "mask" ? "Маскировка" : "Демаскировка"}`;
     }, [mode]);
 
     // --- Per-mode state -------------------------------------------------------
@@ -103,11 +118,16 @@ export function useMaskerWorkflow() {
     const {
         input,
         selectedFile,
+        docxReview,
         textBaseName,
         result,
         keys,
         stats,
         maskedFile,
+        corrections,
+        correctionBaseline,
+        selectedEntityId,
+        selection,
         demaskKeys,
         restored,
         restoredFile,
@@ -190,6 +210,11 @@ export function useMaskerWorkflow() {
                                 result: payload.text ?? "",
                                 keys: payload.keys ?? "",
                                 stats: statsFromAggregate(payload.stats),
+                                // The original text is not restored on reload,
+                                // so manual correction stays unavailable.
+                                corrections: null,
+                                correctionBaseline: null,
+                                selectedEntityId: null,
                             },
                         };
                     }
@@ -272,9 +297,14 @@ export function useMaskerWorkflow() {
             keys: "",
             stats: null,
             maskedFile: null,
+            docxReview: null,
             restored: "",
             restoredFile: null,
             demaskUnused: null,
+            corrections: null,
+            correctionBaseline: null,
+            selectedEntityId: null,
+            selection: null,
             error: null,
             resultTab: "result",
             inputTab: "data",
@@ -293,8 +323,81 @@ export function useMaskerWorkflow() {
     }
 
     function onTextChange(value: string) {
-        update({ input: value, selectedFile: null, textBaseName: value ? textBaseName : null });
+        update({
+            input: value,
+            selectedFile: null,
+            docxReview: null,
+            textBaseName: value ? textBaseName : null,
+        });
         resetResult();
+    }
+
+    /** Write a corrected entity list into the result, keys and stats together. */
+    function commitCorrections(next: MaskedEntity[]) {
+        const outcome = remask(input, next);
+        update({
+            corrections: next,
+            result: outcome.result,
+            keys: outcome.keys,
+            stats: outcome.stats,
+        });
+    }
+
+    function onSelectEntity(id: string | null) {
+        update({ selectedEntityId: id });
+    }
+
+    /** Remember the range selected in the untouched original text. */
+    function onInputSelect(start: number, end: number) {
+        update({ selection: { start, end, text: input.slice(start, end) } });
+    }
+
+    function onChangeEntityLabel(id: string, label: string): boolean {
+        if (corrections === null || !corrections.some((entity) => entity.id === id)) return false;
+        commitCorrections(withLabel(corrections, id, label));
+        return true;
+    }
+
+    function onRemoveEntity(id: string) {
+        if (corrections === null) return;
+        commitCorrections(withoutEntity(corrections, id));
+        update({ selectedEntityId: null });
+    }
+
+    function onApplySelection(id: string): boolean {
+        if (corrections === null || selection === null) return false;
+        const next = moveEntity(corrections, input, id, selection.start, selection.end);
+        if (next === null) return false;
+        commitCorrections(next);
+        return true;
+    }
+
+    /** Save explicit start/end offsets from the range editor. */
+    function onChangeRange(id: string, start: number, end: number): boolean {
+        if (corrections === null) return false;
+        const next = moveEntity(corrections, input, id, start, end);
+        if (next === null) return false;
+        commitCorrections(next);
+        return true;
+    }
+
+    function onAddEntity(label: string): boolean {
+        if (corrections === null || selection === null) return false;
+        const next = addEntity(corrections, input, selection.start, selection.end, label);
+        if (next === null) return false;
+        commitCorrections(next);
+        return true;
+    }
+
+    function onResetCorrections() {
+        if (correctionBaseline === null) return;
+        const derived = deriveEntities(input, correctionBaseline.result, correctionBaseline.keys);
+        update({
+            ...correctionBaseline,
+            corrections: derived,
+            selectedEntityId: null,
+            selection: null,
+        });
     }
 
     function onFileSelected(event: React.ChangeEvent<HTMLInputElement>) {
@@ -311,7 +414,18 @@ export function useMaskerWorkflow() {
         }
         resetResult();
         if (kind === "docx") {
-            update({ input: "", textBaseName: null, selectedFile: file });
+            update({
+                input: "",
+                textBaseName: null,
+                selectedFile: file,
+                docxReview: {
+                    loaded: false,
+                    proposals: [],
+                    selectedId: null,
+                    filter: "all",
+                    includeAmounts: false,
+                },
+            });
             return;
         }
         // `.txt`: read its contents into the editable input TextArea (it is not
@@ -364,10 +478,320 @@ export function useMaskerWorkflow() {
         if (!hasText && !hasFile) return;
 
         if (hasFile) {
-            await handleFileMask();
+            if (docxReview === null) {
+                update({
+                    docxReview: {
+                        loaded: false,
+                        proposals: [],
+                        selectedId: null,
+                        filter: "all",
+                        includeAmounts: false,
+                    },
+                    maskedFile: null,
+                    keys: "",
+                    stats: null,
+                });
+            } else {
+                await startDocxReview();
+            }
         } else {
             await handleTextMask();
         }
+    }
+
+    async function startDocxReview() {
+        if (!selectedFile || !docxReview || busy) return;
+        update({ busy: true, error: null });
+        try {
+            const candidates = await fetchReviewCandidates(selectedFile, docxReview.includeAmounts);
+            const proposals: DocxReviewProposal[] = candidates.map((item) => ({
+                ...item,
+                decision: "pending",
+                editing: false,
+            }));
+            update({
+                docxReview: {
+                    ...docxReview,
+                    loaded: true,
+                    proposals,
+                    selectedId: proposals[0]?.id ?? null,
+                },
+                error: null,
+            });
+            await buildReviewResult(selectedFile, proposals);
+        } catch (requestError) {
+            update({
+                error:
+                    requestError instanceof Error
+                        ? requestError.message
+                        : "Не удалось получить предложения.",
+            });
+        } finally {
+            update({ busy: false });
+        }
+    }
+
+    function updateReviewProposals(
+        transform: (items: DocxReviewProposal[]) => DocxReviewProposal[],
+    ) {
+        if (!docxReview) return;
+        update({
+            docxReview: { ...docxReview, proposals: transform(docxReview.proposals) },
+            maskedFile: null,
+            keys: "",
+            stats: null,
+        });
+    }
+
+    function onReviewSelect(id: string) {
+        if (!docxReview) return;
+        update({
+            docxReview: {
+                ...docxReview,
+                selectedId: id,
+                proposals: docxReview.proposals.map((item) => ({
+                    ...item,
+                    editing: false,
+                })),
+            },
+        });
+    }
+
+    function onReviewEdit(id: string) {
+        if (!docxReview) return;
+        update({
+            docxReview: {
+                ...docxReview,
+                selectedId: id,
+                proposals: docxReview.proposals.map((item) => ({
+                    ...item,
+                    editing: item.id === id,
+                })),
+            },
+        });
+    }
+
+    function onReviewDecision(id: string, decision: "accepted" | "rejected") {
+        updateReviewProposals((items) =>
+            items.map((item) => (item.id === id ? { ...item, decision } : item)),
+        );
+    }
+
+    function onReviewFilter(filter: string) {
+        if (docxReview) update({ docxReview: { ...docxReview, filter } });
+    }
+
+    function onReviewIncludeAmounts(includeAmounts: boolean) {
+        if (docxReview) update({ docxReview: { ...docxReview, includeAmounts } });
+    }
+
+    function onReviewCancel() {
+        update({ docxReview: null, error: null });
+    }
+
+    function onReviewRange(id: string, start: number, end: number) {
+        if (!docxReview) return;
+        const target = docxReview.proposals.find((item) => item.id === id);
+        if (!target || start < 0 || end <= start || end > target.container_text.length) return;
+        const overlaps = docxReview.proposals.some(
+            (item) =>
+                item.id !== id &&
+                item.part === target.part &&
+                item.container_index === target.container_index &&
+                start < item.end &&
+                item.start < end,
+        );
+        if (overlaps) return;
+        updateReviewProposals((items) =>
+            items.map((item) =>
+                item.id === id
+                    ? {
+                          ...item,
+                          start,
+                          end,
+                          text: item.container_text.slice(start, end),
+                          decision: "pending",
+                      }
+                    : item,
+            ),
+        );
+    }
+
+    function onReviewMerge(id: string, otherId: string) {
+        if (!docxReview) return;
+        const target = docxReview.proposals.find((item) => item.id === id);
+        const other = docxReview.proposals.find((item) => item.id === otherId);
+        if (
+            !target ||
+            !other ||
+            target.part !== other.part ||
+            target.container_index !== other.container_index
+        )
+            return;
+        const start = Math.min(target.start, other.start);
+        const end = Math.max(target.end, other.end);
+        const overlaps = docxReview.proposals.some(
+            (item) =>
+                item.id !== id &&
+                item.id !== otherId &&
+                item.part === target.part &&
+                item.container_index === target.container_index &&
+                start < item.end &&
+                item.start < end,
+        );
+        if (overlaps) return;
+        update({
+            docxReview: {
+                ...docxReview,
+                selectedId: id,
+                proposals: docxReview.proposals
+                    .filter((item) => item.id !== otherId)
+                    .map((item) =>
+                        item.id === id
+                            ? {
+                                  ...item,
+                                  start,
+                                  end,
+                                  text: item.container_text.slice(start, end),
+                                  decision: "pending",
+                                  editing: true,
+                              }
+                            : item,
+                    ),
+            },
+            maskedFile: null,
+            keys: "",
+            stats: null,
+        });
+    }
+
+    function onReviewAcceptVisible() {
+        if (!docxReview) return;
+        updateReviewProposals((items) =>
+            items.map((item) =>
+                (docxReview.filter === "all" || item.label === docxReview.filter) &&
+                item.decision === "pending"
+                    ? { ...item, decision: "accepted" }
+                    : item,
+            ),
+        );
+    }
+
+    async function onReviewManualAdd(selection: ReviewTextSelection, label: string) {
+        if (!selectedFile || !docxReview?.loaded || busy) return;
+        update({ busy: true, error: null });
+        try {
+            const candidate = await locateManualReviewSelection(selectedFile, selection, label);
+            const overlap = docxReview.proposals.find(
+                (item) =>
+                    item.part === candidate.part &&
+                    item.container_index === candidate.container_index &&
+                    candidate.start < item.end &&
+                    item.start < candidate.end,
+            );
+            if (overlap) {
+                throw new Error("Выделение пересекается с уже найденным предложением.");
+            }
+            const proposal: DocxReviewProposal = {
+                ...candidate,
+                decision: "pending",
+                editing: false,
+            };
+            update({
+                docxReview: {
+                    ...docxReview,
+                    proposals: [...docxReview.proposals, proposal],
+                    selectedId: proposal.id,
+                },
+                maskedFile: null,
+                keys: "",
+                stats: null,
+            });
+        } catch (requestError) {
+            update({
+                error:
+                    requestError instanceof Error
+                        ? requestError.message
+                        : "Не удалось добавить выделение в предложения.",
+            });
+        } finally {
+            update({ busy: false });
+        }
+    }
+
+    async function buildReviewResult(file: File, proposals: DocxReviewProposal[]) {
+        const previewDecisions = proposals.map((item) => ({
+            ...item,
+            decision: item.decision === "pending" ? ("accepted" as const) : item.decision,
+        }));
+        const archive = await applyReviewDecisions(file, previewDecisions);
+        const bundle = await unpackMaskArchive(archive);
+        const keysYaml = await bundle.keys.text();
+        update({
+            maskedFile: {
+                result: bundle.result,
+                resultName: bundle.resultName,
+                keys: bundle.keys,
+                keysName: bundle.keysName,
+            },
+            keys: keysYaml,
+            stats: statsFromManifest(bundle.manifest),
+            corrections: null,
+            correctionBaseline: null,
+            selectedEntityId: null,
+            selection: null,
+        });
+    }
+
+    async function onReviewPrepare() {
+        if (!selectedFile || !docxReview?.loaded || busy || maskedFile) return;
+        update({ busy: true, error: null });
+        try {
+            await buildReviewResult(selectedFile, docxReview.proposals);
+        } catch (requestError) {
+            update({
+                error:
+                    requestError instanceof Error
+                        ? requestError.message
+                        : "Не удалось создать итоговый DOCX.",
+            });
+        } finally {
+            update({ busy: false });
+        }
+    }
+
+    function onReviewExport() {
+        if (
+            !docxReview ||
+            !maskedFile ||
+            busy ||
+            docxReview.proposals.some((item) => item.decision === "pending")
+        )
+            return;
+        update({ docxReview: null, error: null });
+        downloadBlob(maskedFile.result, maskedFile.resultName);
+    }
+
+    function onReviewPrint() {
+        if (!docxReview?.loaded || busy) return;
+        window.print();
+    }
+
+    function onReviewEmail() {
+        if (
+            !selectedFile ||
+            !docxReview?.loaded ||
+            !maskedFile ||
+            busy ||
+            docxReview.proposals.some((item) => item.decision === "pending")
+        )
+            return;
+        const subject = encodeURIComponent(`Итоговый DOCX — ${selectedFile.name}`);
+        const body = encodeURIComponent(
+            `Здравствуйте,\n\nПожалуйста, приложите к письму скачанный файл «${maskedFile.resultName}».\n\nС уважением,`,
+        );
+        window.open(`mailto:?subject=${subject}&body=${body}`, "_blank");
+        downloadBlob(maskedFile.result, maskedFile.resultName);
     }
 
     async function handleTextMask() {
@@ -391,74 +815,28 @@ export function useMaskerWorkflow() {
             } else {
                 data = (await response.json()) as MaskResponse;
             }
+            const stats = statsFromAggregate(data.stats);
             update({
                 result: data.text,
                 keys: data.keys,
-                stats: statsFromAggregate(data.stats),
+                stats,
+                correctionBaseline: { result: data.text, keys: data.keys, stats },
+                corrections: deriveEntities(input, data.text, data.keys),
+                selectedEntityId: null,
+                selection: null,
             });
         } catch (requestError) {
             update({
                 result: "",
                 keys: "",
                 stats: null,
+                corrections: null,
+                correctionBaseline: null,
+                selectedEntityId: null,
                 error:
                     requestError instanceof Error
                         ? requestError.message
                         : "Не удалось выполнить маскирование.",
-            });
-        } finally {
-            finish();
-        }
-    }
-
-    async function handleFileMask() {
-        // Use the selected file from state so a dropped file (which never lands
-        // in the hidden input) masks just like a picked one.
-        const file = selectedFile;
-        if (!file) return;
-        update({ busy: true });
-        try {
-            const formData = new FormData();
-            formData.append("file", file, file.name);
-            const response = await fetch("/api/mask-file", {
-                method: "POST",
-                body: formData,
-            });
-            if (!response.ok) {
-                throw new Error(await readErrorDetail(response));
-            }
-            let bundle: Awaited<ReturnType<typeof unpackMaskArchive>>;
-            if (response.status === 202) {
-                const accepted = await trackAccepted(response);
-                const controller = new AbortController();
-                pollingController.current = controller;
-                const jobResult = await waitForJob(accepted, controller.signal);
-                endJob();
-                bundle = await jobBundle(jobResult);
-            } else {
-                // The flat ZIP holds the masked .docx, keys and manifest.json.
-                bundle = await unpackMaskArchive(await response.blob());
-            }
-            const keysYaml = await bundle.keys.text();
-            update({
-                maskedFile: {
-                    result: bundle.result,
-                    resultName: bundle.resultName,
-                    keys: bundle.keys,
-                    keysName: bundle.keysName,
-                },
-                keys: keysYaml,
-                stats: statsFromManifest(bundle.manifest),
-            });
-        } catch (requestError) {
-            update({
-                maskedFile: null,
-                keys: "",
-                stats: null,
-                error:
-                    requestError instanceof Error
-                        ? requestError.message
-                        : "Не удалось обработать файл.",
             });
         } finally {
             finish();
@@ -691,6 +1069,22 @@ export function useMaskerWorkflow() {
         onModeChange,
         input,
         selectedFile,
+        docxReview,
+        startDocxReview,
+        onReviewPrepare,
+        onReviewManualAdd,
+        onReviewSelect,
+        onReviewEdit,
+        onReviewDecision,
+        onReviewFilter,
+        onReviewRange,
+        onReviewMerge,
+        onReviewAcceptVisible,
+        onReviewExport,
+        onReviewPrint,
+        onReviewEmail,
+        onReviewIncludeAmounts,
+        onReviewCancel,
         inFileMode,
         busy,
         activeJob,
@@ -702,6 +1096,18 @@ export function useMaskerWorkflow() {
         demaskStats,
         drag,
         onTextChange,
+        onInputSelect,
+        corrections,
+        selectedEntityId,
+        selection,
+        onSelectEntity,
+        onChangeEntityLabel,
+        onRemoveEntity,
+        onApplySelection,
+        onChangeRange,
+        onAddEntity,
+        onResetCorrections,
+        correctionBaseline,
         onMaskFileActionPress,
         onDataFileActionPress,
         onKeysFileActionPress,

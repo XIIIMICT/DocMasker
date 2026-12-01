@@ -1,9 +1,21 @@
 "use client";
 
 import { Button, ButtonGroup, Tabs, TextArea, Tooltip } from "@heroui/react";
-import { type DragEvent, type RefObject, useMemo } from "react";
+import { type DragEvent, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 
+import {
+    entityPlaceholders,
+    expandWordLeft,
+    expandWordRight,
+    mergeRanges,
+    shrinkWordLeft,
+    shrinkWordRight,
+    type CorrectionSelection,
+    type MaskedEntity,
+    type TextRange,
+} from "@/features/masking/corrections";
 import { type DocxResult, type MaskedFileResult } from "@/features/masking/types";
+import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { placeholdersFromKeys, valuesFromKeys } from "@/shared/api/mask";
 import { type MaskStats, statsBreakdown, totalText } from "@/shared/mask-stats";
 import { DocxViewer } from "@/shared/ui/docx-viewer";
@@ -64,6 +76,408 @@ export function DocPreviewShell({
     );
 }
 
+/**
+ * Entity-level manual correction. Placeholders in the result become chips;
+ * selecting text in the untouched original pane lets the user move, add or
+ * remove an entity. The hook rewrites the result, keys and stats on every edit.
+ */
+export function MaskCorrectionBar({
+    entities,
+    selectedId,
+    selection,
+    canReset,
+    onSelect,
+    onChangeLabel,
+    onRemove,
+    onApplySelection,
+    onAddEntity,
+    onReset,
+}: {
+    entities: MaskedEntity[];
+    selectedId: string | null;
+    selection: CorrectionSelection | null;
+    canReset: boolean;
+    onSelect: (id: string | null) => void;
+    onChangeLabel: (id: string, label: string) => boolean;
+    onRemove: (id: string) => void;
+    onApplySelection: (id: string) => boolean;
+    onAddEntity: (label: string) => boolean;
+    onReset: () => void;
+}) {
+    const placeholders = useMemo(() => entityPlaceholders(entities), [entities]);
+    const selected = entities.find((entity) => entity.id === selectedId) ?? null;
+    const [draftLabel, setDraftLabel] = useState(LABEL_CATALOGUE[0]?.id ?? "person");
+    const [hint, setHint] = useState<string | null>(null);
+    const hasSelection = selection !== null && selection.text.length > 0;
+    const activeLabel = selected?.label ?? draftLabel;
+
+    return (
+        <div className="correction-bar" aria-label="Ручная корректировка маскировки">
+            <div className="correction-bar__title">Ручная корректировка</div>
+            <div className="correction-bar__chips">
+                {entities.map((entity, index) => (
+                    <Tooltip key={entity.id} delay={150}>
+                        <Tooltip.Trigger aria-label={`Сущность ${placeholders[index]}`}>
+                            <Button
+                                size="sm"
+                                variant={entity.id === selectedId ? "primary" : "ghost"}
+                                onPress={() =>
+                                    onSelect(entity.id === selectedId ? null : entity.id)
+                                }
+                            >
+                                {placeholders[index]}
+                            </Button>
+                        </Tooltip.Trigger>
+                        <Tooltip.Content showArrow placement="top">
+                            <Tooltip.Arrow />
+                            {entity.value}
+                        </Tooltip.Content>
+                    </Tooltip>
+                ))}
+            </div>
+            <div className="correction-bar__controls">
+                <label className="correction-bar__label">
+                    Тип:
+                    <select
+                        className="correction-bar__select"
+                        value={activeLabel}
+                        onChange={(event) => {
+                            setDraftLabel(event.target.value);
+                            if (
+                                selected !== null &&
+                                !onChangeLabel(selected.id, event.target.value)
+                            ) {
+                                setHint("Не удалось изменить тип сущности.");
+                            } else {
+                                setHint(null);
+                            }
+                        }}
+                    >
+                        {LABEL_CATALOGUE.map((entry) => (
+                            <option key={entry.id} value={entry.id}>
+                                {entry.title}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    onPress={() =>
+                        setHint(
+                            selected !== null && onApplySelection(selected.id)
+                                ? null
+                                : "Выделение пересекает другую сущность.",
+                        )
+                    }
+                    {...disabledProps(!selected || !hasSelection)}
+                >
+                    Применить выделение
+                </Button>
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    onPress={() =>
+                        setHint(onAddEntity(activeLabel) ? null : "Выделение пересекает сущность.")
+                    }
+                    {...disabledProps(!hasSelection)}
+                >
+                    Добавить
+                </Button>
+                <Button
+                    size="sm"
+                    variant="danger-soft"
+                    onPress={() => {
+                        if (selected !== null) onRemove(selected.id);
+                        setHint(null);
+                    }}
+                    {...disabledProps(selected === null)}
+                >
+                    Удалить
+                </Button>
+                <Button
+                    size="sm"
+                    variant="ghost"
+                    onPress={() => {
+                        onReset();
+                        setHint(null);
+                    }}
+                    {...disabledProps(!canReset)}
+                >
+                    Сбросить правки
+                </Button>
+            </div>
+            {selected !== null ? (
+                <div className="correction-bar__value">Значение: {selected.value}</div>
+            ) : null}
+            <div className="correction-bar__hint">
+                {hint ??
+                    (hasSelection
+                        ? `Выделено: ${selection?.text}`
+                        : "Наведите на плейсхолдер, чтобы увидеть исходное значение, или кликните для подтверждения/изменения маскировки.")}
+            </div>
+        </div>
+    );
+}
+
+/** The placeholder/position a context menu was opened for. */
+export interface EntityMenuState {
+    id: string;
+    x: number;
+    y: number;
+}
+
+/**
+ * Range editor behind the «Изменить» action. The value must remain a
+ * contiguous substring of the original, so editing means moving the two
+ * boundaries — by whole words or by merging with a selection in the original.
+ */
+function RangeEditor({
+    input,
+    entityId,
+    range,
+    selection,
+    onSave,
+    onClose,
+}: {
+    input: string;
+    entityId: string;
+    range: TextRange;
+    selection: CorrectionSelection | null;
+    onSave: (id: string, start: number, end: number) => boolean;
+    onClose: () => void;
+}) {
+    const [draft, setDraft] = useState<TextRange>(range);
+    const [hint, setHint] = useState<string | null>(null);
+    const hasSelection = selection !== null && selection.text.length > 0;
+
+    useEffect(() => {
+        const closeOnEscape = (event: KeyboardEvent) => {
+            if (event.key === "Escape") onClose();
+        };
+        document.addEventListener("keydown", closeOnEscape);
+        return () => document.removeEventListener("keydown", closeOnEscape);
+    }, [onClose]);
+
+    const apply = (next: TextRange) => {
+        if (next.start !== draft.start || next.end !== draft.end) setDraft(next);
+    };
+    const value = input.slice(draft.start, draft.end);
+    const before = input.slice(Math.max(0, draft.start - 40), draft.start);
+    const after = input.slice(draft.end, Math.min(input.length, draft.end + 40));
+
+    return (
+        <>
+            <div className="context-menu__backdrop range-editor__backdrop" onMouseDown={onClose} />
+            <div className="range-editor" role="dialog" aria-label="Изменение фрагмента">
+                <div className="context-menu__title">Изменение фрагмента</div>
+                <div className="range-editor__context">
+                    {before}
+                    <mark className="source-marker">{value}</mark>
+                    {after}
+                </div>
+                <div className="range-editor__buttons">
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        onPress={() => apply(expandWordLeft(input, draft))}
+                        {...disabledProps(expandWordLeft(input, draft) === draft)}
+                    >
+                        + слово слева
+                    </Button>
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        onPress={() => apply(shrinkWordLeft(input, draft))}
+                        {...disabledProps(shrinkWordLeft(input, draft) === draft)}
+                    >
+                        − слово слева
+                    </Button>
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        onPress={() => apply(expandWordRight(input, draft))}
+                        {...disabledProps(expandWordRight(input, draft) === draft)}
+                    >
+                        + слово справа
+                    </Button>
+                    <Button
+                        size="sm"
+                        variant="ghost"
+                        onPress={() => apply(shrinkWordRight(input, draft))}
+                        {...disabledProps(shrinkWordRight(input, draft) === draft)}
+                    >
+                        − слово справа
+                    </Button>
+                </div>
+                <Button
+                    size="sm"
+                    variant="secondary"
+                    onPress={() =>
+                        hasSelection &&
+                        selection !== null &&
+                        apply(mergeRanges(draft, { start: selection.start, end: selection.end }))
+                    }
+                    {...disabledProps(!hasSelection)}
+                >
+                    {hasSelection
+                        ? `Объединить с выделенным: «${selection?.text}»`
+                        : "Выделите фрагмент слева, чтобы объединить"}
+                </Button>
+                <div className="range-editor__value">Новое значение: {value}</div>
+                {hint !== null ? <div className="correction-bar__hint">{hint}</div> : null}
+                <div className="range-editor__actions">
+                    <Button
+                        size="sm"
+                        variant="primary"
+                        onPress={() => {
+                            if (onSave(entityId, draft.start, draft.end)) onClose();
+                            else setHint("Новый фрагмент пересекает другую сущность.");
+                        }}
+                    >
+                        Сохранить
+                    </Button>
+                    <Button size="sm" variant="ghost" onPress={onClose}>
+                        Отмена
+                    </Button>
+                </div>
+            </div>
+        </>
+    );
+}
+
+/**
+ * Context menu for one masked placeholder. It exposes the same actions as
+ * the chip toolbar, anchored where the user clicked instead of in a fixed bar.
+ */
+export function EntityContextMenu({
+    state,
+    entities,
+    input,
+    selection,
+    onClose,
+    onChangeLabel,
+    onRemove,
+    onApplySelection,
+    onChangeRange,
+}: {
+    state: EntityMenuState;
+    entities: MaskedEntity[];
+    input: string;
+    selection: CorrectionSelection | null;
+    onClose: () => void;
+    onChangeLabel: (id: string, label: string) => boolean;
+    onRemove: (id: string) => void;
+    onApplySelection: (id: string) => boolean;
+    onChangeRange: (id: string, start: number, end: number) => boolean;
+}) {
+    const [draftLabel, setDraftLabel] = useState(
+        entities.find((entity) => entity.id === state.id)?.label ??
+            LABEL_CATALOGUE[0]?.id ??
+            "person",
+    );
+    const [hint, setHint] = useState<string | null>(null);
+    const [editing, setEditing] = useState(false);
+    const hasSelection = selection !== null && selection.text.length > 0;
+
+    useEffect(() => {
+        const closeOnEscape = (event: KeyboardEvent) => {
+            if (event.key === "Escape") {
+                if (editing) setEditing(false);
+                else onClose();
+            }
+        };
+        document.addEventListener("keydown", closeOnEscape);
+        return () => document.removeEventListener("keydown", closeOnEscape);
+    }, [editing, onClose]);
+
+    const index = entities.findIndex((entity) => entity.id === state.id);
+    if (index === -1) return null;
+    const entity = entities[index];
+    const placeholder = entityPlaceholders(entities)[index] ?? "";
+
+    return (
+        <>
+            <div className="context-menu__backdrop" onMouseDown={onClose} />
+            <div
+                className="context-menu"
+                role="menu"
+                aria-label={`Действия с сущностью ${placeholder}`}
+                style={{
+                    left: Math.max(8, Math.min(state.x, window.innerWidth - 272)),
+                    top: Math.max(8, Math.min(state.y, window.innerHeight - 272)),
+                }}
+            >
+                <div className="context-menu__title">
+                    {placeholder} · {entity.value}
+                </div>
+                <label className="correction-bar__label">
+                    Тип:
+                    <select
+                        className="correction-bar__select"
+                        value={draftLabel}
+                        onChange={(event) => {
+                            setDraftLabel(event.target.value);
+                            setHint(
+                                onChangeLabel(entity.id, event.target.value)
+                                    ? null
+                                    : "Не удалось изменить тип сущности.",
+                            );
+                        }}
+                    >
+                        {LABEL_CATALOGUE.map((entry) => (
+                            <option key={entry.id} value={entry.id}>
+                                {entry.title}
+                            </option>
+                        ))}
+                    </select>
+                </label>
+                <Button
+                    size="sm"
+                    variant="ghost"
+                    onPress={() =>
+                        setHint(
+                            hasSelection && onApplySelection(entity.id)
+                                ? null
+                                : "Выделите фрагмент слева, чтобы подтвердить его маскировку.",
+                        )
+                    }
+                    {...disabledProps(!hasSelection)}
+                >
+                    Подтвердить маскировку выделенного
+                </Button>
+                <Button
+                    size="sm"
+                    variant="danger-soft"
+                    onPress={() => {
+                        onRemove(entity.id);
+                        onClose();
+                    }}
+                >
+                    Отменить маскировку
+                </Button>
+                <Button size="sm" variant="secondary" onPress={() => setEditing(true)}>
+                    Изменить…
+                </Button>
+                {hint !== null ? <div className="correction-bar__hint">{hint}</div> : null}
+            </div>
+            {editing ? (
+                <RangeEditor
+                    input={input}
+                    entityId={entity.id}
+                    range={{ start: entity.start, end: entity.end }}
+                    selection={selection}
+                    onSave={onChangeRange}
+                    onClose={() => {
+                        setEditing(false);
+                        onClose();
+                    }}
+                />
+            ) : null}
+        </>
+    );
+}
+
 /** The masking result pane: result / keys tabs, stats and two downloads. */
 export function MaskResultPane({
     error,
@@ -75,11 +489,23 @@ export function MaskResultPane({
     showResultPreview,
     maskedFile,
     inFileMode,
+    input,
     result,
     resultTextRef,
     maskedDocRef,
     canDownloadResult,
     canDownloadKeys,
+    corrections,
+    selectedEntityId,
+    selection,
+    canResetCorrections,
+    onSelectEntity,
+    onChangeEntityLabel,
+    onRemoveEntity,
+    onApplySelection,
+    onChangeRange,
+    onAddEntity,
+    onResetCorrections,
     onDownloadResult,
     onDownloadKeys,
 }: {
@@ -92,14 +518,27 @@ export function MaskResultPane({
     showResultPreview: boolean;
     maskedFile: MaskedFileResult | null;
     inFileMode: boolean;
+    input: string;
     result: string;
     resultTextRef: RefObject<HTMLTextAreaElement | null>;
     maskedDocRef: RefObject<HTMLDivElement | null>;
     canDownloadResult: boolean;
     canDownloadKeys: boolean;
+    corrections: MaskedEntity[] | null;
+    selectedEntityId: string | null;
+    selection: CorrectionSelection | null;
+    canResetCorrections: boolean;
+    onSelectEntity: (id: string | null) => void;
+    onChangeEntityLabel: (id: string, label: string) => boolean;
+    onRemoveEntity: (id: string) => void;
+    onApplySelection: (id: string) => boolean;
+    onChangeRange: (id: string, start: number, end: number) => boolean;
+    onAddEntity: (label: string) => boolean;
+    onResetCorrections: () => void;
     onDownloadResult: () => void;
     onDownloadKeys: () => void;
 }) {
+    const [menu, setMenu] = useState<EntityMenuState | null>(null);
     return (
         <>
             <div className="editor-pane__label">
@@ -144,7 +583,44 @@ export function MaskResultPane({
                 result={result}
                 resultTextRef={resultTextRef}
                 maskedDocRef={maskedDocRef}
+                corrections={corrections}
+                onEntityContext={(id, x, y) => {
+                    onSelectEntity(id);
+                    setMenu({ id, x, y });
+                }}
             />
+            {corrections !== null &&
+            !inFileMode &&
+            resultTab === "result" &&
+            error === null &&
+            !maskedNothing ? (
+                <MaskCorrectionBar
+                    entities={corrections}
+                    selectedId={selectedEntityId}
+                    selection={selection}
+                    canReset={canResetCorrections}
+                    onSelect={onSelectEntity}
+                    onChangeLabel={onChangeEntityLabel}
+                    onRemove={onRemoveEntity}
+                    onApplySelection={onApplySelection}
+                    onAddEntity={onAddEntity}
+                    onReset={onResetCorrections}
+                />
+            ) : null}
+            {menu !== null && corrections !== null && resultTab === "result" ? (
+                <EntityContextMenu
+                    key={menu.id}
+                    state={menu}
+                    entities={corrections}
+                    input={input}
+                    selection={selection}
+                    onClose={() => setMenu(null)}
+                    onChangeLabel={onChangeEntityLabel}
+                    onRemove={onRemoveEntity}
+                    onApplySelection={onApplySelection}
+                    onChangeRange={onChangeRange}
+                />
+            ) : null}
             <div className="editor-pane__actions">
                 <ButtonGroup fullWidth>
                     <Button
@@ -181,6 +657,8 @@ export function ResultBody({
     result,
     resultTextRef,
     maskedDocRef,
+    corrections,
+    onEntityContext,
 }: {
     error: string | null;
     resultTab: string;
@@ -192,9 +670,61 @@ export function ResultBody({
     result: string;
     resultTextRef: RefObject<HTMLTextAreaElement | null>;
     maskedDocRef: RefObject<HTMLDivElement | null>;
+    corrections: MaskedEntity[] | null;
+    onEntityContext: (id: string, x: number, y: number) => void;
 }) {
     // Stable identity so the preview is not re-highlighted on unrelated renders.
     const placeholders = useMemo(() => placeholdersFromKeys(keys), [keys]);
+    const hotspotRef = useRef<HTMLDivElement>(null);
+    const [hover, setHover] = useState<{ x: number; y: number; value: string } | null>(null);
+    // Transparent copy of the result text: only the placeholders take pointer
+    // events, so a right click lands on the exact word the user aimed at.
+    const hotspots = useMemo(() => {
+        if (corrections === null || corrections.length === 0) return null;
+        const ordered = [...corrections].sort((a, b) => a.start - b.start);
+        const parts: React.ReactNode[] = [];
+        let last = 0;
+        let index = 0;
+        for (const match of result.matchAll(/\[[A-Z]+_\d+\]/g)) {
+            parts.push(result.slice(last, match.index));
+            const entity = ordered[index++];
+            if (entity === undefined) {
+                parts.push(match[0]);
+            } else {
+                parts.push(
+                    <span
+                        className="result-placeholder-hit"
+                        key={entity.id}
+                        onMouseEnter={(event) =>
+                            setHover({
+                                x: event.clientX,
+                                y: event.clientY,
+                                value: entity.value,
+                            })
+                        }
+                        onMouseMove={(event) =>
+                            setHover({ x: event.clientX, y: event.clientY, value: entity.value })
+                        }
+                        onMouseLeave={() => setHover(null)}
+                        onContextMenu={(event) => {
+                            event.preventDefault();
+                            setHover(null);
+                            onEntityContext(entity.id, event.clientX, event.clientY);
+                        }}
+                        onClick={(event) => {
+                            setHover(null);
+                            onEntityContext(entity.id, event.clientX, event.clientY);
+                        }}
+                    >
+                        {match[0]}
+                    </span>,
+                );
+            }
+            last = match.index + match[0].length;
+        }
+        parts.push(result.slice(last));
+        return parts;
+    }, [corrections, result, onEntityContext]);
 
     if (error !== null) {
         return (
@@ -245,6 +775,40 @@ export function ResultBody({
                 title="Ожидание"
                 subtitle="Файл замаскируется после нажатия «Замаскировать»"
             />
+        );
+    }
+    if (hotspots !== null) {
+        return (
+            <div className="marked-textarea marked-textarea--result">
+                <TextArea
+                    ref={resultTextRef}
+                    aria-label="Результат"
+                    className="marked-textarea__input"
+                    placeholder="Здесь появится замаскированный текст..."
+                    value={result}
+                    readOnly
+                    rows={12}
+                    onScroll={(event) => {
+                        const target = hotspotRef.current;
+                        if (target !== null) {
+                            target.scrollTop = event.currentTarget.scrollTop;
+                            target.scrollLeft = event.currentTarget.scrollLeft;
+                        }
+                    }}
+                />
+                <div className="marked-textarea__hotspots" ref={hotspotRef} aria-hidden="true">
+                    {hotspots}
+                </div>
+                {hover !== null ? (
+                    <div
+                        className="hover-tooltip"
+                        role="tooltip"
+                        style={{ left: hover.x, top: hover.y - 8 }}
+                    >
+                        {hover.value}
+                    </div>
+                ) : null}
+            </div>
         );
     }
     return (
@@ -350,7 +914,10 @@ export function MaskInputPane({
     maskEnabled,
     activeJob,
     drag,
+    corrections,
+    keys,
     onTextChange,
+    onSelectionChange,
     onFileActionPress,
     onMask,
 }: {
@@ -363,11 +930,33 @@ export function MaskInputPane({
     maskEnabled: boolean;
     activeJob: boolean;
     drag: DragHandlers;
+    corrections: MaskedEntity[] | null;
+    keys: string;
     onTextChange: (value: string) => void;
+    onSelectionChange: (start: number, end: number) => void;
     onFileActionPress: () => void;
     onMask: () => void;
 }) {
     const { dragging, ...dragHandlers } = drag;
+    const mirrorRef = useRef<HTMLDivElement>(null);
+    const mirror = useMemo(() => {
+        if (corrections === null || corrections.length === 0) return null;
+        const sorted = [...corrections].sort((a, b) => a.start - b.start);
+        const parts: React.ReactNode[] = [];
+        let cursor = 0;
+        for (const entity of sorted) {
+            if (entity.start > cursor) parts.push(input.slice(cursor, entity.start));
+            parts.push(
+                <mark className="source-marker" key={entity.id}>
+                    {input.slice(entity.start, entity.end)}
+                </mark>,
+            );
+            cursor = entity.end;
+        }
+        if (cursor < input.length) parts.push(input.slice(cursor));
+        return parts;
+    }, [corrections, input]);
+    const sourceValues = useMemo(() => valuesFromKeys(keys), [keys]);
     return (
         <div className={`editor-pane${dragging ? " editor-pane--dragging" : ""}`} {...dragHandlers}>
             <div className="editor-pane__label editor-pane__label--mask-input">
@@ -376,7 +965,40 @@ export function MaskInputPane({
                 </span>
             </div>
             {inFileMode && selectedFile ? (
-                <DocxViewer blob={selectedFile} surfaceRef={sourceDocRef} />
+                <DocxViewer
+                    blob={selectedFile}
+                    surfaceRef={sourceDocRef}
+                    highlight={sourceValues}
+                />
+            ) : mirror !== null ? (
+                <div className="marked-textarea">
+                    <div className="marked-textarea__mirror" ref={mirrorRef} aria-hidden="true">
+                        {mirror}
+                    </div>
+                    <TextArea
+                        ref={inputTextRef}
+                        aria-label="Данные для маскировки"
+                        className="marked-textarea__input"
+                        placeholder="Введите или вставьте текст с чувствительной информацией..."
+                        value={input}
+                        onChange={(event) => onTextChange(event.target.value)}
+                        onSelect={(event) =>
+                            onSelectionChange(
+                                event.currentTarget.selectionStart ?? 0,
+                                event.currentTarget.selectionEnd ?? 0,
+                            )
+                        }
+                        onScroll={(event) => {
+                            const target = mirrorRef.current;
+                            if (target !== null) {
+                                target.scrollTop = event.currentTarget.scrollTop;
+                                target.scrollLeft = event.currentTarget.scrollLeft;
+                            }
+                        }}
+                        rows={12}
+                        disabled={busy || inFileMode}
+                    />
+                </div>
             ) : (
                 <TextArea
                     ref={inputTextRef}
@@ -384,6 +1006,12 @@ export function MaskInputPane({
                     placeholder="Введите или вставьте текст с чувствительной информацией..."
                     value={input}
                     onChange={(event) => onTextChange(event.target.value)}
+                    onSelect={(event) =>
+                        onSelectionChange(
+                            event.currentTarget.selectionStart ?? 0,
+                            event.currentTarget.selectionEnd ?? 0,
+                        )
+                    }
                     rows={12}
                     disabled={busy || inFileMode}
                 />

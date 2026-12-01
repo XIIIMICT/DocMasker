@@ -1,6 +1,6 @@
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, mock } from "bun:test";
 
-import { highlightTexts } from "@/shared/ui/docx-viewer";
+import { applyReviewHighlights, highlightTexts } from "@/shared/ui/docx-viewer";
 
 function host(html: string): HTMLElement {
     const root = document.createElement("div");
@@ -51,5 +51,101 @@ describe("highlightTexts", () => {
         expect(marks[0]?.textContent).toBe("[ORGANIZATION_1]");
         expect(root.querySelectorAll("mark mark")).toHaveLength(0);
         expect(root.textContent).toBe("[PERSON_1] и [ORGANIZATION_1]");
+    });
+});
+
+describe("applyReviewHighlights", () => {
+    it("maps an exact paragraph and range across rendered runs", () => {
+        const root = document.createElement("div");
+        root.innerHTML = "<p><span>Иван </span><strong>Петров</strong> подписал.</p>";
+        applyReviewHighlights(root, [
+            {
+                id: "candidate-1",
+                part: "word/document.xml",
+                paragraphIndex: 0,
+                containerText: "Иван Петров подписал.",
+                start: 0,
+                end: 11,
+                decision: "pending",
+                selected: true,
+            },
+        ]);
+        const marker = root.querySelector<HTMLElement>("mark.docx-review-marker");
+        expect(marker?.textContent).toBe("Иван Петров");
+        expect(marker?.dataset.docxReviewId).toBe("candidate-1");
+        expect(root.textContent).toBe("Иван Петров подписал.");
+    });
+
+    it("centers the selected proposal inside the DOCX scroll surface", () => {
+        const surface = document.createElement("div");
+        surface.className = "docx-viewer__surface";
+        surface.innerHTML = "<p>Иван Петров подписал.</p>";
+        document.body.append(surface);
+        surface.scrollTop = 40;
+        Object.defineProperty(surface, "clientHeight", { configurable: true, value: 200 });
+        surface.getBoundingClientRect = () =>
+            ({ top: 100, bottom: 300, height: 200, left: 0, right: 300, width: 300 }) as DOMRect;
+        const scrollTo = mock((options?: ScrollToOptions | number, _y?: number) => {
+            surface.dataset.scrollTop =
+                typeof options === "number" ? String(options) : String(options?.top);
+            surface.dataset.scrollBehavior =
+                typeof options === "number" ? "auto" : String(options?.behavior);
+        });
+        surface.scrollTo = scrollTo;
+        const originalGetBoundingClientRect = HTMLElement.prototype.getBoundingClientRect;
+        HTMLElement.prototype.getBoundingClientRect = function () {
+            if (this.matches("mark.docx-review-marker")) {
+                return {
+                    top: 250,
+                    bottom: 270,
+                    height: 20,
+                    left: 0,
+                    right: 100,
+                    width: 100,
+                } as DOMRect;
+            }
+            return originalGetBoundingClientRect.call(this);
+        };
+        const paragraph = surface.querySelector("p")!;
+        paragraph.getBoundingClientRect = () =>
+            ({ top: 250, bottom: 270, height: 20, left: 0, right: 300, width: 300 }) as DOMRect;
+
+        try {
+            applyReviewHighlights(surface, [
+                {
+                    id: "candidate-1",
+                    part: "word/document.xml",
+                    paragraphIndex: 0,
+                    containerText: "Иван Петров подписал.",
+                    start: 0,
+                    end: 11,
+                    decision: "accepted",
+                    selected: true,
+                },
+            ]);
+            expect(scrollTo).toHaveBeenCalledWith({ top: 100, behavior: "smooth" });
+            expect(surface.dataset.scrollBehavior).toBe("smooth");
+        } finally {
+            HTMLElement.prototype.getBoundingClientRect = originalGetBoundingClientRect;
+            surface.remove();
+        }
+    });
+
+    it("does not guess when rendered paragraph text does not match the source", () => {
+        const root = document.createElement("div");
+        root.innerHTML = "<p>Иван Петров подписал изменённую версию.</p>";
+        applyReviewHighlights(root, [
+            {
+                id: "candidate-1",
+                part: "word/document.xml",
+                paragraphIndex: 4,
+                containerText: "Иван Петров подписал.",
+                start: 0,
+                end: 11,
+                decision: "pending",
+                selected: true,
+            },
+        ]);
+        expect(root.querySelectorAll("mark.docx-review-marker")).toHaveLength(0);
     });
 });

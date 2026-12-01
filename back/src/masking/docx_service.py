@@ -11,14 +11,24 @@ building one document-wide `MaskKeys`.
 from collections.abc import Mapping
 
 from .mapping import MaskKeys
-from .ooxml.package import CoverageReport, OoxmlPackageError, transform_package
+from .ooxml.package import (
+    CoverageReport,
+    OoxmlPackageError,
+    apply_review_package,
+    locate_review_selection,
+    review_package,
+    transform_package,
+)
 from .rule_based import RuleBasedMasker, get_masker
 from .schemas import MaskedEntity
 
 __all__ = [
     "CoverageReport",
     "OoxmlPackageError",
+    "apply_docx_review_in_memory",
+    "locate_docx_review_selection",
     "mask_docx_in_memory",
+    "review_docx_in_memory",
     "unmask_docx_in_memory",
 ]
 
@@ -61,3 +71,44 @@ def unmask_docx_in_memory(
         placeholders=placeholders,
     )
     return restored_bytes, unused, coverage
+
+
+def review_docx_in_memory(
+    source_bytes: bytes,
+    masker: RuleBasedMasker | None = None,
+    *,
+    include_amounts: bool = False,
+) -> tuple[list[dict[str, object]], CoverageReport]:
+    """Return detector proposals with OPC part/container/text-node locators."""
+    return review_package(source_bytes, masker or get_masker(), include_amounts=include_amounts)
+
+
+def locate_docx_review_selection(
+    source_bytes: bytes,
+    *,
+    container_text: str,
+    text: str,
+    start: int,
+    end: int,
+    label: str,
+) -> dict[str, object]:
+    """Resolve user-selected text to an exact source document locator."""
+    return locate_review_selection(
+        source_bytes,
+        container_text=container_text,
+        text=text,
+        start=start,
+        end=end,
+        label=label,
+    )
+
+
+def apply_docx_review_in_memory(
+    source_bytes: bytes,
+    decisions: list[dict[str, object]],
+    keys: MaskKeys | None = None,
+) -> tuple[bytes, list[dict[str, object]], MaskKeys, CoverageReport]:
+    """Apply accepted review decisions to a fresh copy of the original DOCX."""
+    active_keys = keys or MaskKeys()
+    result, entities, coverage = apply_review_package(source_bytes, decisions, active_keys)
+    return result, entities, active_keys, coverage

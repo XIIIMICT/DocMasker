@@ -195,7 +195,25 @@ result TextArea. No traceback/path/DB message/PII/keys ever leaves the API.
   - Stats: the shared `shared/mask-stats.ts` builds a `MaskStats{total, byLabel, uniqueByLabel, unused}` and renders both the short result-label (`totalText` → `N фрагментов`) and the `Tooltip` body (`statsBreakdown`). On **demasking** the same shape is used, plus a trailing `Не применено N:` block. Text mode derives it live from the input; **file mode reads it from the validated `manifest.json`** (`statsFromManifest` — never from headers or by parsing key placeholders). When the total is `0` there is no trigger and no tooltip.
 - `shared/hooks/use-synced-scroll.ts` — `useSyncedScroll` pairs the input/result surfaces (both text areas in text mode, both DOCX surfaces in file mode) and mirrors their **relative** scroll position (`relativeScrollTop` maps `scrollTop / scrollableRange`, since masked output is shorter). The two `DocxViewer`s are paired via their `surfaceRef`.
 - `shared/ui/docx-viewer.tsx` — client component that renders a `.docx` Blob into a scrollable pane via `docx-preview`'s `renderAsync`. Used for the selected source file, the masked result **and** the restored (demasked) result; accepts an optional `surfaceRef` so the parent can sync its scroll. Its optional `highlight` prop lists substrings to wrap in a `<mark class="docx-marker">` (yellow) — **preview-only**: the masked preview highlights the `[LABEL_N]` placeholders (`placeholdersFromKeys`), the demasked preview highlights the restored values (`valuesFromKeys`), and the downloaded document is never altered. The document is rendered **once per blob**; a change to `highlight` re-applies the marks in place (undoing the previous pass first) without re-parsing the document, so editing keys does not re-render the preview.
-- `shared/ui/theme-switcher.tsx` — `ThemeSwitcher`, the header theme control: icon-only HeroUI `Tabs` (no panels) with `Computer`/`SunLight`/`HalfMoon` from `iconoir-react`; each tab shows its name in a HeroUI `Tooltip` on hover. Drives `next-themes` (controlled `selectedKey`), so the preference persists in `localStorage` and survives a reload. `app/providers.tsx` mounts the `ThemeProvider` (`attribute="class"`, `defaultTheme="system"`, `enableSystem`).
+- `features/masking/corrections.ts` — client-only manual correction in text mode.
+  `deriveEntities` aligns the backend result with the untouched original input
+  and its keys file (the backend never sends spans); `remask` is then the single
+  rewrite path: it allocates placeholders in document order with exact-value
+  dedupe, rewrites the original back-to-front, emits a keys YAML with the
+  `Профиль: russian-default` marker and generated Russian titles, and rebuilds
+  the stats. `withLabel` / `moveEntity` / `addEntity` / `withoutEntity` reject
+  overlapping spans, so keys always validate on both sides. The result pane
+  keeps its read-only `TextArea` and adds a chip toolbar; a transparent hotspot
+  copy over it shows the original value on hover and opens `EntityContextMenu`
+  on left click with three actions — confirm the selected fragment, unmask,
+  and «Изменить…». `RangeEditor` moves the fragment boundaries by whole words
+  or merges them with a selection in the original, always keeping the value a
+  contiguous substring of the original text. The original pane mirrors the
+  current spans with a highlighted copy behind a transparent, scroll-synced
+  textarea. File results are read-only: the source DOCX preview
+  highlights the original key values, but a downloaded `.docx` is never
+  rewritten without the backend.
+- `shared/ui/theme-switcher.tsx` — `ThemeSwitcher`, the header theme control: icon-only HeroUI `Tabs` (no panels) with `Computer`/`SunLight`/`HalfMoon` from `iconoir-react`; each tab shows its name in a HeroUI `Tooltip` on hover. Drives `next-themes` (controlled `selectedKey`), so the preference persists in `localStorage` and survives a reload. The first visit defaults to light; users can choose system or dark. `app/providers.tsx` mounts the `ThemeProvider` (`attribute="class"`, `defaultTheme="light"`, `enableSystem`).
 - `shared/ui/support-button.tsx` — `SupportButton`, «Связаться с разработчиком» in the header's right slot (mirrors ReportCollector): an icon-only HeroUI `Link` (`mailto:`) that expands its label on hover/focus. `SUPPORT_MAIL` is read server-side in `app/page.tsx` and passed as a prop (never a `NEXT_PUBLIC_` value); an empty value hides the control. `supportMailto()` is unit-tested.
 - `app/api/mask/route.ts` — server route that validates JSON and calls `proxyMaskRequest`.
 - `app/api/mask-file/route.ts` — server route that replays the multipart upload to the back and streams back the flat ZIP plus `Content-Disposition` / `Cache-Control: no-store` (no semantic X-* headers).
@@ -217,7 +235,10 @@ result TextArea. No traceback/path/DB message/PII/keys ever leaves the API.
 
 The masked file is named `<original> (замаскированный).docx` and the keys `<original> (ключи демаскировки).yaml` (inside the ZIP; the front takes the names from the archive entries).
 
-The header brand mirrors ReportCollector: the `ruschem_icon.png` icon (also the favicon/apple-touch icon) next to «ДокМаскер» in the shared brand styling.
+The header keeps the existing `ruschem_icon.png` РОСХИМА logo unchanged, with a
+small illustrated red-dog mascot beside the product name «Маскировщик документов
+Каштанка». The browser title follows the selected mode as «Каштанка / Маскировка»
+or «Каштанка / Демаскировка».
 
 ## Deployment (prod)
 
@@ -238,3 +259,39 @@ PyTorch removed the glibc/musl constraint.
 - **Back** (`back/tests/`): pytest with `filterwarnings=error` and ≥80% branch coverage. The pipeline is deterministic, so tests assert exact output — no stubs and no network. Files: `test_rule_based.py`, `test_config.py`, `test_labels_api.py`, `test_mask.py`, `test_mapping.py`, `test_keys_v2.py`, `test_docx.py`, `test_ooxml.py` (synthetic OPC fixtures, §6.6), `test_unmask.py`, `test_mask_file.py` (multipart + manifest), `test_cache.py`, `test_jobs_*.py`, `test_executor.py`.
 - **Front** (`front/src/**/__tests__/`): `bun test` with happy-dom (`front/src/test-setup.ts`). Covers the server-side proxy contract (`shared/api/mask.ts`) and config resolution (`shared/config.ts`).
 - **e2e** (`front/e2e/`): Playwright `smoke` project against a running stack (`/api/health`, page render, text-mask round-trip). Setup — `docs/WORKFLOW.md`.
+
+### DOCX human review
+
+DOCX review is an in-memory two-step flow alongside legacy masking: the backend
+returns detector proposals keyed to OPC part/container/text-node positions,
+then accepts decisions against the same source upload and produces the existing
+mask archive. After detector proposals load, the browser prepares a preview
+with pending proposals provisionally masked, so the result view is available
+before decisions are complete. Pending proposals must be resolved before
+download; rejected spans remain original. A two-option preview switch shows
+the annotated source or generated DOCX. Accepted proposals collapse into one
+expandable stack at the top of the list. The selected pending proposal (or the
+first pending proposal) remains expanded directly below it with its actions
+visible; other unresolved and rejected cards follow.
+Editing a decision invalidates the preview and it must be regenerated before
+download. Operators can select text
+in the source preview and add it through a context menu; the backend returns a
+proposal only when the exact selected paragraph maps uniquely to an OOXML
+container. Preview highlights require exact source paragraph matching. Small
+files use the synchronous endpoints; documents beyond configured byte or
+paragraph thresholds use durable `review_docx` and `apply_review` jobs. The
+queue stores source/decision artifacts privately and returns proposals as a
+`review.json` entry; the browser continues to own the editable review state.
+The light review screen
+keeps the mode switch, filename, review state and export action in one header;
+its sidebar starts with an explicit proposal-analysis step and then shows a
+collapsed list with the selected proposal expanded for decisions. Status badges
+show only the user's decision state (`На проверке`, `Принято`, `Отклонено`);
+they do not imply detector confidence because the detector has no calibrated
+confidence estimate.
+The industrial «Печать» header action prints the currently selected DOCX
+preview with the application chrome and proposal sidebar hidden. «Отправить по
+почте» is available once every proposal is resolved and a result bundle exists;
+it downloads the masked DOCX and opens a prefilled `mailto:` draft. The user
+attaches the downloaded file manually because web mailto links cannot attach
+local files.

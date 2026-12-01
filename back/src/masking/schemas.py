@@ -55,6 +55,37 @@ class MaskResponse(BaseModel):
     keys: str = Field(description="Demasking keys as YAML (empty when nothing was masked).")
 
 
+class ReviewNodeRange(BaseModel):
+    node_index: int
+    start: int
+    end: int
+
+
+class ReviewProposal(BaseModel):
+    id: str
+    part: str
+    category: str
+    container_index: int
+    paragraph_index: int | None
+    container_text: str
+    node_ranges: list[ReviewNodeRange]
+    label: str
+    text: str
+    start: int
+    end: int
+
+
+class ReviewDecision(BaseModel):
+    id: str
+    part: str
+    container_index: int
+    label: str
+    text: str
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+    accepted: bool
+
+
 class UnmaskRequest(BaseModel):
     """A masked text plus the keys that restore it."""
 

@@ -219,6 +219,52 @@ double up. PII values never ride in headers (`X-Unused-Keys` was removed in
 F-05). Invalid keys → 422; file validation → 415/413 as above. Over the sync
 thresholds → `202 + JobAccepted`.
 
+## DOCX review workflow
+
+Review is a compatible two-step addition to the existing file API. The browser
+keeps the original `File` and decisions in page state until export; the server
+does not persist review decisions. The original upload is held in the private
+job artifact spool only while background detection/export is running and under
+the normal job TTL after completion.
+
+### `POST /api/review-file`
+
+Multipart: `file` (`.docx`) and optional `include_amounts` (`false` by default).
+Returns a JSON array of real detector proposals, each with a stable source
+locator (`part`, `container_index`, `paragraph_index`, exact container text,
+and text-node ranges), label, candidate text, and offsets within that
+structural container. These values are returned only to the reviewer for the
+uploaded document; they are not logged. Structural coordinates are rechecked
+against the original upload at apply time. Above `SYNC_MAX_DOCX_BYTES` or
+`SYNC_MAX_DOCX_PARAGRAPHS`, the endpoint returns the standard `JobAccepted`
+response. Poll `status_url`; on success, `result_url` is the standard job ZIP
+containing `review.json` with the proposal array. Failed, cancelled and
+expired jobs use the normal safe job status contract.
+
+### `POST /api/review-selection`
+
+Multipart: the unchanged `file`, selected `text`, its exact paragraph
+`container_text`, zero-based `start`/`end` offsets, and a canonical `label`.
+Used when an operator selects text that the detector missed and chooses a type
+from the preview's context menu. The backend returns a normal review proposal
+only if the selected substring matches exactly one editable OOXML paragraph;
+ambiguous or stale selections fail with 422. The result carries the same
+structural and text-node locator as detector proposals, so apply-time
+validation remains identical.
+
+### `POST /api/apply-review`
+
+Multipart: the unchanged original `file` and `decisions` as a JSON form field
+(`id`, `part`, `container_index`, `label`, `text`, `start`, `end`, `accepted`).
+Only accepted ranges are rewritten. The server verifies each accepted span
+against the source text and rejects mismatched or overlapping decisions. The
+response is the existing flat mask ZIP (masked DOCX, compatible keys YAML,
+manifest), so the current demasking endpoint and old result clients continue
+to work. Above the sync thresholds, it returns `JobAccepted`; the worker
+produces the same flat ZIP result. The export path removes tracked
+deletions/changes and comment parts, and clears document-property XML values
+before returning the package.
+
 ### `manifest.json` (canonical, `schema_version: 1`)
 
 ```json

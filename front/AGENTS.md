@@ -82,7 +82,8 @@ Rules:
   renders `shared/ui/panes.tsx`; it owns no business logic.
 - `features/masking/` — `types.ts` (ModeState, value types, constants,
   `emptyModeState`, `fileKind`), `use-masker-workflow.ts` (state, derived values,
-  drag/drop, text/file/job handlers, downloads, scroll-sync refs).
+  drag/drop, text/file/job handlers, downloads, scroll-sync refs),
+  `corrections.ts` (pure client-side entity alignment / re-mask model).
   `shared/api/mask-helpers.ts` holds the pure backend/job response adapters,
   `shared/ui/panes.tsx` the four input/result panes + shared bits. Keep handlers
   in the hook and presentation in panes — a new feature adds a module here, not
@@ -173,14 +174,15 @@ Rules:
    none is planned. Render `"system"` until mounted (`useEffect`), or the
    server-rendered selected tab mismatches the client.
 6. **The two top-level modes are switched by a hover dropdown inside the
-   brand, not `Tabs`.** `shared/ui/brand.tsx` renders «ДокМаскер» + a ghost
+   brand, not `Tabs`.** `shared/ui/brand.tsx` renders the unchanged РОСХИМА
+   logo, the small Каштанка dog mascot, «Маскировщик документов Каштанка» + a ghost
    button with the active mode, opening a `Dropdown.Menu` on hover via
    `shared/ui/hover-dropdown.tsx` (the mode items are `menuitemradio`). Mode
    state is per-mode: `features/masking/use-masker-workflow.ts` keeps
    `Record<AppMode, ModeState>` and an `update(patch)` helper, so **switching
    modes keeps both drafts** — never reintroduce a reset-on-switch.
 7. **Tab title and mode persistence.** `document.title` is always
-   `ДокМаскер / Маскировка` or `ДокМаскер / Демаскировка` (never the old
+   `Каштанка / Маскировка` or `Каштанка / Демаскировка` (never the old
    em-dash form); the static `<title>` in `app/layout.tsx` is only the
    pre-hydration label — there is deliberately **no `metadata.title`**, because
    Next 16/React 19 re-applies a metadata title after hydration and would
@@ -228,6 +230,27 @@ Rules:
     `result.json`) clear cleanly with a message. `endJob()` clears the id on
     terminal state or explicit dismissal.
 
+11. **Manual entity correction is client-only and text-only.** The backend never
+    sends spans (F-09), so `corrections.ts::deriveEntities` aligns the masked
+    text with the original input + keys file once; from then on the entity list
+    is the source of truth and `remask` regenerates result, keys and stats from
+    the untouched original (document-order numbering, exact-value dedupe,
+    `Профиль: russian-default` marker, generated section titles). Changing a
+    label, moving/adding from a selection in the original, deleting and
+    «Сбросить правки» all go through the hook — never send corrections to the
+    backend. The result keeps its visible read-only `TextArea` (e2e reads it
+    with `inputValue()`) and offers entity chips below; the original pane
+    mirrors spans with a highlighted copy behind a transparent textarea (same
+    typography, scroll synced). A transparent hotspot copy over the result
+    shows the original value on hover and opens `EntityContextMenu` on a left
+    click with exactly three actions: confirm masking of the current selection,
+    unmask, and «Изменить…». The latter opens `RangeEditor`: a value must stay a
+    contiguous substring of the original, so its boundaries move by whole
+    words (expand/shrink left/right) or merge with the selection in the
+    original pane; Save/Cancel, Escape and outside click close it. A `.docx`
+    result cannot be rewritten client-side: only its source preview highlights
+    the original key values; entity editing stays text-only.
+
 ## Commands (from `front/`)
 
 | What                             | Command                                                                                 |
@@ -253,3 +276,44 @@ Notes:
   (not committed). Probe files (`*-probe*`, `probe/`) are excluded from
   discovery and Git. CI lists the spec files explicitly so a renamed
   `rerender-smoke.spec.ts` cannot silently drop out of the suite.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+## DOCX review flow
+
+`features/masking/docx-review-workspace.tsx` is the review presentation and
+`use-masker-workflow.ts` owns proposal/decision state. The original `File`
+remains in browser state until the user resolves every proposal and exports.
+Preview marks use exact OOXML paragraph locator/text matching in
+`shared/ui/docx-viewer.tsx`; if the rendered paragraph cannot be proven to be
+that source paragraph, do not draw a guessed highlight. `/api/review-docx` and
+`/api/apply-review` are streaming same-origin proxies. Amounts are explicitly
+opt-in and status badges must not imply a confidence score. In the loaded
+review list, accepted proposals collapse into one expandable stack above pending
+and rejected cards. Keep the selected pending card (or first pending card) open
+directly below the stack with its decision and range actions visible. Selecting
+an accepted source highlight or navigating to it expands the stack. Selecting a
+proposal expands only that card; it must not open the boundary editor. Boundary
+controls open only through the explicit «Изменить
+фрагмент» action. Before detection, present a clear proposal-review step and an
+explicit analysis action.
+Prepare an initial preview automatically after proposal detection, provisionally
+masking all pending proposals. Keep download disabled while any proposal is
+pending. A two-option preview switch shows the marked source or generated DOCX;
+invalidate the generated result whenever a decision or range changes. Manual
+text selections use the context menu and `/api/review-selection`; only exact
+unique paragraph matches may become proposals. Download only after all
+decisions are resolved and the user selects the explicit download action.
+The review header's industrial «Печать» action prints only the currently open
+DOCX preview; print media hides the header and proposal sidebar. «Отправить по
+почте» is enabled only for a resolved, generated result: it downloads the DOCX
+and opens a prefilled `mailto:` draft. The operator must attach the downloaded
+file manually because browsers do not support automatic `mailto` attachments.

@@ -22,9 +22,11 @@ export type AppMode = (typeof MODES)[number]["key"];
 export function Brand({
     mode,
     onModeChange,
+    reviewLayout = false,
 }: {
     mode: AppMode;
     onModeChange: (mode: AppMode) => void;
+    reviewLayout?: boolean;
 }) {
     // Stable identity: an inline `new Set(...)` changes on every render and
     // loops HeroUI's selection sync ("Maximum update depth exceeded").
@@ -32,50 +34,71 @@ export function Brand({
     const modeName = MODES.find((item) => item.key === mode)?.name ?? MODES[0].name;
 
     return (
-        <div className="brand" aria-label={`ДокМаскер ${modeName}`}>
+        <div className="brand" aria-label={`Маскировщик документов Каштанка · ${modeName}`}>
+            <img className="brand__icon" src="/ruschem_icon.png" alt="Логотип РОСХИМА" />
             <img
-                className="brand__icon"
-                src="/ruschem_icon.png"
-                alt=""
-                onError={(event) => {
-                    event.currentTarget.hidden = true;
-                }}
+                className="brand__dog"
+                src="/kashtanka-logo.png"
+                aria-label="Рыжая собачка Каштанка роняет каштаны"
+                alt="Логотип Каштанки: рыжая собачка с каштанами"
             />
-            <span className="brand__name">ДокМаскер</span>
-            <HoverDropdown
-                className="brand-popover"
-                trigger={({ ref, onMouseEnter, onPress }) => (
-                    <Button
-                        ref={ref}
-                        onMouseEnter={onMouseEnter}
-                        onPress={onPress}
-                        className="brand__edition brand__edition--button"
-                        variant="ghost"
-                        aria-label={`Режим: ${modeName}. Выберите режим`}
-                    >
-                        {modeName}
-                    </Button>
-                )}
-                content={
-                    <Dropdown.Menu
-                        aria-label="Режимы работы"
-                        selectedKeys={selectedKeys}
-                        selectionMode="single"
-                        onSelectionChange={(selection) => {
-                            const keys = selection === "all" ? [] : [...selection];
-                            const next = MODES.find((item) => item.key === keys[0]);
-                            if (next) onModeChange(next.key);
-                        }}
-                    >
-                        {MODES.map((item) => (
-                            <Dropdown.Item key={item.key} id={item.key} textValue={item.name}>
-                                <Dropdown.ItemIndicator />
-                                {item.name}
-                            </Dropdown.Item>
-                        ))}
-                    </Dropdown.Menu>
-                }
-            />
+            <span className="brand__name">
+                <span className="brand__descriptor">Маскировщик документов</span>
+                <strong>Каштанка</strong>
+            </span>
+            {reviewLayout ? (
+                <div className="brand__mode-segments" aria-label="Режим работы" role="group">
+                    {MODES.map((item) => (
+                        <button
+                            aria-pressed={mode === item.key}
+                            className={mode === item.key ? "is-active" : ""}
+                            key={item.key}
+                            onClick={() => onModeChange(item.key)}
+                            type="button"
+                        >
+                            <span className="brand__mode-full">{item.name}</span>
+                            <span className="brand__mode-short" aria-hidden="true">
+                                {item.key === "mask" ? "Маска" : "Демаска"}
+                            </span>
+                        </button>
+                    ))}
+                </div>
+            ) : (
+                <HoverDropdown
+                    className="brand-popover"
+                    trigger={({ ref, onMouseEnter, onPress }) => (
+                        <Button
+                            ref={ref}
+                            onMouseEnter={onMouseEnter}
+                            onPress={onPress}
+                            className="brand__edition brand__edition--button"
+                            variant="ghost"
+                            aria-label={`Режим: ${modeName}. Выберите режим`}
+                        >
+                            {modeName}
+                        </Button>
+                    )}
+                    content={
+                        <Dropdown.Menu
+                            aria-label="Режимы работы"
+                            selectedKeys={selectedKeys}
+                            selectionMode="single"
+                            onSelectionChange={(selection) => {
+                                const keys = selection === "all" ? [] : [...selection];
+                                const next = MODES.find((item) => item.key === keys[0]);
+                                if (next) onModeChange(next.key);
+                            }}
+                        >
+                            {MODES.map((item) => (
+                                <Dropdown.Item key={item.key} id={item.key} textValue={item.name}>
+                                    <Dropdown.ItemIndicator />
+                                    {item.name}
+                                </Dropdown.Item>
+                            ))}
+                        </Dropdown.Menu>
+                    }
+                />
+            )}
         </div>
     );
 }

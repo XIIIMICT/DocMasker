@@ -165,6 +165,38 @@ def enqueue_from_path(
     )
 
 
+def enqueue_docx_review(*, input_bytes: bytes, filename: str, include_amounts: bool) -> JobAccepted:
+    """Queue candidate detection without applying any document changes."""
+    from .cache import fingerprint_for
+
+    fingerprint = fingerprint_for(
+        "review_docx",
+        input_bytes=input_bytes,
+        keys_bytes=str(include_amounts).encode("ascii"),
+        filename=filename,
+    )
+    return _enqueue(
+        "review_docx",
+        fingerprint=fingerprint,
+        keys_bytes=str(include_amounts).encode("ascii"),
+        filename=filename,
+        write_input=lambda store, job_id: store.write(job_id, "input", input_bytes),
+    )
+
+
+def enqueue_docx_review_apply(*, input_bytes: bytes, filename: str, decisions: bytes) -> JobAccepted:
+    """Queue rewrite of the accepted review decisions for a large DOCX."""
+    from .cache import fingerprint_for
+
+    return _enqueue(
+        "apply_review",
+        fingerprint=fingerprint_for("apply_review", input_bytes=input_bytes, keys_bytes=decisions, filename=filename),
+        keys_bytes=decisions,
+        filename=filename,
+        write_input=lambda store, job_id: store.write(job_id, "input", input_bytes),
+    )
+
+
 def needs_job(*, text: str | None = None, data: bytes | None = None, paragraph_count: int = 0) -> bool:
     """Public wrapper over the configurable threshold."""
     return should_use_job(text=text, data=data, paragraph_count=paragraph_count)
