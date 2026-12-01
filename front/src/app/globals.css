@@ -341,9 +341,43 @@ html {
 }
 
 .brand__name strong {
+    align-self: center;
+    text-align: center;
     font-size: 1.45rem;
     font-weight: 820;
     letter-spacing: -0.04em;
+}
+
+.docx-review__step-navigation {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
+    padding: 0.9rem 1rem 1rem;
+    border-top: 1px solid var(--border-subtle);
+}
+
+.docx-review__step-summary {
+    display: flex;
+    flex-direction: column;
+    gap: 0.85rem;
+    padding: 1.1rem;
+}
+
+.docx-review__step-summary h1 {
+    margin: 0;
+}
+
+.docx-review__step-summary p {
+    margin: 0 0 0.35rem;
+    color: var(--text-secondary);
+    line-height: 1.5;
+}
+
+.docx-review__step-summary--complete {
+    margin: 1rem;
+    border: 1px solid var(--success-border, #86c9a6);
+    border-radius: var(--radius-large, 1.25rem);
+    background: var(--success-subtle, #edf9f1);
 }
 
 .masker-body {

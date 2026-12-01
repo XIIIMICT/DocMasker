@@ -262,7 +262,7 @@ PyTorch removed the glibc/musl constraint.
 
 ### DOCX human review
 
-DOCX review is an in-memory two-step flow alongside legacy masking: the backend
+DOCX review is an in-memory three-step flow alongside legacy masking: the backend
 returns detector proposals keyed to OPC part/container/text-node positions,
 then accepts decisions against the same source upload and produces the existing
 mask archive. After detector proposals load, the browser prepares a preview
@@ -308,8 +308,12 @@ queue stores source/decision artifacts privately and returns proposals as a
 `review.json` entry; the browser continues to own the editable review state.
 The light review screen
 keeps the mode switch, filename, review state and export action in one header;
-its sidebar starts with an explicit proposal-analysis step and then shows a
-collapsed list with the selected proposal expanded for decisions. Status badges
+its sidebar starts with an explicit proposal-analysis step, shows a collapsed
+list with the selected proposal expanded for decisions, then presents a result
+summary alongside the final preview. Arrow controls navigate between all three
+steps without discarding proposals or decisions; the result step stays locked
+until every proposal has a decision. The file-name subtitle remains neutral so
+it does not contradict the currently selected step. Status badges
 show only the user's decision state (`На проверке`, `Принято`, `Отклонено`);
 they do not imply detector confidence because the detector has no calibrated
 confidence estimate. Review actions, cards, preview switch, type filter, labels,

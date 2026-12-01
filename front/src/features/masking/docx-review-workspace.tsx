@@ -117,6 +117,7 @@ export function DocxReviewWorkspace({
     onCancel: () => void;
 }) {
     const [previewMode, setPreviewMode] = useState<"source" | "result">("source");
+    const [stepOverride, setStepOverride] = useState<1 | 2 | 3 | null>(null);
     const [manualMenu, setManualMenu] = useState<ReviewTextSelection | null>(null);
     const [acceptedExpanded, setAcceptedExpanded] = useState(false);
     const [typeChange, setTypeChange] = useState<{ id: string; label: string } | null>(null);
@@ -143,8 +144,40 @@ export function DocxReviewWorkspace({
         : unresolved;
     const displayed = acceptedExpanded ? [...accepted, ...orderedUnresolved] : orderedUnresolved;
     const pending = proposals.filter((item) => item.decision === "pending").length;
+    const activeStep: 1 | 2 | 3 = !review.loaded ? 1 : (stepOverride ?? (pending === 0 ? 3 : 2));
     const selectedIndex = selected ? proposals.findIndex((item) => item.id === selected.id) : -1;
     const showingResult = previewMode === "result";
+    function goToStep(step: 1 | 2 | 3) {
+        if (step === 3 && pending > 0) return;
+        setStepOverride(step);
+        setPreviewMode(step === 1 ? "source" : resultFile ? "result" : "source");
+    }
+
+    function decide(id: string, decision: "accepted" | "rejected") {
+        const target = proposals.find((item) => item.id === id);
+        const matchingPending = target
+            ? proposals.filter(
+                  (item) =>
+                      item.label === target.label &&
+                      item.text === target.text &&
+                      item.decision === "pending",
+              ).length
+            : 0;
+        onDecision(id, decision);
+        if (matchingPending >= pending) {
+            setStepOverride(null);
+            setPreviewMode("result");
+        }
+    }
+
+    function acceptVisible() {
+        const visiblePending = filtered.filter((item) => item.decision === "pending").length;
+        onAcceptVisible();
+        if (visiblePending >= pending) {
+            setStepOverride(null);
+            setPreviewMode("result");
+        }
+    }
     useEffect(() => {
         if (resultFile) setPreviewMode("result");
     }, [resultFile]);
@@ -451,130 +484,64 @@ export function DocxReviewWorkspace({
                         </Card.Content>
                     ) : (
                         <>
-                            <section
-                                className={`docx-review__phase${pending === 0 ? " docx-review__phase--complete" : ""}`}
-                                aria-live="polite"
-                            >
-                                <Chip
-                                    className="docx-review__step"
-                                    size="sm"
-                                    variant="soft"
-                                    color={pending === 0 ? "success" : "accent"}
-                                >
-                                    <strong>
-                                        {pending === 0
-                                            ? "ШАГ 3 · Сохраните, распечатайте или перешлите итоговый документ"
-                                            : "ШАГ 2 · Проверка найденных чувствительных данных"}
-                                    </strong>
-                                </Chip>
-                                <div>
+                            {activeStep === 1 ? (
+                                <div className="docx-review__step-summary">
+                                    <Chip
+                                        className="docx-review__step"
+                                        size="sm"
+                                        variant="soft"
+                                        color="success"
+                                    >
+                                        ШАГ 1 · ПРОВЕРКА ЗАВЕРШЕНА
+                                    </Chip>
+                                    <h1>Документ проверен</h1>
                                     <p>
-                                        {pending === 0
-                                            ? resultFile
-                                                ? "Итоговый DOCX готов к предпросмотру и дальнейшим действиям."
-                                                : "Решения приняты. Готовим итоговый DOCX для предпросмотра."
-                                            : "Просмотрите предложения и решите, какие фрагменты обезличить."}
+                                        Найдено предложений: {proposals.length}. Настройка сумм:{" "}
+                                        {review.includeAmounts ? "включена" : "выключена"}. Все
+                                        решения сохранены.
                                     </p>
+                                    <Button variant="primary" fullWidth onPress={() => goToStep(2)}>
+                                        К проверке предложений <span aria-hidden="true">→</span>
+                                    </Button>
                                 </div>
-                            </section>
-                            <div className="docx-review__list-head">
-                                <div>
-                                    <h1>Найдено: {proposals.length}</h1>
-                                    <span>
-                                        {pending
-                                            ? `Осталось решить: ${pending}`
-                                            : "Все решения готовы"}
-                                    </span>
-                                </div>
-                                <Select
-                                    className="docx-review__filter"
-                                    aria-label="Фильтр по типу"
-                                    selectedKey={review.filter}
-                                    onSelectionChange={(key) => onFilter(String(key))}
-                                >
-                                    <Select.Trigger>
-                                        <Select.Value />
-                                        <Select.Indicator />
-                                    </Select.Trigger>
-                                    <Select.Popover>
-                                        <ListBox>
-                                            <ListBox.Item id="all" textValue="Все типы">
-                                                <Label>Все типы</Label>
-                                                <ListBox.ItemIndicator />
-                                            </ListBox.Item>
-                                            {LABEL_CATALOGUE.map((label) => (
-                                                <ListBox.Item
-                                                    id={label.id}
-                                                    key={label.id}
-                                                    textValue={label.title}
-                                                >
-                                                    <Label>{label.title}</Label>
-                                                    <ListBox.ItemIndicator />
-                                                </ListBox.Item>
-                                            ))}
-                                        </ListBox>
-                                    </Select.Popover>
-                                </Select>
-                            </div>
-                            <Button
-                                className="docx-review__search-toggle"
-                                variant="secondary"
-                                aria-expanded={searchExpanded}
-                                aria-controls="docx-document-search"
-                                onPress={() => setSearchExpanded((expanded) => !expanded)}
-                            >
-                                <svg
-                                    aria-hidden="true"
-                                    viewBox="0 0 24 24"
-                                    width="18"
-                                    height="18"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2"
-                                    strokeLinecap="round"
-                                >
-                                    <circle cx="11" cy="11" r="7" />
-                                    <path d="m20 20-4-4" />
-                                </svg>
-                                <span>Поиск по документу</span>
-                                {searchCandidates.length ? (
-                                    <span className="docx-review__search-count">
-                                        {searchCandidates.length}
-                                    </span>
-                                ) : null}
-                            </Button>
-                            {searchExpanded ? (
-                                <section
-                                    id="docx-document-search"
-                                    className="docx-review__search"
-                                    aria-label="Поиск по документу"
-                                >
-                                    <div>
-                                        <strong>Искать по документу</strong>
-                                        <small>Найдёт все совпадения без учёта регистра.</small>
-                                    </div>
-                                    <Input
-                                        aria-label="Искать текст по документу"
-                                        placeholder="Например, Каштанов"
-                                        value={searchText}
-                                        onChange={(event) => {
-                                            setSearchText(event.target.value);
-                                            setSearchCandidates([]);
-                                            setSearchMessage("");
-                                        }}
-                                        onKeyDown={(event) => {
-                                            if (event.key === "Enter") void runDocumentSearch();
-                                        }}
-                                    />
-                                    <div className="docx-review__search-controls">
+                            ) : null}
+                            {activeStep === 2 ? (
+                                <>
+                                    <section
+                                        className={`docx-review__phase${pending === 0 ? " docx-review__phase--complete" : ""}`}
+                                        aria-live="polite"
+                                    >
+                                        <Chip
+                                            className="docx-review__step"
+                                            size="sm"
+                                            variant="soft"
+                                            color={pending === 0 ? "success" : "accent"}
+                                        >
+                                            <strong>
+                                                ШАГ 2 · Проверка найденных чувствительных данных
+                                            </strong>
+                                        </Chip>
+                                        <div>
+                                            <p>
+                                                Просмотрите предложения и решите, какие фрагменты
+                                                обезличить.
+                                            </p>
+                                        </div>
+                                    </section>
+                                    <div className="docx-review__list-head">
+                                        <div>
+                                            <h1>Найдено: {proposals.length}</h1>
+                                            <span>
+                                                {pending
+                                                    ? `Осталось решить: ${pending}`
+                                                    : "Все решения готовы"}
+                                            </span>
+                                        </div>
                                         <Select
-                                            aria-label="Тип найденных совпадений"
-                                            selectedKey={searchLabel}
-                                            onSelectionChange={(key) => {
-                                                setSearchLabel(String(key));
-                                                setSearchCandidates([]);
-                                                setSearchMessage("");
-                                            }}
+                                            className="docx-review__filter"
+                                            aria-label="Фильтр по типу"
+                                            selectedKey={review.filter}
+                                            onSelectionChange={(key) => onFilter(String(key))}
                                         >
                                             <Select.Trigger>
                                                 <Select.Value />
@@ -582,6 +549,10 @@ export function DocxReviewWorkspace({
                                             </Select.Trigger>
                                             <Select.Popover>
                                                 <ListBox>
+                                                    <ListBox.Item id="all" textValue="Все типы">
+                                                        <Label>Все типы</Label>
+                                                        <ListBox.ItemIndicator />
+                                                    </ListBox.Item>
                                                     {LABEL_CATALOGUE.map((label) => (
                                                         <ListBox.Item
                                                             id={label.id}
@@ -595,492 +566,665 @@ export function DocxReviewWorkspace({
                                                 </ListBox>
                                             </Select.Popover>
                                         </Select>
-                                        <Button
-                                            variant="secondary"
-                                            {...disabledProps(
-                                                !searchText.trim() || searchBusy || busy,
-                                            )}
-                                            onPress={() => void runDocumentSearch()}
-                                        >
-                                            {searchBusy ? "Ищем…" : "Найти"}
-                                        </Button>
                                     </div>
-                                    {searchMessage ? (
-                                        <p className="docx-review__search-message" role="status">
-                                            {searchMessage}
-                                        </p>
-                                    ) : null}
-                                    {searchCandidates.length ? (
-                                        <Button
-                                            variant="primary"
-                                            fullWidth
-                                            {...disabledProps(
-                                                searchBusy ||
-                                                    busy ||
-                                                    searchResultLabel !== searchLabel,
-                                            )}
-                                            onPress={() => void maskSearchMatches()}
-                                        >
-                                            Маскировать все совпадения ({searchCandidates.length})
-                                        </Button>
-                                    ) : null}
-                                </section>
-                            ) : searchMessage ? (
-                                <div className="docx-review__search-summary">
-                                    <p className="docx-review__search-message" role="status">
-                                        {searchMessage}
-                                    </p>
-                                    {searchCandidates.length ? (
-                                        <Button
-                                            variant="primary"
-                                            fullWidth
-                                            {...disabledProps(
-                                                searchBusy ||
-                                                    busy ||
-                                                    searchResultLabel !== searchLabel,
-                                            )}
-                                            onPress={() => void maskSearchMatches()}
-                                        >
-                                            Маскировать все совпадения ({searchCandidates.length})
-                                        </Button>
-                                    ) : null}
-                                </div>
-                            ) : null}
-                            {error ? (
-                                <Card
-                                    variant="secondary"
-                                    className="docx-review__error"
-                                    role="alert"
-                                >
-                                    <Chip size="sm" variant="soft" color="danger">
-                                        Ошибка
-                                    </Chip>
-                                    {error}
-                                </Card>
-                            ) : null}
-                            <div
-                                className="docx-review__cards"
-                                role="list"
-                                aria-label="Предложения по маскировке"
-                            >
-                                {accepted.length ? (
-                                    <div
-                                        className={`review-accepted-stack${acceptedExpanded ? " is-expanded" : ""}`}
-                                        role="listitem"
+                                    <Button
+                                        className="docx-review__search-toggle"
+                                        variant="secondary"
+                                        aria-expanded={searchExpanded}
+                                        aria-controls="docx-document-search"
+                                        onPress={() => setSearchExpanded((expanded) => !expanded)}
                                     >
-                                        <Button
-                                            type="button"
-                                            variant="secondary"
-                                            className="review-accepted-stack__toggle"
-                                            aria-expanded={acceptedExpanded}
-                                            onPress={() =>
-                                                setAcceptedExpanded((expanded) => !expanded)
-                                            }
+                                        <svg
+                                            aria-hidden="true"
+                                            viewBox="0 0 24 24"
+                                            width="18"
+                                            height="18"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            strokeWidth="2"
+                                            strokeLinecap="round"
                                         >
-                                            <Chip size="sm" variant="soft" color="success">
-                                                ✓ {accepted.length}
-                                            </Chip>
-                                            <span className="review-accepted-stack__copy">
-                                                <strong>Принятые предложения</strong>
+                                            <circle cx="11" cy="11" r="7" />
+                                            <path d="m20 20-4-4" />
+                                        </svg>
+                                        <span>Поиск по документу</span>
+                                        {searchCandidates.length ? (
+                                            <span className="docx-review__search-count">
+                                                {searchCandidates.length}
+                                            </span>
+                                        ) : null}
+                                    </Button>
+                                    {searchExpanded ? (
+                                        <section
+                                            id="docx-document-search"
+                                            className="docx-review__search"
+                                            aria-label="Поиск по документу"
+                                        >
+                                            <div>
+                                                <strong>Искать по документу</strong>
                                                 <small>
-                                                    {acceptedExpanded
-                                                        ? "Свернуть список"
-                                                        : "Показать список"}
+                                                    Найдёт все совпадения без учёта регистра.
                                                 </small>
-                                            </span>
-                                            <span
-                                                className="review-accepted-stack__chevron"
-                                                aria-hidden="true"
+                                            </div>
+                                            <Input
+                                                aria-label="Искать текст по документу"
+                                                placeholder="Например, Каштанов"
+                                                value={searchText}
+                                                onChange={(event) => {
+                                                    setSearchText(event.target.value);
+                                                    setSearchCandidates([]);
+                                                    setSearchMessage("");
+                                                }}
+                                                onKeyDown={(event) => {
+                                                    if (event.key === "Enter")
+                                                        void runDocumentSearch();
+                                                }}
+                                            />
+                                            <div className="docx-review__search-controls">
+                                                <Select
+                                                    aria-label="Тип найденных совпадений"
+                                                    selectedKey={searchLabel}
+                                                    onSelectionChange={(key) => {
+                                                        setSearchLabel(String(key));
+                                                        setSearchCandidates([]);
+                                                        setSearchMessage("");
+                                                    }}
+                                                >
+                                                    <Select.Trigger>
+                                                        <Select.Value />
+                                                        <Select.Indicator />
+                                                    </Select.Trigger>
+                                                    <Select.Popover>
+                                                        <ListBox>
+                                                            {LABEL_CATALOGUE.map((label) => (
+                                                                <ListBox.Item
+                                                                    id={label.id}
+                                                                    key={label.id}
+                                                                    textValue={label.title}
+                                                                >
+                                                                    <Label>{label.title}</Label>
+                                                                    <ListBox.ItemIndicator />
+                                                                </ListBox.Item>
+                                                            ))}
+                                                        </ListBox>
+                                                    </Select.Popover>
+                                                </Select>
+                                                <Button
+                                                    variant="secondary"
+                                                    {...disabledProps(
+                                                        !searchText.trim() || searchBusy || busy,
+                                                    )}
+                                                    onPress={() => void runDocumentSearch()}
+                                                >
+                                                    {searchBusy ? "Ищем…" : "Найти"}
+                                                </Button>
+                                            </div>
+                                            {searchMessage ? (
+                                                <p
+                                                    className="docx-review__search-message"
+                                                    role="status"
+                                                >
+                                                    {searchMessage}
+                                                </p>
+                                            ) : null}
+                                            {searchCandidates.length ? (
+                                                <Button
+                                                    variant="primary"
+                                                    fullWidth
+                                                    {...disabledProps(
+                                                        searchBusy ||
+                                                            busy ||
+                                                            searchResultLabel !== searchLabel,
+                                                    )}
+                                                    onPress={() => void maskSearchMatches()}
+                                                >
+                                                    Маскировать все совпадения (
+                                                    {searchCandidates.length})
+                                                </Button>
+                                            ) : null}
+                                        </section>
+                                    ) : searchMessage ? (
+                                        <div className="docx-review__search-summary">
+                                            <p
+                                                className="docx-review__search-message"
+                                                role="status"
                                             >
-                                                {acceptedExpanded ? "⌃" : "⌄"}
-                                            </span>
-                                        </Button>
-                                    </div>
-                                ) : null}
-                                {displayed.map((item) => {
-                                    const title =
-                                        LABEL_CATALOGUE.find((label) => label.id === item.label)
-                                            ?.title ?? item.label;
-                                    const adjacent = mergeCandidate(item);
-                                    const range = { start: item.start, end: item.end };
-                                    const matchingCount = proposals.filter(
-                                        (proposal) =>
-                                            proposal.label === item.label &&
-                                            proposal.text === item.text,
-                                    ).length;
-                                    const typeDraft =
-                                        typeChange?.id === item.id ? typeChange.label : item.label;
-                                    const isActive =
-                                        item.id === review.selectedId ||
-                                        item.id === featuredPending?.id;
-                                    return (
-                                        <div
-                                            className="review-card__hitarea"
-                                            key={item.id}
-                                            role="listitem"
-                                            onClick={(event) => {
-                                                const target = event.target;
-                                                if (
-                                                    target instanceof Element &&
-                                                    target.closest(
-                                                        "button, input, [role='combobox'], [role='option']",
-                                                    )
-                                                ) {
-                                                    return;
-                                                }
-                                                selectProposal(item.id);
-                                            }}
+                                                {searchMessage}
+                                            </p>
+                                            {searchCandidates.length ? (
+                                                <Button
+                                                    variant="primary"
+                                                    fullWidth
+                                                    {...disabledProps(
+                                                        searchBusy ||
+                                                            busy ||
+                                                            searchResultLabel !== searchLabel,
+                                                    )}
+                                                    onPress={() => void maskSearchMatches()}
+                                                >
+                                                    Маскировать все совпадения (
+                                                    {searchCandidates.length})
+                                                </Button>
+                                            ) : null}
+                                        </div>
+                                    ) : null}
+                                    {error ? (
+                                        <Card
+                                            variant="secondary"
+                                            className="docx-review__error"
+                                            role="alert"
                                         >
-                                            <Card
-                                                className={`review-card review-card--${item.label} review-card--${item.decision}${isActive ? " is-selected" : ""}`}
-                                                variant={isActive ? "secondary" : "default"}
+                                            <Chip size="sm" variant="soft" color="danger">
+                                                Ошибка
+                                            </Chip>
+                                            {error}
+                                        </Card>
+                                    ) : null}
+                                    <div
+                                        className="docx-review__cards"
+                                        role="list"
+                                        aria-label="Предложения по маскировке"
+                                    >
+                                        {accepted.length ? (
+                                            <div
+                                                className={`review-accepted-stack${acceptedExpanded ? " is-expanded" : ""}`}
+                                                role="listitem"
                                             >
-                                                <Card.Content className="review-card__content">
-                                                    <Button
-                                                        className="review-card__select"
-                                                        variant="ghost"
-                                                        onPress={() => selectProposal(item.id)}
+                                                <Button
+                                                    type="button"
+                                                    variant="secondary"
+                                                    className="review-accepted-stack__toggle"
+                                                    aria-expanded={acceptedExpanded}
+                                                    onPress={() =>
+                                                        setAcceptedExpanded((expanded) => !expanded)
+                                                    }
+                                                >
+                                                    <Chip size="sm" variant="soft" color="success">
+                                                        ✓ {accepted.length}
+                                                    </Chip>
+                                                    <span className="review-accepted-stack__copy">
+                                                        <strong>Принятые предложения</strong>
+                                                        <small>
+                                                            {acceptedExpanded
+                                                                ? "Свернуть список"
+                                                                : "Показать список"}
+                                                        </small>
+                                                    </span>
+                                                    <span
+                                                        className="review-accepted-stack__chevron"
+                                                        aria-hidden="true"
                                                     >
-                                                        <Chip
-                                                            className="review-card__number"
-                                                            size="sm"
-                                                            variant="soft"
-                                                            color={proposalColor(item.label)}
-                                                        >
-                                                            {proposals.indexOf(item) + 1}
-                                                        </Chip>
-                                                        <span className="review-card__body">
-                                                            <strong>{item.text}</strong>
-                                                            <span className="review-card__meta">
+                                                        {acceptedExpanded ? "⌃" : "⌄"}
+                                                    </span>
+                                                </Button>
+                                            </div>
+                                        ) : null}
+                                        {displayed.map((item) => {
+                                            const title =
+                                                LABEL_CATALOGUE.find(
+                                                    (label) => label.id === item.label,
+                                                )?.title ?? item.label;
+                                            const adjacent = mergeCandidate(item);
+                                            const range = { start: item.start, end: item.end };
+                                            const matchingCount = proposals.filter(
+                                                (proposal) =>
+                                                    proposal.label === item.label &&
+                                                    proposal.text === item.text,
+                                            ).length;
+                                            const typeDraft =
+                                                typeChange?.id === item.id
+                                                    ? typeChange.label
+                                                    : item.label;
+                                            const isActive =
+                                                item.id === review.selectedId ||
+                                                item.id === featuredPending?.id;
+                                            return (
+                                                <div
+                                                    className="review-card__hitarea"
+                                                    key={item.id}
+                                                    role="listitem"
+                                                    onClick={(event) => {
+                                                        const target = event.target;
+                                                        if (
+                                                            target instanceof Element &&
+                                                            target.closest(
+                                                                "button, input, [role='combobox'], [role='option']",
+                                                            )
+                                                        ) {
+                                                            return;
+                                                        }
+                                                        selectProposal(item.id);
+                                                    }}
+                                                >
+                                                    <Card
+                                                        className={`review-card review-card--${item.label} review-card--${item.decision}${isActive ? " is-selected" : ""}`}
+                                                        variant={isActive ? "secondary" : "default"}
+                                                    >
+                                                        <Card.Content className="review-card__content">
+                                                            <Button
+                                                                className="review-card__select"
+                                                                variant="ghost"
+                                                                onPress={() =>
+                                                                    selectProposal(item.id)
+                                                                }
+                                                            >
                                                                 <Chip
+                                                                    className="review-card__number"
                                                                     size="sm"
-                                                                    variant="primary"
+                                                                    variant="soft"
                                                                     color={proposalColor(
                                                                         item.label,
                                                                     )}
                                                                 >
-                                                                    {title}
+                                                                    {proposals.indexOf(item) + 1}
                                                                 </Chip>
-                                                                <Chip
-                                                                    className="review-card__status"
-                                                                    size="sm"
-                                                                    variant="soft"
-                                                                    color={
-                                                                        item.decision === "accepted"
-                                                                            ? "success"
-                                                                            : item.decision ===
-                                                                                "rejected"
-                                                                              ? "danger"
-                                                                              : "warning"
-                                                                    }
-                                                                >
-                                                                    {item.decision === "accepted"
-                                                                        ? "✓ Принято"
-                                                                        : item.decision ===
-                                                                            "rejected"
-                                                                          ? "× Отклонено"
-                                                                          : "● На проверке"}
-                                                                </Chip>
-                                                                {item.label === "bank_details" &&
-                                                                item.detail_kind ? (
-                                                                    <Chip
-                                                                        size="sm"
-                                                                        variant="soft"
-                                                                        color="accent"
-                                                                    >
-                                                                        {item.detail_kind}
-                                                                    </Chip>
-                                                                ) : null}
-                                                                {item.label === "snils" &&
-                                                                item.checksum_valid !== null &&
-                                                                item.checksum_valid !==
-                                                                    undefined ? (
-                                                                    <Chip
-                                                                        size="sm"
-                                                                        variant="soft"
-                                                                        color={
-                                                                            item.checksum_valid
-                                                                                ? "success"
-                                                                                : "danger"
-                                                                        }
-                                                                    >
-                                                                        {item.checksum_valid
-                                                                            ? "Контрольное число верно"
-                                                                            : "Контрольное число не прошло"}
-                                                                    </Chip>
-                                                                ) : null}
-                                                                {item.label === "passport_ru" &&
-                                                                item.context_found !== null &&
-                                                                item.context_found !== undefined ? (
-                                                                    <Chip
-                                                                        size="sm"
-                                                                        variant="soft"
-                                                                        color={
-                                                                            item.context_found
-                                                                                ? "success"
-                                                                                : "warning"
-                                                                        }
-                                                                    >
-                                                                        {item.context_found
-                                                                            ? "Контекст паспорта найден"
-                                                                            : "Подписи рядом нет"}
-                                                                    </Chip>
-                                                                ) : null}
-                                                            </span>
-                                                        </span>
-                                                        <span
-                                                            className="review-card__chevron"
-                                                            aria-hidden="true"
-                                                        >
-                                                            {item.id === review.selectedId ||
-                                                            item.id === featuredPending?.id
-                                                                ? "⌃"
-                                                                : "⌄"}
-                                                        </span>
-                                                    </Button>
-                                                    {item.id === review.selectedId ||
-                                                    item.id === featuredPending?.id ? (
-                                                        <div className="review-card__expanded">
-                                                            <p className="review-card__context">
-                                                                {proposalLocation(item)}
-                                                                {matchingCount > 1
-                                                                    ? ` · Совпадающих вхождений: ${matchingCount}; решение применится ко всем.`
-                                                                    : ""}
-                                                            </p>
-                                                            <div className="review-card__actions">
-                                                                <Button
-                                                                    size="sm"
-                                                                    className="review-card__accept"
-                                                                    variant={
-                                                                        item.decision === "accepted"
-                                                                            ? "primary"
-                                                                            : "secondary"
-                                                                    }
-                                                                    onPress={() =>
-                                                                        onDecision(
-                                                                            item.id,
-                                                                            "accepted",
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    Принять
-                                                                </Button>
-                                                                <Button
-                                                                    size="sm"
-                                                                    className="review-card__reject"
-                                                                    variant={
-                                                                        item.decision === "rejected"
-                                                                            ? "danger-soft"
-                                                                            : "secondary"
-                                                                    }
-                                                                    onPress={() =>
-                                                                        onDecision(
-                                                                            item.id,
-                                                                            "rejected",
-                                                                        )
-                                                                    }
-                                                                >
-                                                                    Отклонить
-                                                                </Button>
-                                                                <Button
-                                                                    size="sm"
-                                                                    variant="ghost"
-                                                                    aria-expanded={item.editing}
-                                                                    onPress={() => onEdit(item.id)}
-                                                                >
-                                                                    Изменить фрагмент
-                                                                </Button>
-                                                            </div>
-                                                            {item.editing ? (
-                                                                <div className="review-card__editor">
-                                                                    <div className="review-card__adjust-row">
-                                                                        <Button
-                                                                            size="sm"
-                                                                            variant="ghost"
-                                                                            onPress={() =>
-                                                                                adjust(
-                                                                                    item,
-                                                                                    expandWordLeft(
-                                                                                        item.container_text,
-                                                                                        range,
-                                                                                    ),
-                                                                                )
-                                                                            }
-                                                                        >
-                                                                            + слово слева
-                                                                        </Button>
-                                                                        <Button
-                                                                            size="sm"
-                                                                            variant="ghost"
-                                                                            onPress={() =>
-                                                                                adjust(
-                                                                                    item,
-                                                                                    shrinkWordLeft(
-                                                                                        item.container_text,
-                                                                                        range,
-                                                                                    ),
-                                                                                )
-                                                                            }
-                                                                        >
-                                                                            − слово слева
-                                                                        </Button>
-                                                                        <Button
-                                                                            size="sm"
-                                                                            variant="ghost"
-                                                                            onPress={() =>
-                                                                                adjust(
-                                                                                    item,
-                                                                                    expandWordRight(
-                                                                                        item.container_text,
-                                                                                        range,
-                                                                                    ),
-                                                                                )
-                                                                            }
-                                                                        >
-                                                                            + слово справа
-                                                                        </Button>
-                                                                        <Button
-                                                                            size="sm"
-                                                                            variant="ghost"
-                                                                            onPress={() =>
-                                                                                adjust(
-                                                                                    item,
-                                                                                    shrinkWordRight(
-                                                                                        item.container_text,
-                                                                                        range,
-                                                                                    ),
-                                                                                )
-                                                                            }
-                                                                        >
-                                                                            − слово справа
-                                                                        </Button>
-                                                                    </div>
-                                                                    {adjacent ? (
-                                                                        <Button
-                                                                            size="sm"
-                                                                            variant="secondary"
-                                                                            onPress={() =>
-                                                                                onMerge(
-                                                                                    item.id,
-                                                                                    adjacent.id,
-                                                                                )
-                                                                            }
-                                                                        >
-                                                                            Объединить с «
-                                                                            {adjacent.text}»
-                                                                        </Button>
-                                                                    ) : null}
-                                                                    <div className="review-card__type-editor">
-                                                                        <Select
-                                                                            aria-label={`Тип для фрагмента ${item.text}`}
-                                                                            selectedKey={typeDraft}
-                                                                            onSelectionChange={(
-                                                                                key,
-                                                                            ) =>
-                                                                                setTypeChange({
-                                                                                    id: item.id,
-                                                                                    label: String(
-                                                                                        key,
-                                                                                    ),
-                                                                                })
-                                                                            }
-                                                                        >
-                                                                            <Select.Trigger>
-                                                                                <Select.Value />
-                                                                                <Select.Indicator />
-                                                                            </Select.Trigger>
-                                                                            <Select.Popover>
-                                                                                <ListBox>
-                                                                                    {LABEL_CATALOGUE.map(
-                                                                                        (label) => (
-                                                                                            <ListBox.Item
-                                                                                                id={
-                                                                                                    label.id
-                                                                                                }
-                                                                                                key={
-                                                                                                    label.id
-                                                                                                }
-                                                                                                textValue={
-                                                                                                    label.title
-                                                                                                }
-                                                                                            >
-                                                                                                <Label>
-                                                                                                    {
-                                                                                                        label.title
-                                                                                                    }
-                                                                                                </Label>
-                                                                                                <ListBox.ItemIndicator />
-                                                                                            </ListBox.Item>
-                                                                                        ),
-                                                                                    )}
-                                                                                </ListBox>
-                                                                            </Select.Popover>
-                                                                        </Select>
-                                                                        <Button
+                                                                <span className="review-card__body">
+                                                                    <strong>{item.text}</strong>
+                                                                    <span className="review-card__meta">
+                                                                        <Chip
                                                                             size="sm"
                                                                             variant="primary"
-                                                                            {...disabledProps(
-                                                                                typeDraft ===
-                                                                                    item.label,
+                                                                            color={proposalColor(
+                                                                                item.label,
                                                                             )}
-                                                                            onPress={() => {
-                                                                                if (
-                                                                                    onLabelChange(
-                                                                                        item.id,
-                                                                                        typeDraft,
-                                                                                    )
-                                                                                ) {
-                                                                                    setTypeChange(
-                                                                                        null,
-                                                                                    );
-                                                                                }
-                                                                            }}
                                                                         >
-                                                                            Подтвердить тип
+                                                                            {title}
+                                                                        </Chip>
+                                                                        <Chip
+                                                                            className="review-card__status"
+                                                                            size="sm"
+                                                                            variant="soft"
+                                                                            color={
+                                                                                item.decision ===
+                                                                                "accepted"
+                                                                                    ? "success"
+                                                                                    : item.decision ===
+                                                                                        "rejected"
+                                                                                      ? "danger"
+                                                                                      : "warning"
+                                                                            }
+                                                                        >
+                                                                            {item.decision ===
+                                                                            "accepted"
+                                                                                ? "✓ Принято"
+                                                                                : item.decision ===
+                                                                                    "rejected"
+                                                                                  ? "× Отклонено"
+                                                                                  : "● На проверке"}
+                                                                        </Chip>
+                                                                        {item.label ===
+                                                                            "bank_details" &&
+                                                                        item.detail_kind ? (
+                                                                            <Chip
+                                                                                size="sm"
+                                                                                variant="soft"
+                                                                                color="accent"
+                                                                            >
+                                                                                {item.detail_kind}
+                                                                            </Chip>
+                                                                        ) : null}
+                                                                        {item.label === "snils" &&
+                                                                        item.checksum_valid !==
+                                                                            null &&
+                                                                        item.checksum_valid !==
+                                                                            undefined ? (
+                                                                            <Chip
+                                                                                size="sm"
+                                                                                variant="soft"
+                                                                                color={
+                                                                                    item.checksum_valid
+                                                                                        ? "success"
+                                                                                        : "danger"
+                                                                                }
+                                                                            >
+                                                                                {item.checksum_valid
+                                                                                    ? "Контрольное число верно"
+                                                                                    : "Контрольное число не прошло"}
+                                                                            </Chip>
+                                                                        ) : null}
+                                                                        {item.label ===
+                                                                            "passport_ru" &&
+                                                                        item.context_found !==
+                                                                            null &&
+                                                                        item.context_found !==
+                                                                            undefined ? (
+                                                                            <Chip
+                                                                                size="sm"
+                                                                                variant="soft"
+                                                                                color={
+                                                                                    item.context_found
+                                                                                        ? "success"
+                                                                                        : "warning"
+                                                                                }
+                                                                            >
+                                                                                {item.context_found
+                                                                                    ? "Контекст паспорта найден"
+                                                                                    : "Подписи рядом нет"}
+                                                                            </Chip>
+                                                                        ) : null}
+                                                                    </span>
+                                                                </span>
+                                                                <span
+                                                                    className="review-card__chevron"
+                                                                    aria-hidden="true"
+                                                                >
+                                                                    {item.id ===
+                                                                        review.selectedId ||
+                                                                    item.id === featuredPending?.id
+                                                                        ? "⌃"
+                                                                        : "⌄"}
+                                                                </span>
+                                                            </Button>
+                                                            {item.id === review.selectedId ||
+                                                            item.id === featuredPending?.id ? (
+                                                                <div className="review-card__expanded">
+                                                                    <p className="review-card__context">
+                                                                        {proposalLocation(item)}
+                                                                        {matchingCount > 1
+                                                                            ? ` · Совпадающих вхождений: ${matchingCount}; решение применится ко всем.`
+                                                                            : ""}
+                                                                    </p>
+                                                                    <div className="review-card__actions">
+                                                                        <Button
+                                                                            size="sm"
+                                                                            className="review-card__accept"
+                                                                            variant={
+                                                                                item.decision ===
+                                                                                "accepted"
+                                                                                    ? "primary"
+                                                                                    : "secondary"
+                                                                            }
+                                                                            onPress={() =>
+                                                                                decide(
+                                                                                    item.id,
+                                                                                    "accepted",
+                                                                                )
+                                                                            }
+                                                                        >
+                                                                            Принять
                                                                         </Button>
-                                                                        <small>
-                                                                            Проверьте фрагмент «
-                                                                            {item.text}» и
-                                                                            категорию.
-                                                                            {matchingCount > 1
-                                                                                ? ` Изменение применится ко всем ${matchingCount} совпадениям.`
-                                                                                : " Тип изменится только после подтверждения."}
-                                                                        </small>
+                                                                        <Button
+                                                                            size="sm"
+                                                                            className="review-card__reject"
+                                                                            variant={
+                                                                                item.decision ===
+                                                                                "rejected"
+                                                                                    ? "danger-soft"
+                                                                                    : "secondary"
+                                                                            }
+                                                                            onPress={() =>
+                                                                                decide(
+                                                                                    item.id,
+                                                                                    "rejected",
+                                                                                )
+                                                                            }
+                                                                        >
+                                                                            Отклонить
+                                                                        </Button>
+                                                                        <Button
+                                                                            size="sm"
+                                                                            variant="ghost"
+                                                                            aria-expanded={
+                                                                                item.editing
+                                                                            }
+                                                                            onPress={() =>
+                                                                                onEdit(item.id)
+                                                                            }
+                                                                        >
+                                                                            Изменить фрагмент
+                                                                        </Button>
                                                                     </div>
-                                                                    <div className="review-card__range">
-                                                                        Фрагмент: «{item.text}»
-                                                                    </div>
+                                                                    {item.editing ? (
+                                                                        <div className="review-card__editor">
+                                                                            <div className="review-card__adjust-row">
+                                                                                <Button
+                                                                                    size="sm"
+                                                                                    variant="ghost"
+                                                                                    onPress={() =>
+                                                                                        adjust(
+                                                                                            item,
+                                                                                            expandWordLeft(
+                                                                                                item.container_text,
+                                                                                                range,
+                                                                                            ),
+                                                                                        )
+                                                                                    }
+                                                                                >
+                                                                                    + слово слева
+                                                                                </Button>
+                                                                                <Button
+                                                                                    size="sm"
+                                                                                    variant="ghost"
+                                                                                    onPress={() =>
+                                                                                        adjust(
+                                                                                            item,
+                                                                                            shrinkWordLeft(
+                                                                                                item.container_text,
+                                                                                                range,
+                                                                                            ),
+                                                                                        )
+                                                                                    }
+                                                                                >
+                                                                                    − слово слева
+                                                                                </Button>
+                                                                                <Button
+                                                                                    size="sm"
+                                                                                    variant="ghost"
+                                                                                    onPress={() =>
+                                                                                        adjust(
+                                                                                            item,
+                                                                                            expandWordRight(
+                                                                                                item.container_text,
+                                                                                                range,
+                                                                                            ),
+                                                                                        )
+                                                                                    }
+                                                                                >
+                                                                                    + слово справа
+                                                                                </Button>
+                                                                                <Button
+                                                                                    size="sm"
+                                                                                    variant="ghost"
+                                                                                    onPress={() =>
+                                                                                        adjust(
+                                                                                            item,
+                                                                                            shrinkWordRight(
+                                                                                                item.container_text,
+                                                                                                range,
+                                                                                            ),
+                                                                                        )
+                                                                                    }
+                                                                                >
+                                                                                    − слово справа
+                                                                                </Button>
+                                                                            </div>
+                                                                            {adjacent ? (
+                                                                                <Button
+                                                                                    size="sm"
+                                                                                    variant="secondary"
+                                                                                    onPress={() =>
+                                                                                        onMerge(
+                                                                                            item.id,
+                                                                                            adjacent.id,
+                                                                                        )
+                                                                                    }
+                                                                                >
+                                                                                    Объединить с «
+                                                                                    {adjacent.text}»
+                                                                                </Button>
+                                                                            ) : null}
+                                                                            <div className="review-card__type-editor">
+                                                                                <Select
+                                                                                    aria-label={`Тип для фрагмента ${item.text}`}
+                                                                                    selectedKey={
+                                                                                        typeDraft
+                                                                                    }
+                                                                                    onSelectionChange={(
+                                                                                        key,
+                                                                                    ) =>
+                                                                                        setTypeChange(
+                                                                                            {
+                                                                                                id: item.id,
+                                                                                                label: String(
+                                                                                                    key,
+                                                                                                ),
+                                                                                            },
+                                                                                        )
+                                                                                    }
+                                                                                >
+                                                                                    <Select.Trigger>
+                                                                                        <Select.Value />
+                                                                                        <Select.Indicator />
+                                                                                    </Select.Trigger>
+                                                                                    <Select.Popover>
+                                                                                        <ListBox>
+                                                                                            {LABEL_CATALOGUE.map(
+                                                                                                (
+                                                                                                    label,
+                                                                                                ) => (
+                                                                                                    <ListBox.Item
+                                                                                                        id={
+                                                                                                            label.id
+                                                                                                        }
+                                                                                                        key={
+                                                                                                            label.id
+                                                                                                        }
+                                                                                                        textValue={
+                                                                                                            label.title
+                                                                                                        }
+                                                                                                    >
+                                                                                                        <Label>
+                                                                                                            {
+                                                                                                                label.title
+                                                                                                            }
+                                                                                                        </Label>
+                                                                                                        <ListBox.ItemIndicator />
+                                                                                                    </ListBox.Item>
+                                                                                                ),
+                                                                                            )}
+                                                                                        </ListBox>
+                                                                                    </Select.Popover>
+                                                                                </Select>
+                                                                                <Button
+                                                                                    size="sm"
+                                                                                    variant="primary"
+                                                                                    {...disabledProps(
+                                                                                        typeDraft ===
+                                                                                            item.label,
+                                                                                    )}
+                                                                                    onPress={() => {
+                                                                                        if (
+                                                                                            onLabelChange(
+                                                                                                item.id,
+                                                                                                typeDraft,
+                                                                                            )
+                                                                                        ) {
+                                                                                            setTypeChange(
+                                                                                                null,
+                                                                                            );
+                                                                                        }
+                                                                                    }}
+                                                                                >
+                                                                                    Подтвердить тип
+                                                                                </Button>
+                                                                                <small>
+                                                                                    Проверьте
+                                                                                    фрагмент «
+                                                                                    {item.text}» и
+                                                                                    категорию.
+                                                                                    {matchingCount >
+                                                                                    1
+                                                                                        ? ` Изменение применится ко всем ${matchingCount} совпадениям.`
+                                                                                        : " Тип изменится только после подтверждения."}
+                                                                                </small>
+                                                                            </div>
+                                                                            <div className="review-card__range">
+                                                                                Фрагмент: «
+                                                                                {item.text}»
+                                                                            </div>
+                                                                        </div>
+                                                                    ) : null}
                                                                 </div>
                                                             ) : null}
-                                                        </div>
-                                                    ) : null}
-                                                </Card.Content>
-                                            </Card>
-                                        </div>
-                                    );
-                                })}
-                            </div>
-                            <div className="docx-review__footer-actions">
-                                <Button
-                                    variant="secondary"
-                                    fullWidth
-                                    {...disabledProps(
-                                        !filtered.some((item) => item.decision === "pending"),
-                                    )}
-                                    onPress={onAcceptVisible}
-                                >
-                                    Принять оставшиеся предложения
-                                </Button>
-                                <p>
-                                    {pending
-                                        ? resultFile
-                                            ? `Осталось проверить: ${pending}. В предварительном DOCX они показаны замаскированными; отклонённые останутся исходными.`
-                                            : `Осталось проверить: ${pending}. Отклонённые фрагменты сохранятся в документе.`
-                                        : resultFile
-                                          ? "Проверьте итоговый DOCX переключателем над документом."
-                                          : "Все решения готовы. Сформируйте предпросмотр кнопкой в верхней панели."}
-                                </p>
-                            </div>
+                                                        </Card.Content>
+                                                    </Card>
+                                                </div>
+                                            );
+                                        })}
+                                    </div>
+                                    <div className="docx-review__footer-actions">
+                                        <Button
+                                            variant="secondary"
+                                            fullWidth
+                                            {...disabledProps(
+                                                !filtered.some(
+                                                    (item) => item.decision === "pending",
+                                                ),
+                                            )}
+                                            onPress={acceptVisible}
+                                        >
+                                            Принять оставшиеся предложения
+                                        </Button>
+                                        <p>
+                                            {pending
+                                                ? resultFile
+                                                    ? `Осталось проверить: ${pending}. В предварительном DOCX они показаны замаскированными; отклонённые останутся исходными.`
+                                                    : `Осталось проверить: ${pending}. Отклонённые фрагменты сохранятся в документе.`
+                                                : resultFile
+                                                  ? "Проверьте итоговый DOCX переключателем над документом."
+                                                  : "Все решения готовы. Сформируйте предпросмотр кнопкой в верхней панели."}
+                                        </p>
+                                    </div>
+                                    <nav
+                                        className="docx-review__step-navigation"
+                                        aria-label="Переход между шагами"
+                                    >
+                                        <Button variant="secondary" onPress={() => goToStep(1)}>
+                                            <span aria-hidden="true">←</span> Шаг 1
+                                        </Button>
+                                        <Button
+                                            variant="primary"
+                                            {...disabledProps(pending > 0)}
+                                            onPress={() => goToStep(3)}
+                                        >
+                                            Шаг 3 <span aria-hidden="true">→</span>
+                                        </Button>
+                                    </nav>
+                                </>
+                            ) : null}
+                            {activeStep === 3 ? (
+                                <div className="docx-review__step-summary docx-review__step-summary--complete">
+                                    <Chip
+                                        className="docx-review__step"
+                                        size="sm"
+                                        variant="soft"
+                                        color="success"
+                                    >
+                                        ШАГ 3 · ИТОГОВЫЙ ДОКУМЕНТ
+                                    </Chip>
+                                    <h1>Результат готов</h1>
+                                    <p>
+                                        Принято:{" "}
+                                        {
+                                            proposals.filter((item) => item.decision === "accepted")
+                                                .length
+                                        }{" "}
+                                        · отклонено:{" "}
+                                        {
+                                            proposals.filter((item) => item.decision === "rejected")
+                                                .length
+                                        }
+                                        . Просмотрите итоговый DOCX слева перед сохранением.
+                                    </p>
+                                    <Button
+                                        variant="secondary"
+                                        fullWidth
+                                        onPress={() => goToStep(2)}
+                                    >
+                                        <span aria-hidden="true">←</span> Вернуться к предложениям
+                                    </Button>
+                                </div>
+                            ) : null}
                         </>
                     )}
                 </Card>

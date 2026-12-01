@@ -758,6 +758,11 @@ test("DOCX рецензирование применяет только прин
     await expect(page.locator(".docx-review__phase")).toContainText(
         "Проверка найденных чувствительных данных",
     );
+    await page.getByRole("button", { name: /Шаг 1/ }).click();
+    await expect(page.getByRole("heading", { name: "Документ проверен" })).toBeVisible();
+    await expect(cards).toHaveCount(0);
+    await page.getByRole("button", { name: /К проверке предложений/ }).click();
+    await expect(cards.first()).toBeVisible();
     const decisionColors = await cards
         .first()
         .locator(".review-card__actions")
@@ -827,10 +832,9 @@ test("DOCX рецензирование применяет только прин
     await expect(nextPending.getByRole("button", { name: "Отклонить" })).toBeVisible();
     await expect(nextPending.getByRole("button", { name: "Изменить фрагмент" })).toBeVisible();
     await page.getByRole("button", { name: "Принять оставшиеся предложения" }).click();
-    await expect(page.locator(".docx-review__phase")).toContainText("ШАГ 3");
-    await expect(page.locator(".docx-review__phase")).toContainText(
-        "Сохраните, распечатайте или перешлите итоговый документ",
-    );
+    await expect(page.getByRole("heading", { name: "Результат готов" })).toBeVisible();
+    await page.getByRole("button", { name: /Вернуться к предложениям/ }).click();
+    await expect(page.locator(".docx-review__phase")).toContainText("ШАГ 2");
     const acceptedStack = page.getByRole("button", { name: /Принятые предложения/ });
     await expect(acceptedStack).toBeVisible();
     await expect(page.locator(".review-card--accepted")).toHaveCount(0);

@@ -41,12 +41,8 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                             <strong title={reviewFile.name}>{reviewFile.name}</strong>
                             <span>
                                 {reviewState.loaded
-                                    ? reviewState.proposals.some(
-                                          (proposal) => proposal.decision === "pending",
-                                      )
-                                        ? "ШАГ 2 · Проверка чувствительных данных"
-                                        : "ШАГ 3 · Итоговый документ"
-                                    : "Шаг 1 · Проверка предложений"}
+                                    ? "Рецензирование документа"
+                                    : "ШАГ 1 · Проверка предложений"}
                             </span>
                         </span>
                     </div>

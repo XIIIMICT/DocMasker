@@ -363,3 +363,7 @@ DOCX preview; print media hides the header and proposal sidebar. «Отправ�
 почте» is enabled only for a resolved, generated result: it downloads the DOCX
 and opens a prefilled `mailto:` draft. The operator must attach the downloaded
 file manually because browsers do not support automatic `mailto` attachments.
+After detection, sidebar arrow controls navigate among steps 1–3 without
+discarding proposals or decisions. Step 3 stays locked until every proposal is
+resolved, and the filename subtitle remains neutral while the reviewer moves
+between steps. Center «Каштанка» beneath the brand descriptor.
