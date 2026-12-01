@@ -6,7 +6,7 @@ import os
 
 import pytest
 
-from src.scripts.check_migration_target import DEFAULT_LOCAL_IMAGE, main, resolve_target, validate_image_pin
+from src.scripts.check_migration_target import main, resolve_target
 
 _ENVVARS = (
     "DATABASE_URL",
@@ -15,7 +15,6 @@ _ENVVARS = (
     "POSTGRES_USER",
     "POSTGRES_PASSWORD",
     "ALLOW_LOCAL_DB",
-    "DM_BACK_IMAGE",
 )
 
 
@@ -31,7 +30,6 @@ def _compose_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DB", "docmasker")
     monkeypatch.setenv("POSTGRES_USER", "dm")
     monkeypatch.setenv("POSTGRES_PASSWORD", "super-secret-value")
-    monkeypatch.setenv("DM_BACK_IMAGE", "ghcr.io/example/dm-back:v1.2.3")
 
 
 def test_local_compose_target_is_refused_without_confirmation(
@@ -47,6 +45,7 @@ def test_local_compose_target_is_refused_without_confirmation(
     assert "POSTGRES_HOST_DOCKER (compose x-db-env)" in out
     assert "ALLOW_LOCAL_DB=1" in err
     assert "super-secret-value" not in out + err
+    assert "image" not in out  # no image version parameter exists
 
 
 def test_local_compose_target_allowed_after_explicit_confirmation(
@@ -68,7 +67,6 @@ def test_external_url_reports_schema_and_never_prints_password(
         "postgresql+psycopg://dm:super-secret-value@db.example.org:6432/docmasker"
         "?options=-csearch_path%3Ddm_migration_smoke",
     )
-    clean_env.setenv("DM_BACK_IMAGE", "ghcr.io/example/dm-back:sha-abc1234")
     assert main() == 0
     out, err = capsys.readouterr()
     assert "target host     : db.example.org" in out
@@ -108,47 +106,19 @@ def test_invalid_url_port_fails_without_echoing_the_url(
 
 
 def test_missing_compose_database_fails(clean_env: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
-    clean_env.setenv("DM_BACK_IMAGE", "ghcr.io/example/dm-back:v1.2.3")
     clean_env.setenv("POSTGRES_USER", "dm")
     clean_env.setenv("POSTGRES_PASSWORD", "pw")
     assert main() == 1
     assert "POSTGRES_DB is required" in capsys.readouterr().err
 
 
-def test_missing_image_pin_uses_freshly_rebuilt_local_image(clean_env: pytest.MonkeyPatch) -> None:
-    assert validate_image_pin(dict(os.environ)) == DEFAULT_LOCAL_IMAGE
-
-
-@pytest.mark.parametrize(
-    "image",
-    ["ghcr.io/example/dm-back", "ghcr.io/example/dm-back:latest", ":latest"],
-)
-def test_explicit_image_pin_rejects_ambiguous_images(clean_env: pytest.MonkeyPatch, image: str) -> None:
-    clean_env.setenv("DM_BACK_IMAGE", image)
-    with pytest.raises(ValueError, match="DM_BACK_IMAGE"):
-        validate_image_pin(dict(os.environ))
-
-
-def test_default_local_latest_passes_preflight_with_confirmed_db(
+def test_default_local_image_passes_preflight_with_confirmed_db(
     clean_env: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     _compose_env(clean_env)
-    clean_env.setenv("DM_BACK_IMAGE", "")
     clean_env.setenv("ALLOW_LOCAL_DB", "1")
     assert main() == 0
     out, err = capsys.readouterr()
-    assert f"image           : {DEFAULT_LOCAL_IMAGE} (locally rebuilt by just migrate-docker)" in out
+    assert "Preflight OK" in out
+    assert "image" not in out
     assert err == ""
-
-
-@pytest.mark.parametrize(
-    "image",
-    [
-        "ghcr.io/example/dm-back:v1.2.3",
-        "ghcr.io/example/dm-back:sha-abc1234",
-        "ghcr.io/example/dm-back@sha256:deadbeef",
-    ],
-)
-def test_image_pin_accepts_release_tag_or_digest(clean_env: pytest.MonkeyPatch, image: str) -> None:
-    clean_env.setenv("DM_BACK_IMAGE", image)
-    assert validate_image_pin(dict(os.environ)) == image

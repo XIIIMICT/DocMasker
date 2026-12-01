@@ -21,8 +21,7 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   app. `just migrate` applies migrations without seeding (legacy host path);
   `just revision "msg"` creates an Alembic revision. Deployment migrations use
   `just migrate-docker`, which rebuilds `docmasker-back:latest` from the current
-  tree; `DM_BACK_IMAGE` is optional for registry-pinned releases — see
-  `docs/OPERATIONS.md` §2.2. The gated `just seed-docker` /
+  tree — see `docs/OPERATIONS.md` §2.2. The gated `just seed-docker` /
   `just seed-docker-current` / `just seed-docker-reset` reuse the **same** image
   and `infra/compose.migrate.yaml` (no second image, no new secret);
   `ALLOW_SEED=1` gates any seed and the reset needs two more shell opt-ins —
@@ -163,7 +162,7 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   `TEST_DATABASE_URL` for pytest — migrations read the former.
 - `.github/workflows/nightly.yaml` adds a `seed_smoke` job: pinned `just`,
   `just seed-docker` twice with explicit `ALLOW_SEED=1` / `ALLOW_LOCAL_DB=1`
-  and `DM_BACK_IMAGE=dm-back:seed-smoke`, `just seed-docker-current` to assert
+  and `just seed-docker-current` to assert
   `0002_staging_recovery` + `jobs.staging_until: PRESENT`, and `DROP SCHEMA ...
   CASCADE` cleanup on a throwaway schema. It is not part of `CI required`.
 - Branch protection / required check `CI required` is configured in **GitHub

@@ -61,15 +61,13 @@ seed:
 
 # Legacy host-side migration for developers (uv installs backend deps on the
 # host; the working tree may differ from the deployed image). For deployments
-# use `migrate-docker` below so schema and app come from the SAME pinned image.
+# use `migrate-docker` below so schema and app come from a freshly built image.
 migrate:
     uv run --directory back alembic upgrade head
 
-# One-off migration in the prod backend image. By default we rebuild
-# docmasker-back:latest from the current tree first, so the migration always
-# uses the same code as `just prod-build` without a manual image tag. Set
-# DM_BACK_IMAGE to a release tag/digest only when migrating against a
-# registry-pinned deployment. Preflight prints host/port/schema and refuses an
+# One-off migration in the prod backend image. We always rebuild
+# docmasker-back:latest from the current tree first, so the migration uses the
+# newest available source; there is no image version parameter. Preflight prints host/port/schema and refuses an
 # ambiguous local target unless ALLOW_LOCAL_DB=1; no password is printed.
 # `--no-deps` keeps worker/front out of the one-off container.
 migrate-docker:
@@ -90,7 +88,7 @@ _seed_run := "docker compose -f compose.yaml -f infra/compose.migrate.yaml --pro
 
 # Gated one-off seed in the prod backend image. ALLOW_SEED=1 is mandatory for
 # ANY target; the migration preflight still applies (ALLOW_LOCAL_DB=1 for
-# local/compose hosts, DM_BACK_IMAGE tag/digest for a pinned release). The
+# local/compose hosts). The image is rebuilt from the current tree. The
 # default seeder is additive/idempotent and never passes --reset. All opt-ins
 # belong in the operator shell, NOT in the shared .env. The guard prints gate
 # failures on stdout so PowerShell cannot mask its exit 2 as a shell error.
