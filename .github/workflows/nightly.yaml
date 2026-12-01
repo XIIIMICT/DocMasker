@@ -391,3 +391,78 @@ jobs:
         run: |
           docker run --rm --network host postgres:19-alpine sh -c \
             'PGPASSWORD=ci_password psql -h 127.0.0.1 -p 15434 -U dm -d dm_migration_smoke -v ON_ERROR_STOP=1 -c "DROP SCHEMA IF EXISTS dm_migration_smoke CASCADE"'
+
+  seed_smoke:
+    name: Nightly one-off Docker seed smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      # Synthetic CI fixtures only: fresh Postgres service per run, dedicated
+      # database and throwaway schema. No production DB or credential exists
+      # here. Gates are set explicitly for this job, never stored in .env.
+      POSTGRES_USER: dm
+      POSTGRES_PASSWORD: ci_password
+      POSTGRES_DB: dm_seed_smoke
+      POSTGRES_HOST_DOCKER: postgres
+      DM_BACK_IMAGE: dm-back:seed-smoke
+      ALLOW_SEED: "1"
+      ALLOW_LOCAL_DB: "1"
+      # host.docker.internal is mapped into the one-off container by
+      # infra/compose.migrate.yaml; search_path keeps this schema scratch.
+      DATABASE_URL: 'postgresql+psycopg://dm:ci_password@host.docker.internal:15435/dm_seed_smoke?options=-csearch_path%3Ddm_seed_smoke'
+      CACHE_KEY_SECRET: ci-only-cache-secret-32-chars-long
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: dm
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: dm_seed_smoke
+        ports: ["127.0.0.1:15435:5432"]
+        options: >-
+          --health-cmd "pg_isready -U dm -d dm_seed_smoke"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - name: Prepare root .env for Compose (synthetic values only)
+        run: cp .env.example .env
+      - name: Install just (pinned 1.55.1)
+        shell: bash
+        run: |
+          mkdir -p "$HOME/.local/bin"
+          curl --proto '=https' --tlsv1.2 -fsSL https://just.systems/install.sh \
+            | bash -s -- --to "$HOME/.local/bin" --tag 1.55.1
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+          "$HOME/.local/bin/just" --version
+      - uses: docker/setup-buildx-action@v4.4.1
+      - name: Build the prod backend image
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ./back
+          target: prod
+          load: true
+          tags: dm-back:seed-smoke
+          # Separate scope from the other nightly builds (same prod checkout).
+          cache-from: type=gha,scope=back-nightly
+      - name: Create throwaway schema
+        shell: bash
+        run: |
+          docker run --rm --network host postgres:19-alpine sh -c \
+            'PGPASSWORD=ci_password psql -h 127.0.0.1 -p 15435 -U dm -d dm_seed_smoke -v ON_ERROR_STOP=1 -c "CREATE SCHEMA dm_seed_smoke"'
+      - name: Seed twice (idempotency) and verify head + staging_until
+        shell: bash
+        run: |
+          just seed-docker
+          just seed-docker
+          # `just --quiet` suppresses ALL output in this version, so capture
+          # the normal recipe output (both streams) for the assertions.
+          current=$(just seed-docker-current 2>&1)
+          echo "$current"
+          echo "$current" | grep -q '0002_staging_recovery'
+          echo "$current" | grep -q 'jobs.staging_until: PRESENT'
+      - name: Drop throwaway schema
+        if: always()
+        shell: bash
+        run: |
+          docker run --rm --network host postgres:19-alpine sh -c \
+            'PGPASSWORD=ci_password psql -h 127.0.0.1 -p 15435 -U dm -d dm_seed_smoke -v ON_ERROR_STOP=1 -c "DROP SCHEMA IF EXISTS dm_seed_smoke CASCADE"'

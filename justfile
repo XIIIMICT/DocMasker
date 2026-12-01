@@ -83,6 +83,43 @@ migrate-docker-current:
     docker compose -f compose.yaml --profile prod build back
     docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod run --rm --no-deps -T -e DATABASE_URL back alembic current
 
+# One-off container command shared by the gated Docker seed recipes. The same
+# infra/compose.migrate.yaml override as `migrate-docker` (no second image);
+# --no-deps keeps worker/front out and -e forwards DATABASE_URL only when set.
+_seed_run := "docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod run --rm --no-deps -T -e DATABASE_URL back"
+
+# Gated one-off seed in the prod backend image. ALLOW_SEED=1 is mandatory for
+# ANY target; the migration preflight still applies (ALLOW_LOCAL_DB=1 for
+# local/compose hosts, DM_BACK_IMAGE tag/digest for a pinned release). The
+# default seeder is additive/idempotent and never passes --reset. All opt-ins
+# belong in the operator shell, NOT in the shared .env. The guard prints gate
+# failures on stdout so PowerShell cannot mask its exit 2 as a shell error.
+seed-docker:
+    uv run --no-sync --directory back python -m src.scripts.check_seed_guard --mode seed
+    uv run --no-sync --directory back python -m src.scripts.check_migration_target
+    docker compose -f compose.yaml --profile prod build back
+    {{_seed_run}} python -m src.scripts.seed_database
+
+# Read-only counterpart: current Alembic revision AND jobs.staging_until
+# presence. Never seeds, never writes, needs no ALLOW_SEED. Use the 0001/0002
+# gate before declaring a database ready: head alone is not enough.
+seed-docker-current:
+    uv run --no-sync --directory back python -m src.scripts.check_migration_target
+    docker compose -f compose.yaml --profile prod build back
+    {{_seed_run}} alembic current
+    {{_seed_run}} python -c "import os,sys; from sqlalchemy import create_engine,text; e=create_engine(os.environ['DATABASE_URL']); c=e.connect(); ok=bool(c.execute(text('SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=:t AND column_name=:n)'), {'t':'jobs','n':'staging_until'}).scalar()); c.close(); e.dispose(); print('jobs.staging_until: ' + ('PRESENT' if ok else 'MISSING')); sys.exit(0 if ok else 'ERROR: jobs.staging_until is missing')"
+
+# DESTRUCTIVE. Requires ALLOW_SEED=1 AND ALLOW_SEED_RESET=1 AND an explicit
+# SEED_BACKUP_VERIFIED=1 acknowledgement of a verified dump + artifact copy.
+# `--reset` downgrades to base first (drops ix_jobs_staging_until, the column
+# and the whole jobs table). NEVER for production without explicit maintainer
+# approval; no automatic row deletion or volume/artifact cleanup is performed.
+seed-docker-reset:
+    uv run --no-sync --directory back python -m src.scripts.check_seed_guard --mode reset
+    uv run --no-sync --directory back python -m src.scripts.check_migration_target
+    docker compose -f compose.yaml --profile prod build back
+    {{_seed_run}} python -m src.scripts.seed_database --reset
+
 # Новая ревизия Alembic: just revision "описание"
 revision message:
     uv run --directory back alembic revision --autogenerate -m "{{message}}"
