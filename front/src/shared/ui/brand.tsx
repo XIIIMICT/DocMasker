@@ -36,16 +36,16 @@ export function Brand({
     return (
         <div className="brand" aria-label={`Маскировщик документов Каштанка · ${modeName}`}>
             <img className="brand__icon" src="/ruschem_icon.png" alt="Логотип РОСХИМА" />
+            <span className="brand__name">
+                <span className="brand__descriptor">Маскировщик документов</span>
+                <strong>Каштанка</strong>
+            </span>
             <img
                 className="brand__dog"
                 src="/kashtanka-logo.png"
                 aria-label="Рыжая собачка Каштанка роняет каштаны"
                 alt="Логотип Каштанки: рыжая собачка с каштанами"
             />
-            <span className="brand__name">
-                <span className="brand__descriptor">Маскировщик документов</span>
-                <strong>Каштанка</strong>
-            </span>
             {reviewLayout ? (
                 <div className="brand__mode-segments" aria-label="Режим работы" role="group">
                     {MODES.map((item) => (

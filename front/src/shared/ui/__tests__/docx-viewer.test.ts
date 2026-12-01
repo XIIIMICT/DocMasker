@@ -1,6 +1,10 @@
 import { describe, expect, it, mock } from "bun:test";
 
-import { applyReviewHighlights, highlightTexts } from "@/shared/ui/docx-viewer";
+import {
+    applyReviewHighlights,
+    highlightTexts,
+    scrollToReviewTarget,
+} from "@/shared/ui/docx-viewer";
 
 function host(html: string): HTMLElement {
     const root = document.createElement("div");
@@ -147,5 +151,38 @@ describe("applyReviewHighlights", () => {
             },
         ]);
         expect(root.querySelectorAll("mark.docx-review-marker")).toHaveLength(0);
+    });
+});
+
+describe("scrollToReviewTarget", () => {
+    it("uses the stable paragraph position when masked text differs from the source", () => {
+        const surface = document.createElement("div");
+        surface.className = "docx-viewer__surface";
+        surface.innerHTML = "<p>First paragraph</p><p>[PERSON_1] signed.</p>";
+        surface.scrollTop = 20;
+        Object.defineProperty(surface, "clientHeight", { configurable: true, value: 200 });
+        surface.getBoundingClientRect = () =>
+            ({ top: 100, bottom: 300, height: 200, left: 0, right: 300, width: 300 }) as DOMRect;
+        const scrollTo = mock((options?: ScrollToOptions | number) => {
+            surface.dataset.scrollTop =
+                typeof options === "number" ? String(options) : String(options?.top);
+            surface.dataset.scrollBehavior =
+                typeof options === "number" ? "auto" : String(options?.behavior);
+        });
+        surface.scrollTo = scrollTo;
+        const paragraphs = surface.querySelectorAll("p");
+        paragraphs[1]!.getBoundingClientRect = () =>
+            ({ top: 300, bottom: 320, height: 20, left: 0, right: 300, width: 300 }) as DOMRect;
+
+        scrollToReviewTarget(surface, {
+            part: "word/document.xml",
+            paragraphIndex: 1,
+            containerText: "Контракт Иван Петров подписал.",
+            start: 9,
+            end: 20,
+        });
+
+        expect(scrollTo).toHaveBeenCalledWith({ top: 130, behavior: "smooth" });
+        expect(surface.dataset.scrollBehavior).toBe("smooth");
     });
 });

@@ -292,12 +292,23 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 `features/masking/docx-review-workspace.tsx` is the review presentation and
 `use-masker-workflow.ts` owns proposal/decision state. The original `File`
 remains in browser state until the user resolves every proposal and exports.
+Review controls use the installed HeroUI v3 primitives (`Card`, `Button`,
+`Tabs`, `Select`, `Checkbox`, `Chip`, `Popover`, and `Menu`); keep custom CSS
+focused on document layout, responsive sizing, and exact preview highlights,
+and do not restyle HeroUI controls into a separate visual system. Global
+HeroUI tokens use cool iOS-like surfaces, a clear blue action accent, stronger
+secondary text, and distinct success/warning/danger states; preserve readable
+contrast in both light and dark themes. The app mode
+switcher remains the brand's existing HeroUI dropdown so each mode retains its
+own draft.
 Preview marks use exact OOXML paragraph locator/text matching in
 `shared/ui/docx-viewer.tsx`; if the rendered paragraph cannot be proven to be
 that source paragraph, do not draw a guessed highlight. `/api/review-docx` and
 `/api/apply-review` are streaming same-origin proxies. Amounts are explicitly
 opt-in and status badges must not imply a confidence score. In the loaded
-review list, accepted proposals collapse into one expandable stack above pending
+review list, clicking anywhere on a proposal card, including its blank padding,
+selects and centers that proposal; nested actions retain their own behavior.
+Accepted proposals collapse into one expandable stack above pending
 and rejected cards. Keep the selected pending card (or first pending card) open
 directly below the stack with its decision and range actions visible. Selecting
 an accepted source highlight or navigating to it expands the stack. Selecting a
@@ -305,14 +316,37 @@ proposal expands only that card; it must not open the boundary editor. Boundary
 controls open only through the explicit «Изменить
 фрагмент» action. Before detection, present a clear proposal-review step and an
 explicit analysis action.
+Choosing a proposal in the marked-source view centers its exact highlighted
+text and pulses an outline around it. Respect `prefers-reduced-motion` with a
+static outline. Changing a proposal's data type is a separate, deliberate
+operation: the reviewer edits and inspects the full text, chooses a catalogue
+type, then confirms it. Never infer or switch a type from edited text. A
+confirmed type change applies to the exact-text/type group, resets its decision
+to pending, and is included in the next preview/export; block it if its ranges
+overlap another proposal.
+The operator may search the whole original DOCX case-insensitively and select
+a catalogue type before applying the result. Search hits must come from the
+backend's structural OOXML locators, appear as exact source highlights, and be
+added together as accepted proposals only after the explicit «Маскировать все
+совпадения» action. Leave overlapping existing proposals unchanged and report
+how many hits need boundary review. Keep the search panel collapsed to its
+loupe button after each search; retain the result count and apply action beside
+the collapsed control so the reviewer can return to the proposal list.
+Exact repeated proposal text with the same data type is one review decision:
+accept/reject it as a group. When a reviewer changes a proposal's boundaries,
+rebase matching repeated occurrences to that exact text where it occurs in each
+source container; reset those decisions to pending until the reviewer accepts
+the corrected group. Never merge across different text values or data types.
 Prepare an initial preview automatically after proposal detection, provisionally
 masking all pending proposals. Keep download disabled while any proposal is
 pending. A two-option preview switch shows the marked source or generated DOCX;
-invalidate the generated result whenever a decision or range changes. Manual
-text selections use the context menu and `/api/review-selection`; only exact
+invalidate the generated result whenever a decision or range changes. If the
+result preview is selected, rebuild it automatically and keep that preview
+selected while it refreshes. Manual text selections use the context menu and
+`/api/review-selection`; only exact
 unique paragraph matches may become proposals. Download only after all
 decisions are resolved and the user selects the explicit download action.
-The review header's industrial «Печать» action prints only the currently open
+The review header's HeroUI «Печать» action prints only the currently open
 DOCX preview; print media hides the header and proposal sidebar. «Отправить по
 почте» is enabled only for a resolved, generated result: it downloads the DOCX
 and opens a prefilled `mailto:` draft. The operator must attach the downloaded

@@ -17,6 +17,7 @@ from .ooxml.package import (
     apply_review_package,
     locate_review_selection,
     review_package,
+    search_review_text,
     transform_package,
 )
 from .rule_based import RuleBasedMasker, get_masker
@@ -29,6 +30,7 @@ __all__ = [
     "locate_docx_review_selection",
     "mask_docx_in_memory",
     "review_docx_in_memory",
+    "search_docx_review_text",
     "unmask_docx_in_memory",
 ]
 
@@ -101,6 +103,11 @@ def locate_docx_review_selection(
         end=end,
         label=label,
     )
+
+
+def search_docx_review_text(source_bytes: bytes, *, text: str, label: str) -> list[dict[str, object]]:
+    """Find every case-insensitive reviewer-entered term in the DOCX."""
+    return search_review_text(source_bytes, text=text, label=label)
 
 
 def apply_docx_review_in_memory(

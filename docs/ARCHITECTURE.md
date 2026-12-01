@@ -273,13 +273,29 @@ the annotated source or generated DOCX. Accepted proposals collapse into one
 expandable stack at the top of the list. The selected pending proposal (or the
 first pending proposal) remains expanded directly below it with its actions
 visible; other unresolved and rejected cards follow.
-Editing a decision invalidates the preview and it must be regenerated before
-download. Operators can select text
-in the source preview and add it through a context menu; the backend returns a
+Editing a decision invalidates the preview and automatically regenerates it
+when the result preview is selected, keeping that preview mode active. The
+result must be current before download. Operators can select text in the source
+preview and add it through a context menu; the backend returns a
 proposal only when the exact selected paragraph maps uniquely to an OOXML
-container. Preview highlights require exact source paragraph matching. Small
-files use the synchronous endpoints; documents beyond configured byte or
-paragraph thresholds use durable `review_docx` and `apply_review` jobs. The
+container. Selecting a proposal scrolls the active source preview to its exact
+highlight, or the result preview to the corresponding structural paragraph
+even when masking changed that paragraph's text. Preview highlights require
+exact source paragraph matching. In the marked-source view, the selected span
+is centered and outlined with a brief pulse (static when reduced motion is
+requested). The reviewer may edit its boundaries, choose a catalogue type, and
+explicitly confirm the type change; edited text never triggers automatic type
+inference. A confirmed change applies to the matching exact-text/type group,
+returns it to pending, and is rejected if its ranges conflict with another
+proposal. Small files use the synchronous endpoints;
+the separate `/api/review-search` endpoint finds case-insensitive matches
+across editable OOXML text containers and returns the same exact locators.
+Operators select a catalogue type, inspect the highlighted hits, then explicitly
+apply all non-conflicting matches as accepted proposals. Conflicts remain for
+manual boundary review. The sidebar search collapses to a loupe control when a
+search completes, while its result count and apply action remain visible.
+documents beyond configured byte or paragraph thresholds use durable
+`review_docx` and `apply_review` jobs. The
 queue stores source/decision artifacts privately and returns proposals as a
 `review.json` entry; the browser continues to own the editable review state.
 The light review screen
@@ -288,8 +304,16 @@ its sidebar starts with an explicit proposal-analysis step and then shows a
 collapsed list with the selected proposal expanded for decisions. Status badges
 show only the user's decision state (`На проверке`, `Принято`, `Отклонено`);
 they do not imply detector confidence because the detector has no calibrated
-confidence estimate.
-The industrial «Печать» header action prints the currently selected DOCX
+confidence estimate. Review actions, cards, preview switch, type filter, labels,
+and manual-selection menu use HeroUI v3 components, with app tokens supplying
+their shared colors and surfaces; custom styles handle document layout and
+exact text highlights. Shared light/dark tokens use cool neutral surfaces,
+high-contrast labels, a blue action accent and distinct semantic decision
+colors. Proposals with the same exact text and data type share
+accept/reject decisions across all detected occurrences. Boundary edits are
+rebased to matching text in repeated source containers, and those corrected
+occurrences return to pending until that matching group is accepted.
+The HeroUI «Печать» header action prints the currently selected DOCX
 preview with the application chrome and proposal sidebar hidden. «Отправить по
 почте» is available once every proposal is resolved and a result bundle exists;
 it downloads the masked DOCX and opens a prefilled `mailto:` draft. The user

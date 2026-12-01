@@ -139,9 +139,11 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                         onFilter={w.onReviewFilter}
                         onDecision={w.onReviewDecision}
                         onRange={w.onReviewRange}
+                        onLabelChange={w.onReviewLabelChange}
                         onMerge={w.onReviewMerge}
                         onAcceptVisible={w.onReviewAcceptVisible}
                         onManualAdd={w.onReviewManualAdd}
+                        onSearchAdd={w.onReviewSearchAdd}
                         onCancel={w.onReviewCancel}
                     />
                 ) : (

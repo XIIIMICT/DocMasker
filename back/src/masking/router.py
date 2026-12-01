@@ -32,6 +32,7 @@ from .docx_service import (
     locate_docx_review_selection,
     mask_docx_in_memory,
     review_docx_in_memory,
+    search_docx_review_text,
     unmask_docx_in_memory,
 )
 from .docx_validation import DocxValidationError, upload_limits, validate_docx_package
@@ -292,6 +293,32 @@ async def review_selection_endpoint(
             end=end,
             label=label,
         )
+    except ExecutorBusyError as error:
+        raise _busy() from error
+    except (OoxmlPackageError, ValueError) as error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
+
+
+@router.post("/review-search", response_model=list[ReviewProposal])
+async def review_search_endpoint(
+    file: Annotated[UploadFile, File(description="Original DOCX file")],
+    text: Annotated[str, Form(min_length=1, max_length=200)],
+    label: Annotated[str, Form()],
+) -> list[dict[str, object]]:
+    """Find every case-insensitive occurrence with verified OOXML positions."""
+    if not file.filename or not file.filename.lower().endswith(".docx"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл должен иметь расширение .docx."
+        )
+    source = await file.read()
+    if not source:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
+    try:
+        await _validate_docx_async(source)
+    except DocxValidationError as error:
+        raise HTTPException(status_code=error.http_status, detail=str(error)) from error
+    try:
+        return await run_cpu(search_docx_review_text, source, text=text, label=label)
     except ExecutorBusyError as error:
         raise _busy() from error
     except (OoxmlPackageError, ValueError) as error:

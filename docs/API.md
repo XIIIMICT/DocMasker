@@ -252,6 +252,18 @@ ambiguous or stale selections fail with 422. The result carries the same
 structural and text-node locator as detector proposals, so apply-time
 validation remains identical.
 
+### `POST /api/review-search`
+
+Multipart: the unchanged `file`, a non-empty `text` query (up to 200
+characters), and a canonical `label`. Searches every editable OOXML text
+container case-insensitively and returns one normal review proposal per
+non-overlapping occurrence, preserving original casing and exact structural
+and text-node positions. The operator chooses and confirms the type in the UI,
+then may add all returned matches as accepted review decisions; normal
+`/api/apply-review` validation and DOCX export still apply. Queries producing
+more than 10,000 occurrences fail with 422 and require refinement. Search terms
+and matched document text are never logged.
+
 ### `POST /api/apply-review`
 
 Multipart: the unchanged original `file` and `decisions` as a JSON form field

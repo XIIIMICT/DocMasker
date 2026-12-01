@@ -83,3 +83,17 @@ export async function locateManualReviewSelection(
     if (!response.ok) throw new Error(await errorDetail(response));
     return (await response.json()) as ReviewCandidate;
 }
+
+export async function searchReviewText(
+    file: File,
+    text: string,
+    label: string,
+): Promise<ReviewCandidate[]> {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    form.append("text", text);
+    form.append("label", label);
+    const response = await fetch("/api/review-search", { method: "POST", body: form });
+    if (!response.ok) throw new Error(await errorDetail(response));
+    return (await response.json()) as ReviewCandidate[];
+}

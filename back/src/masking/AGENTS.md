@@ -70,11 +70,14 @@ round-trips and sync/job manifest parity live in `test_ooxml.py`.
 
 ## DOCX review and optional amount detector
 
-- `/api/review-file`, `/api/review-selection` and `/api/apply-review` are a separate synchronous flow;
+- `/api/review-file`, `/api/review-selection`, `/api/review-search` and `/api/apply-review` are a separate synchronous flow;
   they preserve the legacy `/mask-file` and `/unmask-file` contracts. Review
   locators carry OPC part/container coordinates and per-text-node slices.
   Manual selection must exactly match one unique OOXML paragraph; apply
   revalidates accepted ranges against the uploaded original bytes.
+- Manual document search casefold-matches every editable text container and
+  returns the exact original spelling and structural locator for each hit.
+  Keep the 10,000-result cap and never log query or matched text.
 - Review is bounded by the existing sync DOCX limits. Do not log proposal text,
   file content, or decisions. Export strips revision/comment history and
   document-property text before building the existing compatible archive.

@@ -489,6 +489,65 @@ def locate_review_selection(
     }
 
 
+def search_review_text(data: bytes, *, text: str, label: str) -> list[dict[str, Any]]:
+    """Find every case-insensitive occurrence in editable OOXML text containers."""
+    if label not in get_config().label_ids():
+        raise ValueError("Выбран неизвестный тип данных.")
+    query = text.strip()
+    if not query:
+        raise ValueError("Введите текст для поиска.")
+
+    parts, coverage = build_inventory(data)
+    if coverage.rejected_parts:
+        msg = "Документ содержит неподдерживаемое вложенное содержимое, которое нельзя безопасно обработать."
+        raise OoxmlPackageError(msg)
+
+    proposals: list[dict[str, Any]] = []
+    needle = query.casefold()
+    for part in parts:
+        if not part.is_xml or part.category in ("content_types", "media", "embedded_object", "other_binary"):
+            continue
+        if part.category in {"comments", "core_properties", "app_properties"}:
+            continue
+        root = _secure_parse(part.data)
+        for container_index, container in enumerate(_containers(root, part.name, part.category, review_mode=True)):
+            container_text = container.text()
+            folded: list[str] = []
+            source_starts: list[int] = []
+            source_ends: list[int] = []
+            for source_index, character in enumerate(container_text):
+                for folded_character in character.casefold():
+                    folded.append(folded_character)
+                    source_starts.append(source_index)
+                    source_ends.append(source_index + 1)
+            folded_text = "".join(folded)
+            offset = 0
+            while (found := folded_text.find(needle, offset)) >= 0:
+                folded_end = found + len(needle)
+                start = source_starts[found]
+                end = source_ends[folded_end - 1]
+                match_text = container_text[start:end]
+                proposals.append(
+                    {
+                        "id": f"{part.name}:{container_index}:{start}:{end}",
+                        "part": part.name,
+                        "category": part.category,
+                        "container_index": container_index,
+                        "paragraph_index": container.paragraph_index,
+                        "container_text": container_text,
+                        "node_ranges": _node_ranges(container, start, end),
+                        "label": label,
+                        "text": match_text,
+                        "start": start,
+                        "end": end,
+                    }
+                )
+                if len(proposals) > 10_000:
+                    raise ValueError("Найдено слишком много совпадений. Уточните запрос.")
+                offset = folded_end
+    return proposals
+
+
 def _strip_review_history(root: etree._Element) -> None:
     """Remove tracked revisions and comment markers before final export."""
     remove_names = {

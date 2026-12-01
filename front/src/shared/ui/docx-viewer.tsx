@@ -16,6 +16,11 @@ export interface DocxReviewHighlight {
     selected: boolean;
 }
 
+export type DocxReviewNavigationTarget = Pick<
+    DocxReviewHighlight,
+    "part" | "paragraphIndex" | "containerText" | "start" | "end"
+>;
+
 /**
  * Renders a .docx Blob into a scrollable pane via the `docx-preview` library.
  * The container is a live document surface: the user can scroll through the
@@ -34,6 +39,7 @@ export function DocxViewer({
     surfaceRef: externalRef,
     highlight = [],
     reviewHighlights = [],
+    navigationTarget = null,
     onReviewSelect,
     onManualSelection,
 }: {
@@ -41,6 +47,7 @@ export function DocxViewer({
     surfaceRef?: RefObject<HTMLDivElement | null>;
     highlight?: string[];
     reviewHighlights?: DocxReviewHighlight[];
+    navigationTarget?: DocxReviewNavigationTarget | null;
     onReviewSelect?: (id: string) => void;
     onManualSelection?: (selection: ReviewTextSelection) => void;
 }) {
@@ -52,6 +59,8 @@ export function DocxViewer({
     highlightRef.current = highlight;
     const reviewHighlightsRef = useRef(reviewHighlights);
     reviewHighlightsRef.current = reviewHighlights;
+    const navigationTargetRef = useRef(navigationTarget);
+    navigationTargetRef.current = navigationTarget;
     // Whether a document has finished rendering (so highlights can be applied).
     const renderedRef = useRef(false);
     // Generation guard: renderAsync() is async and can resolve after the Blob
@@ -79,6 +88,9 @@ export function DocxViewer({
                 highlightTexts(container, highlightRef.current);
             }
             applyReviewHighlights(container, reviewHighlightsRef.current);
+            if (navigationTargetRef.current) {
+                scrollToReviewTarget(container, navigationTargetRef.current);
+            }
         } catch {
             if (generation !== generationRef.current) return;
             setLocalError("Не удалось отобразить предпросмотр документа.");
@@ -105,7 +117,8 @@ export function DocxViewer({
         if (lastAppliedRef.current !== generationRef.current) return;
         highlightTexts(container, highlight);
         applyReviewHighlights(container, reviewHighlights);
-    }, [highlight, reviewHighlights, surfaceRef]);
+        if (navigationTarget) scrollToReviewTarget(container, navigationTarget);
+    }, [highlight, navigationTarget, reviewHighlights, surfaceRef]);
 
     return (
         <div className="docx-viewer">
@@ -164,6 +177,38 @@ export function DocxViewer({
             />
         </div>
     );
+}
+
+/** Scroll to an exact structural or text-context match without painting the result. */
+export function scrollToReviewTarget(root: HTMLElement, target: DocxReviewNavigationTarget): void {
+    const paragraphs = Array.from(root.querySelectorAll<HTMLParagraphElement>("p"));
+    let paragraph: HTMLParagraphElement | undefined;
+    if (
+        target.part === "word/document.xml" &&
+        target.paragraphIndex !== null &&
+        paragraphs[target.paragraphIndex]
+    ) {
+        paragraph = paragraphs[target.paragraphIndex];
+    } else {
+        const prefix = target.containerText.slice(0, target.start);
+        const suffix = target.containerText.slice(target.end);
+        const matches = paragraphs.filter((candidate) => {
+            const text = candidate.textContent ?? "";
+            if (text === target.containerText) return true;
+            return Boolean((prefix || suffix) && text.startsWith(prefix) && text.endsWith(suffix));
+        });
+        if (matches.length === 1) paragraph = matches[0];
+    }
+    if (!paragraph) return;
+    const surface = root.closest<HTMLElement>(".docx-viewer__surface") ?? root;
+    const surfaceRect = surface.getBoundingClientRect();
+    const paragraphRect = paragraph.getBoundingClientRect();
+    const visibleCenter = surfaceRect.top + surface.clientTop + surface.clientHeight / 2;
+    const paragraphCenter = paragraphRect.top + paragraphRect.height / 2;
+    surface.scrollTo({
+        top: surface.scrollTop + paragraphCenter - visibleCenter,
+        behavior: "smooth",
+    });
 }
 
 /** Apply review markers only when the rendered paragraph matches source text exactly. */

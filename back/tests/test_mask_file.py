@@ -188,6 +188,51 @@ async def test_docx_review_selection_returns_a_verified_locator_for_manual_text(
     assert proposal["node_ranges"]
 
 
+async def test_docx_review_search_finds_and_applies_all_case_variants() -> None:
+    document = DocxDocument()
+    document.add_paragraph("Каштанов подписал договор.")
+    document.add_paragraph("каШТаНов согласовал приложение.")
+    document.sections[0].header.paragraphs[0].add_run("КАШТАНОВ")
+    buffer = io.BytesIO()
+    document.save(buffer)
+    source = buffer.getvalue()
+
+    async with _client() as client:
+        response = await client.post(
+            "/api/review-search",
+            files={"file": ("search.docx", source), "text": (None, "каштанов"), "label": (None, "person")},
+        )
+        assert response.status_code == 200
+        proposals = response.json()
+        assert [item["text"] for item in proposals] == ["Каштанов", "каШТаНов", "КАШТАНОВ"]
+        assert {item["part"] for item in proposals} == {"word/document.xml", "word/header1.xml"}
+
+        decisions = [
+            {
+                "id": item["id"],
+                "part": item["part"],
+                "container_index": item["container_index"],
+                "label": item["label"],
+                "text": item["text"],
+                "start": item["start"],
+                "end": item["end"],
+                "accepted": True,
+            }
+            for item in proposals
+        ]
+        export = await client.post(
+            "/api/apply-review",
+            files={"file": ("search.docx", source), "decisions": (None, json.dumps(decisions, ensure_ascii=False))},
+        )
+
+    assert export.status_code == 200
+    with zipfile.ZipFile(io.BytesIO(export.content)) as archive:
+        masked = archive.read("search (замаскированный).docx")
+    masked_document = DocxDocument(io.BytesIO(masked))
+    assert all("каштанов" not in paragraph.text.casefold() for paragraph in masked_document.paragraphs)
+    assert "[PERSON_1]" in " ".join(paragraph.text for paragraph in masked_document.paragraphs)
+
+
 async def test_docx_review_rejects_modified_source_span() -> None:
     source = _build_docx()
     async with _client() as client:

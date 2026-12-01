@@ -22,9 +22,11 @@ import {
     applyReviewDecisions,
     fetchReviewCandidates,
     locateManualReviewSelection,
+    type ReviewCandidate,
     type ReviewTextSelection,
 } from "@/shared/api/docx-review";
 import { ACTIVE_JOB_KEY, cancelJob, type JobAccepted, waitForJob } from "@/shared/api/jobs";
+import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { type MaskResponse, type UnmaskResponse, validateKeysYaml } from "@/shared/api/mask";
 import { unpackMaskArchive, unpackRestoreArchive } from "@/shared/api/mask-archive";
 import {
@@ -41,6 +43,45 @@ import {
 } from "@/shared/mask-stats";
 import type { AppMode } from "@/shared/ui/brand";
 import type { DragHandlers } from "@/shared/ui/panes";
+
+function closestTextRange(
+    containerText: string,
+    value: string,
+    preferredStart: number,
+): { start: number; end: number } | null {
+    if (!value) return null;
+    let bestStart = -1;
+    let bestDistance = Number.POSITIVE_INFINITY;
+    let offset = 0;
+    while (offset <= containerText.length - value.length) {
+        const found = containerText.indexOf(value, offset);
+        if (found < 0) break;
+        const distance = Math.abs(found - preferredStart);
+        if (distance < bestDistance) {
+            bestStart = found;
+            bestDistance = distance;
+        }
+        offset = found + 1;
+    }
+    return bestStart < 0 ? null : { start: bestStart, end: bestStart + value.length };
+}
+
+function conflictsWithOtherProposal(
+    proposals: DocxReviewProposal[],
+    candidate: DocxReviewProposal,
+    range: { start: number; end: number },
+    groupedText: string,
+) {
+    return proposals.some(
+        (item) =>
+            item.id !== candidate.id &&
+            !(item.label === candidate.label && item.text === groupedText) &&
+            item.part === candidate.part &&
+            item.container_index === candidate.container_index &&
+            range.start < item.end &&
+            item.start < range.end,
+    );
+}
 
 export function useMaskerWorkflow() {
     const [mode, setMode] = useState<AppMode>("mask");
@@ -540,6 +581,7 @@ export function useMaskerWorkflow() {
             maskedFile: null,
             keys: "",
             stats: null,
+            error: null,
         });
     }
 
@@ -572,8 +614,14 @@ export function useMaskerWorkflow() {
     }
 
     function onReviewDecision(id: string, decision: "accepted" | "rejected") {
+        const target = docxReview?.proposals.find((item) => item.id === id);
+        if (!target) return;
         updateReviewProposals((items) =>
-            items.map((item) => (item.id === id ? { ...item, decision } : item)),
+            items.map((item) =>
+                item.label === target.label && item.text === target.text
+                    ? { ...item, decision }
+                    : item,
+            ),
         );
     }
 
@@ -602,19 +650,61 @@ export function useMaskerWorkflow() {
                 item.start < end,
         );
         if (overlaps) return;
+        const text = target.container_text.slice(start, end);
         updateReviewProposals((items) =>
-            items.map((item) =>
-                item.id === id
+            items.map((item) => {
+                if (item.label !== target.label || item.text !== target.text) return item;
+                const nextRange =
+                    item.id === id
+                        ? { start, end }
+                        : closestTextRange(item.container_text, text, item.start);
+                if (!nextRange && item.id !== id) return item;
+                return nextRange && !conflictsWithOtherProposal(items, item, nextRange, target.text)
                     ? {
                           ...item,
-                          start,
-                          end,
-                          text: item.container_text.slice(start, end),
+                          ...nextRange,
+                          text,
                           decision: "pending",
                       }
-                    : item,
+                    : item;
+            }),
+        );
+    }
+
+    function onReviewLabelChange(id: string, label: string): boolean {
+        if (!docxReview) return false;
+        const target = docxReview.proposals.find((item) => item.id === id);
+        if (!target || !LABEL_CATALOGUE.some((item) => item.id === label)) return false;
+        if (target.label === label) return true;
+        const groupIds = new Set(
+            docxReview.proposals
+                .filter((item) => item.label === target.label && item.text === target.text)
+                .map((item) => item.id),
+        );
+        const hasOverlap = docxReview.proposals.some(
+            (item) =>
+                !groupIds.has(item.id) &&
+                docxReview.proposals.some(
+                    (grouped) =>
+                        groupIds.has(grouped.id) &&
+                        item.part === grouped.part &&
+                        item.container_index === grouped.container_index &&
+                        grouped.start < item.end &&
+                        item.start < grouped.end,
+                ),
+        );
+        if (hasOverlap) {
+            update({
+                error: "Фрагмент пересекается с другим предложением. Сначала уточните его границы.",
+            });
+            return false;
+        }
+        updateReviewProposals((items) =>
+            items.map((item) =>
+                groupIds.has(item.id) ? { ...item, label, decision: "pending" } : item,
             ),
         );
+        return true;
     }
 
     function onReviewMerge(id: string, otherId: string) {
@@ -640,24 +730,35 @@ export function useMaskerWorkflow() {
                 item.start < end,
         );
         if (overlaps) return;
+        const text = target.container_text.slice(start, end);
         update({
             docxReview: {
                 ...docxReview,
                 selectedId: id,
                 proposals: docxReview.proposals
                     .filter((item) => item.id !== otherId)
-                    .map((item) =>
-                        item.id === id
+                    .map((item) => {
+                        if (item.label !== target.label || item.text !== target.text) return item;
+                        const nextRange =
+                            item.id === id
+                                ? { start, end }
+                                : closestTextRange(item.container_text, text, item.start);
+                        return nextRange &&
+                            !conflictsWithOtherProposal(
+                                docxReview.proposals,
+                                item,
+                                nextRange,
+                                target.text,
+                            )
                             ? {
                                   ...item,
-                                  start,
-                                  end,
-                                  text: item.container_text.slice(start, end),
-                                  decision: "pending",
-                                  editing: true,
+                                  ...nextRange,
+                                  text,
+                                  decision: "pending" as const,
+                                  editing: item.id === id,
                               }
-                            : item,
-                    ),
+                            : item;
+                    }),
             },
             maskedFile: null,
             keys: "",
@@ -717,6 +818,67 @@ export function useMaskerWorkflow() {
         } finally {
             update({ busy: false });
         }
+    }
+
+    async function onReviewSearchAdd(
+        candidates: ReviewCandidate[],
+        label: string,
+    ): Promise<{ added: number; conflicts: number }> {
+        if (!selectedFile || !docxReview?.loaded || busy) return { added: 0, conflicts: 0 };
+        const proposals = [...docxReview.proposals];
+        let added = 0;
+        let conflicts = 0;
+        for (const candidate of candidates) {
+            const existingIndex = proposals.findIndex((item) => item.id === candidate.id);
+            const acceptedProposal: DocxReviewProposal = {
+                ...candidate,
+                label,
+                decision: "accepted",
+                editing: false,
+            };
+            if (existingIndex >= 0) {
+                proposals[existingIndex] = acceptedProposal;
+                added += 1;
+                continue;
+            }
+            const overlaps = proposals.some(
+                (item) =>
+                    item.part === candidate.part &&
+                    item.container_index === candidate.container_index &&
+                    candidate.start < item.end &&
+                    item.start < candidate.end,
+            );
+            if (overlaps) {
+                conflicts += 1;
+                continue;
+            }
+            proposals.push(acceptedProposal);
+            added += 1;
+        }
+        if (!added) return { added, conflicts };
+        proposals.sort(
+            (left, right) =>
+                left.part.localeCompare(right.part) ||
+                left.container_index - right.container_index ||
+                left.start - right.start,
+        );
+        const selectedId =
+            candidates.find((candidate) => proposals.some((item) => item.id === candidate.id))
+                ?.id ?? docxReview.selectedId;
+        update({
+            docxReview: { ...docxReview, filter: "all", proposals, selectedId },
+            maskedFile: null,
+            keys: "",
+            stats: null,
+            error: null,
+            busy: true,
+        });
+        try {
+            await buildReviewResult(selectedFile, proposals);
+        } finally {
+            update({ busy: false });
+        }
+        return { added, conflicts };
     }
 
     async function buildReviewResult(file: File, proposals: DocxReviewProposal[]) {
@@ -1073,11 +1235,13 @@ export function useMaskerWorkflow() {
         startDocxReview,
         onReviewPrepare,
         onReviewManualAdd,
+        onReviewSearchAdd,
         onReviewSelect,
         onReviewEdit,
         onReviewDecision,
         onReviewFilter,
         onReviewRange,
+        onReviewLabelChange,
         onReviewMerge,
         onReviewAcceptVisible,
         onReviewExport,

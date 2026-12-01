@@ -16,6 +16,7 @@ from src.masking.docx_service import (
     locate_docx_review_selection,
     mask_docx_in_memory,
     review_docx_in_memory,
+    search_docx_review_text,
     unmask_docx_in_memory,
 )
 from src.masking.mapping import MaskKeys, parse_keys_yaml, placeholders_from_document
@@ -296,6 +297,33 @@ def test_manual_review_selection_resolves_exact_paragraph_and_text_nodes() -> No
     assert candidate["paragraph_index"] == 0
     assert candidate["text"] == "тайна"
     assert candidate["node_ranges"] == [{"node_index": 0, "start": start, "end": start + 5}]
+
+
+def test_review_search_finds_casefolded_occurrences_across_split_text_nodes() -> None:
+    with zipfile.ZipFile(io.BytesIO(_build_package())) as source:
+        entries = {name: source.read(name) for name in source.namelist()}
+    document = entries["word/document.xml"].decode()
+    document = document.replace(
+        f"<w:p><w:r><w:t>{_PERSON}</w:t></w:r></w:p>",
+        "<w:p><w:r><w:t>Каштанов</w:t></w:r></w:p>"
+        "<w:p><w:r><w:t>КАШТАНОВ</w:t></w:r></w:p>"
+        "<w:p><w:r><w:t>КаШт</w:t></w:r><w:r><w:t>аНоВ</w:t></w:r></w:p>",
+        1,
+    )
+    entries["word/document.xml"] = document.encode()
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, payload in entries.items():
+            archive.writestr(name, payload)
+
+    results = search_docx_review_text(buffer.getvalue(), text="каштанов", label="person")
+
+    assert [item["text"] for item in results] == ["Каштанов", "КАШТАНОВ", "КаШтаНоВ"]
+    assert [item["paragraph_index"] for item in results] == [0, 1, 2]
+    assert results[2]["node_ranges"] == [
+        {"node_index": 0, "start": 0, "end": 4},
+        {"node_index": 1, "start": 0, "end": 4},
+    ]
 
 
 def test_review_applies_only_accepted_spans_and_cleans_revision_history() -> None:
