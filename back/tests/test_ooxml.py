@@ -291,6 +291,111 @@ def test_snils_review_proposal_preserves_invalid_checksum_status_and_locator() -
     assert main["node_ranges"] == [{"node_index": 0, "start": 0, "end": len(snils)}]
 
 
+def test_passport_review_proposal_exposes_context_and_structural_locator() -> None:
+    source = _build_package()
+    with zipfile.ZipFile(io.BytesIO(source)) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    passport = "45 12 345678"
+    entries["word/document.xml"] = entries["word/document.xml"].replace(
+        f"<w:t>{_PERSON}</w:t>".encode(), f"<w:t>Паспорт РФ: {passport}</w:t>".encode(), 1
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, payload in entries.items():
+            archive.writestr(name, payload)
+
+    proposals, _coverage = review_docx_in_memory(buffer.getvalue(), RuleBasedMasker.for_labels(["passport_ru"]))
+    main = next(item for item in proposals if item["part"] == "word/document.xml")
+    assert main["text"] == passport
+    assert main["container_text"] == f"Паспорт РФ: {passport}"
+    assert main["context_found"] is True
+    assert main["node_ranges"] == [{"node_index": 0, "start": 12, "end": 24}]
+
+    container_text = f"Паспорт РФ: {passport}"
+    manual = locate_docx_review_selection(
+        buffer.getvalue(),
+        container_text=container_text,
+        text=passport,
+        start=12,
+        end=24,
+        label="passport_ru",
+    )
+    searched = search_docx_review_text(buffer.getvalue(), text=passport, label="passport_ru")
+    assert manual["context_found"] is True
+    assert searched[0]["context_found"] is True
+
+
+def test_bank_details_review_proposal_exposes_subtype() -> None:
+    source = _build_package()
+    with zipfile.ZipFile(io.BytesIO(source)) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    entries["word/document.xml"] = entries["word/document.xml"].replace(
+        f"<w:t>{_PERSON}</w:t>".encode(), "<w:t>БИК: 123456789</w:t>".encode(), 1
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, payload in entries.items():
+            archive.writestr(name, payload)
+
+    proposals, _coverage = review_docx_in_memory(buffer.getvalue(), RuleBasedMasker.for_labels(["bank_details"]))
+    main = next(item for item in proposals if item["part"] == "word/document.xml")
+    assert main["text"] == "123456789"
+    assert main["label"] == "bank_details"
+    assert main["detail_kind"] == "БИК"
+
+
+def test_docx_review_separates_address_from_following_organization() -> None:
+    source = _build_package()
+    with zipfile.ZipFile(io.BytesIO(source)) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    paragraph_text = (
+        "расположенный по адресу: Московская обл, р-н Клинский, АОЗТ «Нудольское», "
+        "кадастровый номер: 50:03:0000000:343, категория: земли сельскохозяйственного назначения"
+    )
+    entries["word/document.xml"] = entries["word/document.xml"].replace(
+        f"<w:t>{_PERSON}</w:t>".encode(), f"<w:t>{paragraph_text}</w:t>".encode(), 1
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, payload in entries.items():
+            archive.writestr(name, payload)
+
+    proposals, _coverage = review_docx_in_memory(
+        buffer.getvalue(), RuleBasedMasker.for_labels(["address", "organization"])
+    )
+    spans = [
+        (item["label"], item["text"])
+        for item in proposals
+        if item["part"] == "word/document.xml" and item["paragraph_index"] == 0
+    ]
+    assert spans == [
+        ("address", "Московская обл, р-н Клинский"),
+        ("organization", "АОЗТ «Нудольское»"),
+    ]
+
+
+def test_docx_review_keeps_registration_address_with_house_and_flat_as_one_span() -> None:
+    source = _build_package()
+    with zipfile.ZipFile(io.BytesIO(source)) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    address = "г. Москва, ул. Саратовская 12/2, д. 12/2, кв. 105"
+    paragraph_text = f"адрес регистрации: {address}"
+    entries["word/document.xml"] = entries["word/document.xml"].replace(
+        f"<w:t>{_PERSON}</w:t>".encode(), f"<w:t>{paragraph_text}</w:t>".encode(), 1
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, payload in entries.items():
+            archive.writestr(name, payload)
+
+    proposals, _coverage = review_docx_in_memory(buffer.getvalue(), RuleBasedMasker.for_labels(["address"]))
+    main = next(item for item in proposals if item["part"] == "word/document.xml" and item["paragraph_index"] == 0)
+    start = len("адрес регистрации: ")
+    assert main["text"] == address
+    assert main["container_text"] == paragraph_text
+    assert main["node_ranges"] == [{"node_index": 0, "start": start, "end": start + len(address)}]
+
+
 def test_manual_review_selection_resolves_exact_paragraph_and_text_nodes() -> None:
     source = _build_package()
     with zipfile.ZipFile(io.BytesIO(source)) as archive:

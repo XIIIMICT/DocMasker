@@ -20,7 +20,7 @@ from .ooxml.package import (
     search_review_text,
     transform_package,
 )
-from .rule_based import RuleBasedMasker, get_masker
+from .rule_based import RuleBasedMasker, get_masker, passport_context_found
 from .schemas import MaskedEntity
 
 __all__ = [
@@ -95,7 +95,7 @@ def locate_docx_review_selection(
     label: str,
 ) -> dict[str, object]:
     """Resolve user-selected text to an exact source document locator."""
-    return locate_review_selection(
+    proposal = locate_review_selection(
         source_bytes,
         container_text=container_text,
         text=text,
@@ -103,11 +103,20 @@ def locate_docx_review_selection(
         end=end,
         label=label,
     )
+    if label == "passport_ru":
+        proposal["context_found"] = passport_context_found(str(proposal["container_text"]), start, end)
+    return proposal
 
 
 def search_docx_review_text(source_bytes: bytes, *, text: str, label: str) -> list[dict[str, object]]:
     """Find every case-insensitive reviewer-entered term in the DOCX."""
-    return search_review_text(source_bytes, text=text, label=label)
+    proposals = search_review_text(source_bytes, text=text, label=label)
+    if label == "passport_ru":
+        for proposal in proposals:
+            proposal["context_found"] = passport_context_found(
+                str(proposal["container_text"]), int(proposal["start"]), int(proposal["end"])
+            )
+    return proposals
 
 
 def apply_docx_review_in_memory(

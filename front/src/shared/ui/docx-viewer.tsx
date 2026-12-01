@@ -120,12 +120,54 @@ export function DocxViewer({
         if (navigationTarget) scrollToReviewTarget(container, navigationTarget);
     }, [highlight, navigationTarget, reviewHighlights, surfaceRef]);
 
+    /** Resolve a single-paragraph text selection into an exact review locator. */
+    const resolveManualSelection = useCallback(
+        (x: number, y: number): ReviewTextSelection | null => {
+            const surface = surfaceRef.current;
+            if (!surface) return null;
+            const selection = window.getSelection();
+            if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
+            const range = selection.getRangeAt(0);
+            const closestParagraph = (node: Node) => {
+                const element =
+                    node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+                return element?.closest("p") ?? null;
+            };
+            const startParagraph = closestParagraph(range.startContainer);
+            const endParagraph = closestParagraph(range.endContainer);
+            if (
+                !startParagraph ||
+                startParagraph !== endParagraph ||
+                !surface.contains(startParagraph)
+            )
+                return null;
+            const text = range.toString();
+            const containerText = startParagraph.textContent ?? "";
+            const offsetAt = (node: Node, offset: number) => {
+                const before = document.createRange();
+                before.selectNodeContents(startParagraph);
+                before.setEnd(node, offset);
+                return before.toString().length;
+            };
+            const start = offsetAt(range.startContainer, range.startOffset);
+            const end = offsetAt(range.endContainer, range.endOffset);
+            if (!text.trim() || containerText.slice(start, end) !== text) return null;
+            return { text, containerText, start, end, x, y };
+        },
+        [surfaceRef],
+    );
+
     return (
         <div className="docx-viewer">
             {localError ? <div className="docx-viewer__error">{localError}</div> : null}
             <div
                 ref={surfaceRef}
                 className="docx-viewer__surface"
+                onMouseUp={(event) => {
+                    if (!onManualSelection || event.button !== 0) return;
+                    const selection = resolveManualSelection(event.clientX, event.clientY);
+                    if (selection) onManualSelection(selection);
+                }}
                 onClick={(event) => {
                     const target = event.target;
                     if (!(target instanceof Element)) return;
@@ -135,44 +177,10 @@ export function DocxViewer({
                 }}
                 onContextMenu={(event) => {
                     if (!onManualSelection) return;
-                    const selection = window.getSelection();
-                    if (!selection || selection.isCollapsed || selection.rangeCount === 0) return;
-                    const range = selection.getRangeAt(0);
-                    const closestParagraph = (node: Node) => {
-                        const element =
-                            node.nodeType === Node.ELEMENT_NODE
-                                ? (node as Element)
-                                : node.parentElement;
-                        return element?.closest("p") ?? null;
-                    };
-                    const startParagraph = closestParagraph(range.startContainer);
-                    const endParagraph = closestParagraph(range.endContainer);
-                    if (
-                        !startParagraph ||
-                        startParagraph !== endParagraph ||
-                        !event.currentTarget.contains(startParagraph)
-                    )
-                        return;
-                    const text = range.toString();
-                    const containerText = startParagraph.textContent ?? "";
-                    const offsetAt = (node: Node, offset: number) => {
-                        const before = document.createRange();
-                        before.selectNodeContents(startParagraph);
-                        before.setEnd(node, offset);
-                        return before.toString().length;
-                    };
-                    const start = offsetAt(range.startContainer, range.startOffset);
-                    const end = offsetAt(range.endContainer, range.endOffset);
-                    if (!text.trim() || containerText.slice(start, end) !== text) return;
+                    const selection = resolveManualSelection(event.clientX, event.clientY);
+                    if (!selection) return;
                     event.preventDefault();
-                    onManualSelection({
-                        text,
-                        containerText,
-                        start,
-                        end,
-                        x: event.clientX,
-                        y: event.clientY,
-                    });
+                    onManualSelection(selection);
                 }}
             />
         </div>

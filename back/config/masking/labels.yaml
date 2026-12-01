@@ -17,3 +17,7 @@ labels:
     title: Суммы
   - id: snils
     title: СНИЛС
+  - id: passport_ru
+    title: Паспорт РФ
+  - id: bank_details
+    title: Банковские реквизиты

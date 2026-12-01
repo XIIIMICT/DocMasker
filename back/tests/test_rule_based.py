@@ -153,6 +153,41 @@ def test_snils_digit_boundaries_and_near_matches() -> None:
     assert entities == []
 
 
+def test_passport_ru_detects_ten_digits_with_optional_separators() -> None:
+    text = "Паспорт РФ: 45 12 345678; 4512345678; 45-12-345-678; 4 5 1 2 3 4 5 6 7 8"
+    entities = RuleBasedMasker.for_labels(["passport_ru"]).detect(text, prefilter=True)
+    assert [entity.text for entity in entities] == [
+        "45 12 345678",
+        "4512345678",
+        "45-12-345-678",
+        "4 5 1 2 3 4 5 6 7 8",
+    ]
+    assert all(entity.context_found is True for entity in entities)
+
+
+def test_passport_ru_masks_without_context_but_marks_possible_match() -> None:
+    masker = RuleBasedMasker.for_labels(["passport_ru"])
+    text = "Код: 4512-345678"
+    entities = masker.detect(text)
+    assert len(entities) == 1
+    assert entities[0].context_found is False
+    assert masker.mask(text, entities) == "Код: [PASSPORT_RU]"
+
+
+def test_passport_ru_context_is_case_insensitive_and_limited_to_nearby_text() -> None:
+    masker = RuleBasedMasker.for_labels(["passport_ru"])
+    with_context = masker.detect("ПАСПОРТНЫЕ ДАННЫЕ: 45 12 345678")
+    without_context = masker.detect(f"{'x' * 61}4512345678")
+    assert with_context[0].context_found is True
+    assert without_context[0].context_found is False
+
+
+def test_recognized_phone_keeps_phone_label_when_it_also_matches_passport_shape() -> None:
+    entities = RuleBasedMasker().detect("495 123 45 67")
+    assert len(entities) == 1
+    assert entities[0].label == "phone"
+
+
 def test_masks_address() -> None:
     masked = _masker().mask("Адрес: г. Москва, ул. Ленина, д. 5, кв. 10.")
     assert "[ADDRESS]" in masked
@@ -164,6 +199,16 @@ def test_masks_organisation_prefixes() -> None:
     assert masked.count("[ORGANIZATION]") == 2
     assert "Ромашка" not in masked
     assert "Сбербанк" not in masked
+
+
+def test_organisation_abbreviation_does_not_consume_following_sentence() -> None:
+    masker = RuleBasedMasker.for_labels(["organization"])
+    text = "ПАО СБЕРБАНК после подписания Акта приема-передачи"
+    entities = masker.detect(text)
+    assert [(entity.text, entity.start, entity.end) for entity in entities] == [
+        ("ПАО СБЕРБАНК", 0, len("ПАО СБЕРБАНК")),
+    ]
+    assert masker.mask(text, entities) == "[ORGANIZATION] после подписания Акта приема-передачи"
 
 
 def test_organisation_full_names() -> None:
@@ -215,6 +260,7 @@ def test_organisation_quoting_and_separator_variants() -> None:
         "АО, «Росхим»",
         "АО - «Росхим»",
         "АО Росхим",
+        "АОЗТ «Нудольское»",
     ]
     for text in single:
         masked = _masker().mask(text)
@@ -223,11 +269,12 @@ def test_organisation_quoting_and_separator_variants() -> None:
     assert _masker().mask("АО «Росхим» и ООО «Ромашка»") == "[ORGANIZATION] и [ORGANIZATION]"
 
 
-def test_digit_only_sequences_are_not_addresses() -> None:
-    # `natasha` emits digit-only AddrParts for passport/index-like numbers; a
-    # bare number must not be masked (and passport numbers are out of scope).
-    for text in ["Паспорт РФ №6402 270023", "Паспорт РФ № 6402 270023", "код 6402 270023"]:
-        assert _masker().mask(text) == text
+def test_ten_digit_passport_candidates_are_masked_with_or_without_context() -> None:
+    # Natasha may also recognize these as address parts; passport detection
+    # must preserve the passport type when its exact candidate wins.
+    assert _masker().mask("Паспорт РФ №6402 270023") == "Паспорт РФ №[PASSPORT_RU]"
+    assert _masker().mask("Паспорт РФ № 6402 270023") == "Паспорт РФ № [PASSPORT_RU]"
+    assert _masker().mask("код 6402 270023") == "код [PASSPORT_RU]"
 
 
 def test_address_still_masks_letters_with_digits() -> None:
@@ -261,6 +308,55 @@ def test_address_line_keeps_the_whole_value_before_the_boundary() -> None:
     # A trailing room number must stay inside the mask (no stray digit leaks).
     masked = _masker().mask("Адрес: г. Москва, ул. Ленина, д. 5, ком. 77. Пишите нам.")
     assert masked == "Адрес: [ADDRESS]. Пишите нам."
+
+
+def test_registration_address_with_house_and_flat_is_one_complete_entity() -> None:
+    value = "г. Москва, ул. Саратовская 12/2, д. 12/2, кв. 105"
+    text = f"адрес регистрации: {value}"
+    addresses = [entity for entity in _masker().detect(text, prefilter=True) if entity.label == "address"]
+    assert len(addresses) == 1
+    assert addresses[0].text == value
+    assert text[addresses[0].start : addresses[0].end] == value
+    assert _masker().mask(text) == "адрес регистрации: [ADDRESS]"
+
+
+def test_address_line_stops_before_snils_and_legal_prose() -> None:
+    # An `адрес регистрации:` line runs to the end of the DOCX paragraph; the
+    # following SNILS and contract wording must stay outside the address span.
+    value = "г. Москва, ул. Саратовская 122/2, д. 12/2, кв. 105"
+    snils = "186-483-031 97"
+    text = (
+        f"адрес регистрации: {value}, СНИЛС: {snils} (далее - Покупатель), "
+        "с другой стороны, вместе именуемые Стороны, заключили настоящий договор"
+    )
+    entities = _masker().detect(text, prefilter=True)
+    addresses = [entity for entity in entities if entity.label == "address"]
+    assert len(addresses) == 1
+    assert addresses[0].text == value
+    assert snils in [entity.text for entity in entities if entity.label == "snils"]
+    masked = _masker().mask(text, entities)
+    assert masked == (
+        "адрес регистрации: [ADDRESS], СНИЛС: [SNILS] (далее - Покупатель), "
+        "с другой стороны, вместе именуемые Стороны, заключили настоящий договор"
+    )
+
+
+def test_address_stops_before_a_following_organization_and_cadastral_details() -> None:
+    text = (
+        "расположенный по адресу: Московская обл, р-н Клинский, АОЗТ «Нудольское», "
+        "кадастровый номер: 50:03:0000000:343, категория: земли сельскохозяйственного назначения"
+    )
+    entities = _masker().detect(text)
+    spans = [(entity.label, text[entity.start : entity.end]) for entity in entities]
+    assert spans == [
+        ("address", "Московская обл, р-н Клинский"),
+        ("organization", "АОЗТ «Нудольское»"),
+    ]
+    masked = _masker().mask(text, entities)
+    assert masked == (
+        "расположенный по адресу: [ADDRESS], [ORGANIZATION], "
+        "кадастровый номер: 50:03:0000000:343, категория: земли сельскохозяйственного назначения"
+    )
 
 
 def test_masks_links() -> None:
@@ -313,7 +409,45 @@ def test_duplicate_labels_are_rejected() -> None:
 
 def test_default_labels_come_from_the_canonical_catalogue() -> None:
     assert RuleBasedMasker().labels == get_config().label_ids()
-    assert DETECTOR_ORDER == ("email", "link", "snils", "phone", "person", "address", "organization")
+    assert DETECTOR_ORDER == (
+        "email",
+        "link",
+        "bank_details",
+        "phone",
+        "snils",
+        "passport_ru",
+        "person",
+        "address",
+        "organization",
+    )
+
+
+def test_bank_details_require_signature_and_report_subtype() -> None:
+    text = "БИК 123456789; КПП: 987654321; р/с 12345678901234567890; номер карты: 1234 5678 9012 3456; ИНН 1234567890"
+    entities = RuleBasedMasker.for_labels(["bank_details"]).detect(text, prefilter=True)
+
+    assert [(entity.detail_kind, entity.text) for entity in entities] == [
+        ("БИК", "123456789"),
+        ("КПП", "987654321"),
+        ("Счёт", "12345678901234567890"),
+        ("Карта", "1234 5678 9012 3456"),
+        ("ИНН", "1234567890"),
+    ]
+    assert all(text[entity.start : entity.end] == entity.text for entity in entities)
+
+
+def test_bank_details_ignore_unlabelled_numbers_and_bad_lengths() -> None:
+    text = "123456789 12345678901234567890 1234567890123456 1234567890 БИК 12345678 ИНН 123456789"
+    assert RuleBasedMasker.for_labels(["bank_details"]).detect(text, prefilter=True) == []
+
+
+def test_bank_details_allow_separators_in_account_and_card_numbers() -> None:
+    text = "р/с 12 345 678 9012 3456 7890; карта: 4111-1111-1111-1111"
+    entities = RuleBasedMasker.for_labels(["bank_details"]).detect(text, prefilter=True)
+    assert [(entity.detail_kind, entity.text) for entity in entities] == [
+        ("Счёт", "12 345 678 9012 3456 7890"),
+        ("Карта", "4111-1111-1111-1111"),
+    ]
 
 
 def _entity(label: str, start: int, end: int, score: float = 1.0) -> Entity:

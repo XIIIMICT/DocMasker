@@ -300,7 +300,19 @@ HeroUI tokens use cool iOS-like surfaces, a clear blue action accent, stronger
 secondary text, and distinct success/warning/danger states; preserve readable
 contrast in both light and dark themes. The app mode
 switcher remains the brand's existing HeroUI dropdown so each mode retains its
-own draft.
+own draft. A proposal's clickable header is a HeroUI `Button`, whose fixed
+`2.25rem` height would clip a long fragment inside the card's `overflow: hidden`;
+`.review-card__select.button` therefore sets `height: auto`, `align-items:
+flex-start` and wraps text so the card grows with its content and the sidebar
+scrolls instead. Selecting text in the source preview opens the entity picker
+automatically on left-mouse `mouseup` (right-click still works): `DocxViewer`
+resolves the single-paragraph range to a `ReviewTextSelection`, and the HeroUI
+`Popover` trigger is a zero-size fixed point at the cursor so the menu appears
+where the user selected, not at the sidebar. Both choosing a type and
+«Отменить выделение» clear the DOM selection. The final DOCX preview highlights
+every generated placeholder from the result keys via the existing `highlight`
+prop (`placeholdersFromKeys`); this is screen-only DOM marking — the downloaded
+file is untouched and `@media print` removes the marker background.
 Preview marks use exact OOXML paragraph locator/text matching in
 `shared/ui/docx-viewer.tsx`; if the rendered paragraph cannot be proven to be
 that source paragraph, do not draw a guessed highlight. `/api/review-docx` and

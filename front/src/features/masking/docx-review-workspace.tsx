@@ -29,6 +29,7 @@ import {
     type ReviewTextSelection,
 } from "@/shared/api/docx-review";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
+import { placeholdersFromKeys } from "@/shared/api/mask";
 import {
     DocxViewer,
     type DocxReviewHighlight,
@@ -70,6 +71,7 @@ function proposalColor(label: string): "accent" | "danger" | "success" | "warnin
 export function DocxReviewWorkspace({
     file,
     resultFile,
+    resultKeys,
     onPrepare,
     review,
     busy,
@@ -91,6 +93,7 @@ export function DocxReviewWorkspace({
 }: {
     file: File;
     resultFile: Blob | null;
+    resultKeys: string;
     onPrepare: () => void;
     review: DocxReviewState;
     busy: boolean;
@@ -148,6 +151,12 @@ export function DocxReviewWorkspace({
     useEffect(() => {
         if (showingResult && !resultFile && !busy && !error && review.loaded) onPrepare();
     }, [busy, error, onPrepare, resultFile, review.loaded, showingResult]);
+    useEffect(() => {
+        if (review.loaded && pending === 0 && !resultFile && !busy && !error) onPrepare();
+    }, [busy, error, onPrepare, pending, resultFile, review.loaded]);
+    // Preview-only: highlights the generated placeholders so the reviewer sees
+    // exactly what masking produced. Never written into the downloaded DOCX.
+    const resultPlaceholders = useMemo(() => placeholdersFromKeys(resultKeys), [resultKeys]);
     const highlights = useMemo<DocxReviewHighlight[]>(
         () =>
             proposals.map((item) => ({
@@ -326,6 +335,7 @@ export function DocxReviewWorkspace({
                         <DocxViewer
                             blob={showingResult && resultFile ? resultFile : file}
                             surfaceRef={surfaceRef}
+                            highlight={showingResult ? resultPlaceholders : []}
                             reviewHighlights={
                                 !showingResult && review.loaded ? visibleHighlights : []
                             }
@@ -441,6 +451,32 @@ export function DocxReviewWorkspace({
                         </Card.Content>
                     ) : (
                         <>
+                            <section
+                                className={`docx-review__phase${pending === 0 ? " docx-review__phase--complete" : ""}`}
+                                aria-live="polite"
+                            >
+                                <Chip
+                                    className="docx-review__step"
+                                    size="sm"
+                                    variant="soft"
+                                    color={pending === 0 ? "success" : "accent"}
+                                >
+                                    <strong>
+                                        {pending === 0
+                                            ? "ШАГ 3 · Сохраните, распечатайте или перешлите итоговый документ"
+                                            : "ШАГ 2 · Проверка найденных чувствительных данных"}
+                                    </strong>
+                                </Chip>
+                                <div>
+                                    <p>
+                                        {pending === 0
+                                            ? resultFile
+                                                ? "Итоговый DOCX готов к предпросмотру и дальнейшим действиям."
+                                                : "Решения приняты. Готовим итоговый DOCX для предпросмотра."
+                                            : "Просмотрите предложения и решите, какие фрагменты обезличить."}
+                                    </p>
+                                </div>
+                            </section>
                             <div className="docx-review__list-head">
                                 <div>
                                     <h1>Найдено: {proposals.length}</h1>
@@ -745,6 +781,16 @@ export function DocxReviewWorkspace({
                                                                           ? "× Отклонено"
                                                                           : "● На проверке"}
                                                                 </Chip>
+                                                                {item.label === "bank_details" &&
+                                                                item.detail_kind ? (
+                                                                    <Chip
+                                                                        size="sm"
+                                                                        variant="soft"
+                                                                        color="accent"
+                                                                    >
+                                                                        {item.detail_kind}
+                                                                    </Chip>
+                                                                ) : null}
                                                                 {item.label === "snils" &&
                                                                 item.checksum_valid !== null &&
                                                                 item.checksum_valid !==
@@ -761,6 +807,23 @@ export function DocxReviewWorkspace({
                                                                         {item.checksum_valid
                                                                             ? "Контрольное число верно"
                                                                             : "Контрольное число не прошло"}
+                                                                    </Chip>
+                                                                ) : null}
+                                                                {item.label === "passport_ru" &&
+                                                                item.context_found !== null &&
+                                                                item.context_found !== undefined ? (
+                                                                    <Chip
+                                                                        size="sm"
+                                                                        variant="soft"
+                                                                        color={
+                                                                            item.context_found
+                                                                                ? "success"
+                                                                                : "warning"
+                                                                        }
+                                                                    >
+                                                                        {item.context_found
+                                                                            ? "Контекст паспорта найден"
+                                                                            : "Подписи рядом нет"}
                                                                     </Chip>
                                                                 ) : null}
                                                             </span>
@@ -1041,6 +1104,7 @@ export function DocxReviewWorkspace({
                                     const labelId = String(key);
                                     const selection = manualMenu;
                                     setManualMenu(null);
+                                    window.getSelection()?.removeAllRanges();
                                     if (labelId !== "cancel") await onManualAdd(selection, labelId);
                                 }}
                             >
@@ -1049,7 +1113,7 @@ export function DocxReviewWorkspace({
                                         {label.title}
                                     </Menu.Item>
                                 ))}
-                                <Menu.Item id="cancel">Отмена</Menu.Item>
+                                <Menu.Item id="cancel">Отменить выделение</Menu.Item>
                             </Menu>
                         </Popover.Dialog>
                     </Popover.Content>

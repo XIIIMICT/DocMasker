@@ -10,6 +10,8 @@ export const LABEL_CATALOGUE: ReadonlyArray<{ id: string; title: string }> = [
     { id: "address", title: "Адреса" },
     { id: "amount", title: "Суммы" },
     { id: "snils", title: "СНИЛС" },
+    { id: "passport_ru", title: "Паспорт РФ" },
+    { id: "bank_details", title: "Банковские реквизиты" },
 ] as const;
 
 export const KEYS_SECTION_TITLES: readonly string[] = LABEL_CATALOGUE.map((entry) => entry.title);

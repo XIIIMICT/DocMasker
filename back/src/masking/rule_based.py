@@ -36,9 +36,21 @@ ORGANIZATION = "organization"
 LINK = "link"
 AMOUNT = "amount"
 SNILS = "snils"
+PASSPORT_RU = "passport_ru"
+BANK_DETAILS = "bank_details"
 
 #: Stable detector run order (the profile abstraction was removed in Phase 4).
-DETECTOR_ORDER: tuple[str, ...] = ("email", "link", "snils", "phone", "person", "address", "organization")
+DETECTOR_ORDER: tuple[str, ...] = (
+    "email",
+    "link",
+    "bank_details",
+    "phone",
+    "snils",
+    "passport_ru",
+    "person",
+    "address",
+    "organization",
+)
 
 # --- Structural regexes (algorithm, not vocabulary) -------------------------
 _EMAIL_RE = re.compile(
@@ -69,8 +81,20 @@ _INITIAL = r"[А-ЯЁ]\.\s*"
 _INITIALS_SURNAME_RE = re.compile(rf"(?<!\w){_INITIAL}{_INITIAL}(?P<surname>[А-ЯЁ][а-яё]+)")
 _SURNAME_INITIALS_RE = re.compile(rf"(?<!\w)(?P<surname>[А-ЯЁ][а-яё]+)\s+{_INITIAL}{_INITIAL}")
 _NAME_PAIR_RE = re.compile(r"(?=(?P<first>[А-ЯЁ][а-яё]+)[ \t]+(?P<last>[А-ЯЁ][а-яё]+))")
-_ADDRESS_LINE_RE = re.compile(r"(?im)\bадрес\w*\s*:\s*(?P<value>[^\n]+)")
+_ADDRESS_MARKER = r"\bадрес\w*(?:\s+[\w-]+){0,4}\s*:"
+_ADDRESS_LINE_RE = re.compile(rf"(?im){_ADDRESS_MARKER}\s*(?P<value>[^\n]+)")
 _ADDRESS_SENTENCE_END_RE = re.compile(r"[.!?\n]+\s*")
+# A line introduced by `адрес ...:` can run to the end of a DOCX paragraph.
+# Stop at the next labelled field or at legal prose; otherwise the address
+# would swallow SNILS/passport values and the rest of the clause.
+_ADDRESS_STOP_RE = re.compile(
+    r"\b(?:снилс|паспорт(?:ные\s+данные)?|телефон|тел\.?|email|e-mail|инн|огрн|кпп|р/с|сч[её]т)\s*:"
+    r"|\(\s*далее\b"
+    r"|\bс\s+другой\s+стороны\b"
+    r"|\bвместе\s+именуемые\b"
+    r"|\bзаключили\s+настоящий\b",
+    re.IGNORECASE,
+)
 _AMOUNT_RE = re.compile(
     r"(?<!\w)(?:"
     r"(?:[$€£]\s*\d[\d,\u00a0 ]*(?:[.,]\d{1,2})?)"
@@ -79,6 +103,28 @@ _AMOUNT_RE = re.compile(
     re.IGNORECASE,
 )
 _SNILS_RE = re.compile(r"(?<![0-9])(?:[0-9][ \t\u00a0\u202f-]?){10}[0-9](?![0-9])")
+_PASSPORT_RE = re.compile(r"(?<![0-9])(?:[0-9][ \t\u00a0\u202f-]?){9}[0-9](?![0-9])")
+_PASSPORT_CONTEXT_RE = re.compile(r"паспорт|серия|номер|паспортные\s+данные", re.IGNORECASE)
+_BANK_DETAILS_CONTEXT_RE = re.compile(
+    r"(?i)(?:\b(?:БИК|КПП|ИНН)\b|\bр/с\b|\bк/с\b|"
+    r"\bрасч[её]тный\s+сч[её]т\b|\bкорреспондентский\s+сч[её]т\b|\b(?:номер\s+)?карт(?:а|ы|у|е)\b)"
+)
+_BANK_DETAILS_PATTERNS: dict[str, re.Pattern[str]] = {
+    "БИК": re.compile(r"(?i)\bБИК\s*[:№]?\s*(\d{9})(?!\d)"),
+    "КПП": re.compile(r"(?i)\bКПП\s*[:№]?\s*(\d{9})(?!\d)"),
+    "Счёт": re.compile(
+        r"(?i)\b(?:р/с|к/с|расч[её]тный\s+сч[её]т|"
+        r"корреспондентский\s+сч[её]т)\s*[:№]?\s*(\d(?:[ \u00a0-]?\d){19})(?![ \u00a0-]?\d)"
+    ),
+    "Карта": re.compile(r"(?i)\b(?:номер\s+)?карт(?:а|ы|у|е)\s*[:№]?\s*(\d(?:[ \u00a0-]?\d){12,18})(?![ \u00a0-]?\d)"),
+    "ИНН": re.compile(r"(?i)\bИНН\s*[:№]?\s*(\d{10}|\d{12})(?!\d)"),
+}
+
+
+def passport_context_found(text: str, start: int, end: int) -> bool:
+    """Return whether passport-related words occur within 60 characters of a candidate."""
+    nearby = text[max(0, start - 60) : min(len(text), end + 60)]
+    return _PASSPORT_CONTEXT_RE.search(nearby) is not None
 
 
 def snils_checksum_is_valid(value: str) -> bool:
@@ -109,7 +155,7 @@ def _address_candidate_re() -> re.Pattern[str]:
     lazily so importing this module never requires the config snapshot.
     """
     abbreviations = "|".join(re.escape(word) for word in sorted(_cfg().address_abbreviations, key=len, reverse=True))
-    return re.compile(rf"(?i)(?:\b(?:{abbreviations})\s*\.|\bадрес\w*\s*:|\b\d{{6}}\b)")
+    return re.compile(rf"(?i)(?:\b(?:{abbreviations})\s*\.|{_ADDRESS_MARKER}|\b\d{{6}}\b)")
 
 
 def _address_candidate_ranges(text: str) -> Iterator[tuple[int, int]]:
@@ -172,6 +218,8 @@ class Entity:
     end: int
     score: float = 1.0
     checksum_valid: bool | None = None
+    context_found: bool | None = None
+    detail_kind: str | None = None
 
 
 class Span(Protocol):
@@ -269,7 +317,13 @@ def _org_name_span(text: str, end: int) -> int:
     return end
 
 
-def _address_value_end(text: str, start: int, end: int) -> int:
+def _address_value_end(
+    text: str,
+    start: int,
+    end: int,
+    *,
+    organization_pattern: re.Pattern[str] | None = None,
+) -> int:
     result = end
     abbreviations = _cfg().address_abbreviations
     trim = _cfg().address_trim_chars + _ADDITIONAL_TRIM
@@ -278,6 +332,13 @@ def _address_value_end(text: str, start: int, end: int) -> int:
         if word not in abbreviations:
             result = start + match.start() + len(match.group(1))
             break
+    if organization_pattern is not None:
+        organization_match = organization_pattern.search(text, start, result)
+        if organization_match is not None:
+            result = organization_match.start()
+    stop_match = _ADDRESS_STOP_RE.search(text, start, result)
+    if stop_match is not None:
+        result = stop_match.start()
     while result > start and text[result - 1] in trim:
         result -= 1
     return result
@@ -349,8 +410,12 @@ def _suppressed(entity: Entity, patterns: dict[str, re.Pattern[str] | None]) -> 
 _DETECTOR_PRECONDITIONS: dict[str, Callable[[str], bool]] = {
     "email": lambda text: "@" in text,
     "link": lambda text: "://" in text,
+    "bank_details": lambda text: (
+        any(char.isdigit() for char in text) and _BANK_DETAILS_CONTEXT_RE.search(text) is not None
+    ),
     "phone": lambda text: any(char.isdigit() for char in text),
     "snils": lambda text: _SNILS_RE.search(text) is not None,
+    "passport_ru": lambda text: _PASSPORT_RE.search(text) is not None,
     "person": lambda text: any(char.isupper() for char in text),
     "address": lambda text: any(char.isdigit() for char in text) or "адрес" in text.lower(),
     "organization": lambda text: any(char.isupper() for char in text),
@@ -391,7 +456,7 @@ class RuleBasedMasker:
         self._addresses = AddrExtractor(self._morph)
         # Compiled from validated literal data at startup.
         abbrev = "|".join(re.escape(item) for item in cfg.org_abbreviations)
-        self._org_abbrev_re = re.compile(rf"\b(?:{abbrev})\b\.?[\s,;\-–—]*(?:{_ORG_NAME_PART})", re.IGNORECASE)
+        self._org_abbrev_re = re.compile(rf"(?i:\b(?:{abbrev})\b)\.?[\s,;\-–—]*(?:{_ORG_NAME_PART})")
         lead = "|".join(re.escape(item) for item in cfg.org_lead_words)
         self._org_lead_re = re.compile(rf"\b(?:{lead})\s+(?:{_ORG_QUOTED}|{_ORG_NAME})")
         self._always_patterns = {label: _exception_regex(values) for label, values in cfg.always_mask.items()}
@@ -424,12 +489,39 @@ class RuleBasedMasker:
         for match in phonenumbers.PhoneNumberMatcher(text, "RU"):
             yield Entity(PHONE, match.raw_string, match.start, match.end)
 
+    def _find_bank_details(self, text: str) -> Iterator[Entity]:
+        if BANK_DETAILS not in self.labels:
+            return
+        for detail_kind, pattern in _BANK_DETAILS_PATTERNS.items():
+            for match in pattern.finditer(text):
+                start, end = match.span(1)
+                yield Entity(
+                    BANK_DETAILS,
+                    match.group(1),
+                    start,
+                    end,
+                    detail_kind=detail_kind,
+                )
+
     def _find_snils(self, text: str) -> Iterator[Entity]:
         if SNILS not in self.labels:
             return
         for match in _SNILS_RE.finditer(text):
             value = match.group(0)
             yield Entity(SNILS, value, match.start(), match.end(), checksum_valid=snils_checksum_is_valid(value))
+
+    def _find_passports_ru(self, text: str) -> Iterator[Entity]:
+        if PASSPORT_RU not in self.labels:
+            return
+        for match in _PASSPORT_RE.finditer(text):
+            value = match.group(0)
+            yield Entity(
+                PASSPORT_RU,
+                value,
+                match.start(),
+                match.end(),
+                context_found=passport_context_found(text, match.start(), match.end()),
+            )
 
     def _find_persons(self, text: str) -> Iterator[Entity]:
         if PERSON not in self.labels:
@@ -472,10 +564,22 @@ class RuleBasedMasker:
         for start, end in _address_candidate_ranges(text):
             fragment = text[start:end]
             for entity in _merge_address_parts(self._addresses(fragment), fragment):
-                yield replace(entity, start=entity.start + start, end=entity.end + start)
+                absolute_start, absolute_end = entity.start + start, entity.end + start
+                address_end = _address_value_end(
+                    text,
+                    absolute_start,
+                    absolute_end,
+                    organization_pattern=self._org_abbrev_re,
+                )
+                if address_end < absolute_end:
+                    address_text = text[absolute_start:address_end]
+                    if _looks_like_address(address_text):
+                        yield Entity(ADDRESS, address_text, absolute_start, address_end)
+                    continue
+                yield replace(entity, start=absolute_start, end=absolute_end)
         for match in _ADDRESS_LINE_RE.finditer(text):
             start, end = match.start("value"), match.end("value")
-            end = _address_value_end(text, start, end)
+            end = _address_value_end(text, start, end, organization_pattern=self._org_abbrev_re)
             if end > start and _looks_like_address(text[start:end]):
                 yield Entity(ADDRESS, text[start:end], start, end)
 

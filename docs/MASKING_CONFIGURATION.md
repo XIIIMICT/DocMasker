@@ -64,6 +64,10 @@ labels:
     title: Суммы
   - id: snils
     title: СНИЛС
+  - id: passport_ru
+    title: Паспорт РФ
+  - id: bank_details
+    title: Банковские реквизиты
 ```
 
 It is published as `GET /api/labels` and compiled into
@@ -205,3 +209,28 @@ exposed. Review proposals separately include `checksum_valid`; this only
 checks the control number and does not establish that the number was issued.
 
 The control-number algorithm follows the [FNS description](https://www.nalog.gov.ru/RN77/TAXATION/insprem/).
+
+### Паспорт РФ
+
+`passport_ru` («Паспорт РФ») finds ten ASCII digits, allowing one optional
+space, tab, non-breaking/narrow non-breaking space, or hyphen between digits.
+It preserves the exact match and source offsets. As there is no checksum, all
+format matches are masked, including values without nearby passport wording.
+The review proposal's `context_found` flag is true when `паспорт`, `серия`,
+`номер`, or `паспортные данные` appears within 60 characters of the value; it
+is a context hint, not a probability and does not change masking. Phone
+detection runs before this detector, so recognized phone numbers retain the
+phone category.
+
+### Банковские реквизиты
+
+`bank_details` («Банковские реквизиты») groups signature-bound financial
+identifiers into one reversible label section. It finds БИК and КПП as nine
+digits, ИНН as ten or twelve digits, a 20-digit account after `р/с`, `к/с`,
+`расчётный счёт` or `корреспондентский счёт`, and a 13–19 digit card number
+after `карта` (including inflected forms). Accounts and card numbers may use
+spaces, non-breaking spaces or hyphens between digits. No numbers are
+classified by length alone; this reduces collisions with unrelated codes.
+Each review proposal reports its subtype as `detail_kind`. No Luhn check or
+confidence estimate is made. Apply/export masks accepted spans using the
+existing keys YAML mechanism.

@@ -28,6 +28,8 @@ def test_default_config_is_valid_and_immutable() -> None:
         "address",
         "amount",
         "snils",
+        "passport_ru",
+        "bank_details",
     )
     assert config.titles()["person"] == "Физлица"
     assert len(config.digest) == 64

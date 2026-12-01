@@ -33,9 +33,10 @@ contracts and durable specs live in `docs/` — link, do not duplicate:
 
 ## Detector contracts & order
 
-- `DETECTOR_ORDER = (email, link, snils, phone, person, address, organization)` is the stable run order and the final tie-break in span sorting. Adding a label = one `_find_*` provider + one `DETECTORS` entry + one `labels.yaml` row (regenerate front catalogue).
+- `DETECTOR_ORDER = (email, link, bank_details, phone, snils, passport_ru, person, address, organization)` is the stable run order and the final tie-break in span sorting. Phone runs before passport to let a recognized phone retain its category. Adding a label = one `_find_*` provider + one `DETECTORS` entry + one `labels.yaml` row (regenerate front catalogue).
 - natasha 1.6: use `extractor(text)` for all matches; `.find(text)` returns only the first `Match` (and is iterable → unpacks to ints). No `natasha.OrganisationsExtractor`; `AddrExtractor` yields one `AddrPart` per component, not one whole address.
 - `NamesExtractor` over-fires: keep a match only with a given name **and** surname/patronymic that are plausible proper names (`_is_name_token`), with surname pass `_surname_accepted` (role/greeting/топоним/common-noun exclusions). Initials/name-pair fallbacks recover split FIOs. Never drop these guards: `из Сторон`, `Оператор ЭДО`, `Привет Иван` must stay unmasked.
+- In `_org_abbrev_re`, apply case-insensitivity only to the legal-form prefix. Keep `_ORG_NAME` case-sensitive so a prefix such as `ПАО СБЕРБАНК` cannot absorb following lower-case prose (`после подписания ...`) as additional organization words.
 - Span overlap policy: sort by (start asc, length desc, score desc, detector order); keep a span unless it overlaps a kept one. `_merge_spans` is an O(n log n) sweep, not the old quadratic `any()` scan.
 
 ## Keys YAML (reversibility)
@@ -57,7 +58,7 @@ contracts and durable specs live in `docs/` — link, do not duplicate:
 
 - `get_masker()` is one masker **per thread** (`threading.local()`): natasha extractors hold mutable yargy state, not proven thread-safe. Each thread pays ~110 MB once — keep `JOBS_CONCURRENCY` conservative. Never build a `RuleBasedMasker` per request (tests do so deliberately).
 - `windowed.py::iter_windows` yields bounded overlapping windows aligned to structural boundaries, never cutting a token; `_detect_long` spans are re-based to absolute offsets and exact boundary duplicates removed before `_merge_spans`; `checkpoint` runs between windows. Below `min_chars`, a single window preserves the old behavior.
-- `_find_addresses` feeds `AddrExtractor` only sentences with an anchored address marker (abbreviation dots are not sentence ends). Whole-document address detection caused the recorded 92.8 s / 7.3 GB baseline — see `docs/PERFORMANCE.md`.
+- `_find_addresses` feeds `AddrExtractor` only sentences with an anchored address marker (abbreviation dots are not sentence ends). `_ADDRESS_MARKER` accepts qualifiers such as `адрес регистрации:` so the explicit context path restores the complete house/apartment span when Natasha splits it. For address-labelled values, truncate both Natasha spans and the explicit line span before a recognized configured legal-form prefix; this keeps a following organization out of `[ADDRESS]`. Also truncate before the next labelled field (`СНИЛС`, `паспорт`, phone, email, ИНН, …) or legal prose (`(далее …`, `с другой стороны`, `вместе именуемые`): a DOCX paragraph has no `\n`, so the explicit-line regex otherwise captures the whole paragraph after `адрес регистрации:`. Whole-document address detection caused the recorded 92.8 s / 7.3 GB baseline — see `docs/PERFORMANCE.md`.
 - OOXML containers call `detect(text, prefilter=True)`: cheap per-detector preconditions skip impossible detectors but can never suppress `always_mask`. `_suspicious_positions` is a bounded `lru_cache(256)`.
 
 ## Required tests
@@ -89,3 +90,13 @@ round-trips and sync/job manifest parity live in `test_ooxml.py`.
   before phone detection and masks every format match regardless of checksum.
   Review proposals expose `checksum_valid` as a separate FNS control-number
   check; a valid checksum is not proof of issuance. Never use it to suppress masking.
+- `passport_ru` finds ten digits with the same optional separators and digit
+  boundaries. It always masks a format match; `context_found` records whether
+  `паспорт`, `серия`, `номер` or `паспортные данные` occurs within 60
+  characters. This is a nearby-context flag, not a probability. Phone detection
+  runs first so a recognized phone keeps its phone label.
+- `bank_details` requires a matching signature for every format: БИК/КПП nine
+  digits, ИНН ten or twelve, account 20, and card 13–19. Account/card spacing
+  and hyphens are preserved. Review exposes the subtype via `detail_kind`; no
+  Luhn or probability claim is made. Keep the provider before phone handling
+  so explicitly labelled card values retain the bank-details category.

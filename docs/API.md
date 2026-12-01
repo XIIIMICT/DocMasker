@@ -238,11 +238,17 @@ structural container. Detector-generated SNILS proposals include
 validates only the control number and does not confirm issuance; it never
 affects whether the candidate is masked. These values are returned only to the
 reviewer for the uploaded document; they are not logged. Structural
-coordinates are rechecked against the original upload at apply time. Above `SYNC_MAX_DOCX_BYTES` or
+coordinates are rechecked against the original upload at apply time. Passport
+proposals also include `context_found`, indicating whether passport-related
+words occur within 60 characters; it is a deterministic context hint, not a
+probability, and does not change masking. Above `SYNC_MAX_DOCX_BYTES` or
 `SYNC_MAX_DOCX_PARAGRAPHS`, the endpoint returns the standard `JobAccepted`
 response. Poll `status_url`; on success, `result_url` is the standard job ZIP
 containing `review.json` with the proposal array. Failed, cancelled and
-expired jobs use the normal safe job status contract.
+expired jobs use the normal safe job status contract. Bank-detail proposals
+expose `detail_kind` (`БИК`, `КПП`, `Счёт`, `Карта` or `ИНН`) and only match a
+number with its corresponding nearby label; the subtype is informational and
+does not represent a confidence score.
 
 ### `POST /api/review-selection`
 

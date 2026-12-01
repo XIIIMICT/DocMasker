@@ -1,6 +1,7 @@
 "use client";
 
 import { Button, Dropdown } from "@heroui/react";
+import { MoreHoriz } from "iconoir-react";
 import { useMemo } from "react";
 
 import { HoverDropdown } from "@/shared/ui/hover-dropdown";
@@ -14,10 +15,8 @@ export const MODES = [
 export type AppMode = (typeof MODES)[number]["key"];
 
 /**
- * The brand with a mode dropdown, mirroring ReportCollector's project switcher:
- * the app name followed by a ghost button showing the active mode, which opens
- * a menu on hover (see `HoverDropdown`). The switcher lives inside the brand,
- * so the header stays a two-slot layout (brand | theme switcher).
+ * The brand with a mode dropdown. In the compact review header the trigger is
+ * icon-only; the mode names remain inside the accessible menu.
  */
 export function Brand({
     mode,
@@ -46,59 +45,40 @@ export function Brand({
                 aria-label="Рыжая собачка Каштанка роняет каштаны"
                 alt="Логотип Каштанки: рыжая собачка с каштанами"
             />
-            {reviewLayout ? (
-                <div className="brand__mode-segments" aria-label="Режим работы" role="group">
-                    {MODES.map((item) => (
-                        <button
-                            aria-pressed={mode === item.key}
-                            className={mode === item.key ? "is-active" : ""}
-                            key={item.key}
-                            onClick={() => onModeChange(item.key)}
-                            type="button"
-                        >
-                            <span className="brand__mode-full">{item.name}</span>
-                            <span className="brand__mode-short" aria-hidden="true">
-                                {item.key === "mask" ? "Маска" : "Демаска"}
-                            </span>
-                        </button>
-                    ))}
-                </div>
-            ) : (
-                <HoverDropdown
-                    className="brand-popover"
-                    trigger={({ ref, onMouseEnter, onPress }) => (
-                        <Button
-                            ref={ref}
-                            onMouseEnter={onMouseEnter}
-                            onPress={onPress}
-                            className="brand__edition brand__edition--button"
-                            variant="ghost"
-                            aria-label={`Режим: ${modeName}. Выберите режим`}
-                        >
-                            {modeName}
-                        </Button>
-                    )}
-                    content={
-                        <Dropdown.Menu
-                            aria-label="Режимы работы"
-                            selectedKeys={selectedKeys}
-                            selectionMode="single"
-                            onSelectionChange={(selection) => {
-                                const keys = selection === "all" ? [] : [...selection];
-                                const next = MODES.find((item) => item.key === keys[0]);
-                                if (next) onModeChange(next.key);
-                            }}
-                        >
-                            {MODES.map((item) => (
-                                <Dropdown.Item key={item.key} id={item.key} textValue={item.name}>
-                                    <Dropdown.ItemIndicator />
-                                    {item.name}
-                                </Dropdown.Item>
-                            ))}
-                        </Dropdown.Menu>
-                    }
-                />
-            )}
+            <HoverDropdown
+                className="brand-popover"
+                trigger={({ ref, onMouseEnter, onPress }) => (
+                    <Button
+                        ref={ref}
+                        onMouseEnter={onMouseEnter}
+                        onPress={onPress}
+                        className={`brand__edition brand__edition--button${reviewLayout ? " brand__edition--compact" : ""}`}
+                        variant="ghost"
+                        aria-label={`Режим: ${modeName}. Выберите режим`}
+                    >
+                        {reviewLayout ? <MoreHoriz aria-hidden="true" /> : modeName}
+                    </Button>
+                )}
+                content={
+                    <Dropdown.Menu
+                        aria-label="Режимы работы"
+                        selectedKeys={selectedKeys}
+                        selectionMode="single"
+                        onSelectionChange={(selection) => {
+                            const keys = selection === "all" ? [] : [...selection];
+                            const next = MODES.find((item) => item.key === keys[0]);
+                            if (next) onModeChange(next.key);
+                        }}
+                    >
+                        {MODES.map((item) => (
+                            <Dropdown.Item key={item.key} id={item.key} textValue={item.name}>
+                                <Dropdown.ItemIndicator />
+                                {item.name}
+                            </Dropdown.Item>
+                        ))}
+                    </Dropdown.Menu>
+                }
+            />
         </div>
     );
 }

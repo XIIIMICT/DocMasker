@@ -74,6 +74,10 @@ class ReviewProposal(BaseModel):
     start: int
     end: int
     checksum_valid: bool | None = Field(default=None, description="СНИЛС control-number check; null for other labels.")
+    context_found: bool | None = Field(
+        default=None, description="Passport context words found within 60 characters; null for other labels."
+    )
+    detail_kind: str | None = Field(default=None, description="Bank detail subtype, such as БИК or ИНН.")
 
 
 class ReviewDecision(BaseModel):

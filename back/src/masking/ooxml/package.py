@@ -436,6 +436,8 @@ def review_package(
                         "start": entity.start,
                         "end": entity.end,
                         "checksum_valid": entity.checksum_valid,
+                        "context_found": entity.context_found,
+                        "detail_kind": entity.detail_kind,
                     }
                 )
     return proposals, coverage

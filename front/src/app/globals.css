@@ -246,6 +246,31 @@ html {
     box-shadow: none;
 }
 
+.brand__edition--compact,
+.brand__edition--compact:hover,
+.brand__edition--compact[data-hover],
+.brand__edition--compact[data-focus-visible],
+.brand__edition--compact[data-pressed] {
+    display: inline-flex;
+    width: 2.15rem;
+    min-width: 2.15rem;
+    height: 2.15rem;
+    align-items: center;
+    justify-content: center;
+    padding: 0.4rem;
+    border-radius: 0.65rem;
+    border: 1px solid var(--border);
+    background: var(--default);
+    color: var(--foreground);
+    font-size: 1.1rem;
+    letter-spacing: 0;
+}
+
+.brand__edition--compact svg {
+    width: 1.25rem;
+    height: 1.25rem;
+}
+
 /* Theme switcher: icon-only HeroUI Tabs (see `theme-switcher.tsx`). */
 .theme-tabs {
     gap: 0;
@@ -427,10 +452,15 @@ html {
 /* Preview-only highlight of mask placeholders / restored values. Never written
    to the document itself — the downloaded file stays plain. */
 .docx-marker {
-    background: #fff36b;
-    color: inherit;
-    padding: 0;
-    border-radius: 0;
+    background: #ffe27a;
+    color: #172033;
+    outline: 1.5px solid #d38b00;
+    outline-offset: 1px;
+    border-radius: 0.18em;
+    padding: 0 0.08em;
+    font-weight: 600;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
 }
 
 .docx-review {
@@ -574,6 +604,45 @@ html {
 
 .docx-review__step {
     width: fit-content;
+    max-width: 100%;
+    white-space: normal;
+    font-weight: 700;
+    line-height: 1.35;
+}
+
+.docx-review__step strong {
+    font-weight: 700;
+}
+
+.docx-review__phase {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.45rem;
+    margin: 0 1rem;
+    padding: 0.9rem 1rem;
+    border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border));
+    border-radius: var(--radius-lg);
+    background: color-mix(in srgb, var(--accent) 7%, var(--surface));
+}
+
+.docx-review__phase--complete {
+    border-color: color-mix(in srgb, var(--success) 32%, var(--border));
+    background: color-mix(in srgb, var(--success) 8%, var(--surface));
+}
+
+.docx-review__phase h2 {
+    margin: 0;
+    color: var(--foreground);
+    font-size: 0.98rem;
+    line-height: 1.35;
+}
+
+.docx-review__phase p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.84rem;
+    line-height: 1.4;
 }
 
 .docx-review__start h1,
@@ -740,6 +809,26 @@ html {
     padding: 1rem;
 }
 
+/* The manual-add menu is portal-rendered by Popover. Its trigger is a zero-size
+   fixed point at the mouse, so the menu opens where the text was selected
+   instead of at the end of the sidebar. */
+.docx-review__manual-anchor {
+    position: fixed;
+    z-index: 60;
+    width: 0;
+    height: 0;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    pointer-events: none;
+}
+
+.docx-review__manual-popover {
+    z-index: 61;
+    max-height: min(70vh, 28rem);
+    overflow: auto;
+}
+
 .review-card {
     flex: 0 0 auto;
     overflow: hidden;
@@ -776,11 +865,16 @@ html {
     padding: 0;
 }
 
-.review-card__select {
+/* HeroUI Button has a fixed 2.25rem height. A proposal can contain a whole
+   paragraph, so the card header must grow with its content instead of clipping
+   inside the card's `overflow: hidden`. */
+.review-card__select.button {
     display: flex;
     width: 100%;
+    height: auto;
+    min-height: 2.25rem;
     flex: 0 0 auto;
-    align-items: center;
+    align-items: flex-start;
     justify-content: flex-start;
     gap: 0.75rem;
     padding: 0.8rem 1rem;
@@ -1027,10 +1121,6 @@ html {
     gap: 0.45rem;
 }
 
-.brand__mode-short {
-    display: none;
-}
-
 .app-header__review-file {
     display: flex;
     min-width: 0;
@@ -1128,24 +1218,12 @@ html {
     }
 
     .app-header--review .brand__edition--button {
-        max-width: 5.2rem;
-        overflow: hidden;
-        text-overflow: ellipsis;
+        max-width: none;
         font-size: 0.76rem;
     }
 
-    .brand__mode-tabs [role="tab"] {
-        min-height: 2rem;
-        padding-inline: 0.42rem;
-        font-size: 0.68rem;
-    }
-
-    .brand__mode-full {
-        display: none;
-    }
-
-    .brand__mode-short {
-        display: inline;
+    .app-header--review .brand__edition--compact {
+        font-size: 1.1rem;
     }
 
     .app-header__review-file,
@@ -1266,6 +1344,20 @@ html {
 }
 
 @media print {
+    /* Placeholder highlighting exists only on screen: printing must show the
+       plain document, exactly as it is downloaded. */
+    mark.docx-marker {
+        background: transparent !important;
+        color: inherit !important;
+        box-shadow: none !important;
+        outline: none !important;
+        border: 0 !important;
+        border-radius: 0 !important;
+        padding: 0 !important;
+        font-weight: inherit !important;
+        text-decoration: none !important;
+    }
+
     html,
     body {
         width: auto !important;

@@ -42,6 +42,8 @@ export interface DocxReviewProposal {
     start: number;
     end: number;
     checksum_valid?: boolean | null;
+    context_found?: boolean | null;
+    detail_kind?: string | null;
     decision: "pending" | "accepted" | "rejected";
     editing: boolean;
 }

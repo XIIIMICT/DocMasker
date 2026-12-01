@@ -41,9 +41,11 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                             <strong title={reviewFile.name}>{reviewFile.name}</strong>
                             <span>
                                 {reviewState.loaded
-                                    ? w.maskedFile
-                                        ? "Предпросмотр итогового DOCX"
-                                        : "Проверка предложений"
+                                    ? reviewState.proposals.some(
+                                          (proposal) => proposal.decision === "pending",
+                                      )
+                                        ? "ШАГ 2 · Проверка чувствительных данных"
+                                        : "ШАГ 3 · Итоговый документ"
                                     : "Шаг 1 · Проверка предложений"}
                             </span>
                         </span>
@@ -127,6 +129,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                     <DocxReviewWorkspace
                         file={reviewFile}
                         resultFile={w.maskedFile?.result ?? null}
+                        resultKeys={w.keys}
                         onPrepare={w.onReviewPrepare}
                         review={reviewState}
                         busy={w.busy}

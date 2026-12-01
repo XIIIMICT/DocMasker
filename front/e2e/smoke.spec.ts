@@ -305,6 +305,75 @@ test("на демаскировке выбранный файл данных д�
     await expect(page.getByRole("button", { name: "Выбрать файл данных" })).toHaveCount(0);
 });
 
+test("выделение в оригинале само открывает меню сущностей у курсора", async ({ page }) => {
+    await page.goto("/");
+    await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page.locator(".review-card").first().waitFor();
+    await page.getByRole("tab", { name: "Оригинал с пометками" }).click();
+    const surface = page.locator(".docx-review__document .docx-viewer__surface");
+    await surface.waitFor();
+
+    const point = await surface.evaluate((el) => {
+        const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+        let node: Text | null = null;
+        while (walker.nextNode()) {
+            if ((walker.currentNode as Text).textContent?.includes("Иван Петров")) {
+                node = walker.currentNode as Text;
+                break;
+            }
+        }
+        if (!node) return null;
+        const start = node.textContent?.indexOf("Иван Петров") ?? -1;
+        const range = document.createRange();
+        range.setStart(node, start);
+        range.setEnd(node, start + "Иван Петров".length);
+        window.getSelection()?.removeAllRanges();
+        window.getSelection()?.addRange(range);
+        const rect = range.getBoundingClientRect();
+        return { x: Math.round(rect.x + rect.width / 2), y: Math.round(rect.y + rect.height / 2) };
+    });
+    expect(point).not.toBeNull();
+    await surface.dispatchEvent("mouseup", {
+        button: 0,
+        clientX: point!.x,
+        clientY: point!.y,
+    });
+
+    const menu = page.locator(".docx-review__manual-popover");
+    await expect(menu).toBeVisible();
+    await expect(menu).toContainText("Иван Петров");
+    await expect(menu.getByRole("menuitem", { name: "Отменить выделение" })).toBeVisible();
+    const box = await menu.boundingBox();
+    expect(Math.abs(box!.x - point!.x)).toBeLessThan(40);
+    await menu.getByRole("menuitem", { name: "Отменить выделение" }).click();
+    expect(await page.evaluate(() => window.getSelection()?.isCollapsed ?? true)).toBe(true);
+});
+
+test("итоговый DOCX в проверке подсвечивает плейсхолдеры только на экране", async ({ page }) => {
+    await page.goto("/");
+    await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page.locator(".review-card").first().waitFor();
+    await expect(page.locator(".docx-review__document")).toContainText("[PERSON_1]");
+
+    const marks = page.locator(".docx-review__document mark.docx-marker");
+    await expect(marks.first()).toBeVisible({ timeout: 30000 });
+    expect(await marks.allInnerTexts()).toContain("[PERSON_1]");
+
+    await page.emulateMedia({ media: "print" });
+    const background = await marks
+        .first()
+        .evaluate((mark) => getComputedStyle(mark).backgroundColor);
+    expect(background).toBe("rgba(0, 0, 0, 0)");
+    const printDecoration = await marks.first().evaluate((mark) => {
+        const style = getComputedStyle(mark);
+        return { outline: style.outlineStyle, padding: style.padding, weight: style.fontWeight };
+    });
+    expect(printDecoration).toEqual({ outline: "none", padding: "0px", weight: "400" });
+    await page.emulateMedia({ media: "screen" });
+});
+
 test("замаскированный превью подсвечивает плейсхолдеры ровно один раз", async ({ page }) => {
     await page.goto("/");
     await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
@@ -321,11 +390,18 @@ test("замаскированный превью подсвечивает пл�
         "true",
     );
     await expect(page.locator(".docx-review__document")).toContainText("[PERSON_1]");
-    await page.getByRole("button", { name: "Скачать итоговый DOCX" }).click();
-    // The masked preview is the second surface (the first is the source file).
+    await page.emulateMedia({ media: "print" });
+    const printStyle = await page
+        .locator(".docx-viewer__surface mark.docx-marker")
+        .first()
+        .evaluate((mark) => getComputedStyle(mark).backgroundColor);
+    expect(printStyle).toBe("rgba(0, 0, 0, 0)");
+    await page.emulateMedia({ media: "screen" });
+
+    // The viewer switches between source and masked document in the same surface.
     const surfaces = page.locator(".docx-viewer__surface");
-    await expect(surfaces).toHaveCount(2);
-    const maskedSurface = surfaces.nth(1);
+    await expect(surfaces).toHaveCount(1);
+    const maskedSurface = surfaces.first();
     await expect(maskedSurface.locator("mark.docx-marker").first()).toBeVisible({ timeout: 30000 });
 
     const info = await maskedSurface.evaluate((surface) => {
@@ -341,6 +417,19 @@ test("замаскированный превью подсвечивает пл�
     expect(info.person).toBe(1);
     expect(info.phone).toBe(1);
     expect(info.marks).toBe(2);
+
+    const downloadPromise = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Скачать итоговый DOCX" }).click();
+    const download = await downloadPromise;
+    const JSZip = (await import("jszip")).default;
+    const sourceArchive = await JSZip.loadAsync(await readFile(SAMPLE_DOCX));
+    const resultArchive = await JSZip.loadAsync(await readFile(await download.path()));
+    const sourceXml = await sourceArchive.file("word/document.xml")!.async("string");
+    const resultXml = await resultArchive.file("word/document.xml")!.async("string");
+    const highlights = (xml: string) => xml.match(/<w:highlight\b[^>]*\/?\s*>/g) ?? [];
+    expect(resultXml).toContain("[PERSON_1]");
+    expect(resultXml).not.toContain("docx-marker");
+    expect(highlights(resultXml)).toEqual(highlights(sourceXml));
 });
 
 test("невалидные ключи помечают поле и блокируют демаскировку", async ({ page }) => {
@@ -665,6 +754,10 @@ test("DOCX рецензирование применяет только прин
 
     const cards = page.locator(".review-card");
     await expect(cards.first()).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(".docx-review__phase")).toContainText("ШАГ 2");
+    await expect(page.locator(".docx-review__phase")).toContainText(
+        "Проверка найденных чувствительных данных",
+    );
     const decisionColors = await cards
         .first()
         .locator(".review-card__actions")
@@ -734,6 +827,10 @@ test("DOCX рецензирование применяет только прин
     await expect(nextPending.getByRole("button", { name: "Отклонить" })).toBeVisible();
     await expect(nextPending.getByRole("button", { name: "Изменить фрагмент" })).toBeVisible();
     await page.getByRole("button", { name: "Принять оставшиеся предложения" }).click();
+    await expect(page.locator(".docx-review__phase")).toContainText("ШАГ 3");
+    await expect(page.locator(".docx-review__phase")).toContainText(
+        "Сохраните, распечатайте или перешлите итоговый документ",
+    );
     const acceptedStack = page.getByRole("button", { name: /Принятые предложения/ });
     await expect(acceptedStack).toBeVisible();
     await expect(page.locator(".review-card--accepted")).toHaveCount(0);
