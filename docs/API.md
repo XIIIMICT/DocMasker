@@ -187,31 +187,32 @@ validated by `validate_keys_yaml` first (see `docs/MASKING_CONFIGURATION.md`): i
 
 ## `POST /api/mask-file`
 
-Multipart: `file` (`.docx`). Response is a **flat ZIP** (200,
+Multipart: `file` (`.docx` or `.xlsx`). Response is a **flat ZIP** (200,
 `application/zip`, `Content-Disposition: attachment`, `Cache-Control: no-store`)
-— not a bare `.docx` — containing the same entries for sync and job paths (§7):
+— not a bare document. DOCX uses the same entries for sync and job paths (§7);
+XLSX currently uses the synchronous path:
 
 | Entry | Content |
 |---|---|
-| `<base> (замаскированный).docx` | masked document, formatting preserved |
+| `<base> (замаскированный).docx` or `.xlsx` | masked document or workbook |
 | `<base> (ключи демаскировки).yaml` | demasking keys |
 | `manifest.json` | versioned result manifest (statistics, coverage, versions) |
 
 There are **no semantic `X-Masked-*` / `X-Docx-*` headers**: all metadata
 lives in `manifest.json`. The frontend requires and validates the manifest.
 Genuinely unprocessable content (embedded OLE/binary objects, unsafe XML) is a
-strict 422 — no best-effort warning. Non-`.docx`/empty → 422;
+strict 422 — no best-effort warning. Unsupported/empty files → 422;
 malformed/oversized/encrypted DOCX → 415/413. Over `SYNC_MAX_DOCX_BYTES` or
 `SYNC_MAX_DOCX_PARAGRAPHS` → `202 + JobAccepted`.
 
 ## `POST /api/unmask-file`
 
-Multipart: `file` (masked `.docx`) + `keys` (YAML as a form field). Response is
+Multipart: `file` (masked `.docx` or `.xlsx`) + `keys` (YAML as a form field). Response is
 a **flat ZIP** (200, `application/zip`, `Cache-Control: no-store`):
 
 | Entry | Content |
 |---|---|
-| `<base> (демаскированный).docx` | restored document |
+| `<base> (демаскированный).docx` or `.xlsx` | restored document or workbook |
 | `manifest.json` | versioned manifest with `statistics.unused_keys` |
 
 The `<base>` has an optional ` (замаскированный)` suffix stripped so names don't
@@ -285,6 +286,88 @@ to work. Above the sync thresholds, it returns `JobAccepted`; the worker
 produces the same flat ZIP result. The export path removes tracked
 deletions/changes and comment parts, and clears document-property XML values
 before returning the package.
+
+## XLSX review workflow
+
+`POST /api/preview-xlsx` accepts multipart `file` (`.xlsx`) and returns
+`{sheets}` for the initial review screen without running sensitive-data
+detection. It uses the same bounded preview window as review (first 12 rows and
+8 columns), returns real cell coordinates and values, sets `Cache-Control: no-store`,
+and enforces the upload-size limit. The endpoint exists so the
+operator can inspect the workbook before starting detection.
+
+`POST /api/review-xlsx` accepts multipart `file` (`.xlsx`) and returns
+`{proposals, sheets}`. Each proposal has an `id`, `sheet`, `cell`, one-based
+`row` and `column`, a boolean `assigned`, original `value`, detected `text`,
+`label`, `detail_kind` (the bank detail subtype such
+as `ИНН`, or null), cell-local `start`/`end`, and initial `decision: "pending"`.
+Each sheet has `name`, `row_count`, `column_count`
+and `cells[]` with real `coordinate`, `row`, `column` and display `value`.
+The preview includes the first 12 rows and 8 columns plus neighboring cells
+around every finding; it is a review-oriented view, not a complete Excel
+renderer. The response contains original cell values and must not be logged or
+cached.
+
+The optional multipart `assignments` field is a JSON array of
+`{sheet, axis, index, label}`. `axis` is `row` or `column`, `index` is one-based
+and `label` comes from `/api/labels`. The server verifies the target and applies
+it to eligible cells on that sheet, including cells outside the preview. At an
+intersection the last assignment wins. A manual proposal replaces the
+automatic spans in its cell. Recognized headings, Excel table headings, empty
+cells, formulas, errors, booleans and dates are skipped. Manual assignments
+can also mask supported numeric cells, including decimals. The UI accepts a new
+assignment when the operator selects a type; each cell can still be rejected.
+
+`POST /api/apply-xlsx-review` accepts the unchanged original `file` and a
+`decisions` JSON form field: one `{id, decision}` per proposal, where
+`decision` is `accepted` or `rejected`. The server re-runs the detector on
+the original workbook with the same optional `assignments`. It rejects
+unknown, duplicate or unresolved IDs (422).
+An optional `range: {start, end}` edits the proposal within its original cell.
+Offsets count Unicode code points, with an exclusive end. The server rejects
+empty, out-of-bounds or overlapping edits and reads the replacement span
+directly from the original cell text. Client-supplied text, labels and legacy
+top-level offsets are ignored. Only accepted spans change;
+rejected values stay in their cells. The response is the standard flat ZIP
+with masked XLSX, compatible YAML keys and `manifest.json`. The UI offers all
+three files as separate XLSX/YAML/ZIP downloads.
+
+With the `preview=true` form field, `/api/apply-xlsx-review` returns JSON
+`{markers, keys}` with `Cache-Control: no-store`. `markers` maps proposal IDs
+to the exact export placeholders. This mode also accepts pending decisions and
+includes them provisionally. Rejected proposals have no marker. The preview
+uses the same masking plan as export and does not create a workbook or make
+pending decisions eligible for download.
+
+Review and `/api/mask-file` examine text on every worksheet, including hidden
+sheets. Case-insensitive column headings such as `ИНН организации`, `Номер
+СНИЛС` and `Мобильный телефон` give the cells below them a field type within
+each block of rows. A fully empty row ends the block. A full field match takes
+the heading's type even when its digits would otherwise match another detector.
+INN uses the existing `bank_details` label with `detail_kind: "ИНН"`.
+
+`ФИО`, `Ф.И.О.` and `Фамилия, имя, отчество` identify full name fields.
+Under such a column heading, each textual value containing letters is taken
+as one `person` proposal, including all name parts and initials. In horizontal
+forms, the heading applies to adjacent name values until the next field.
+`ФИО: …` within a cell supplies the same context for the text after the colon.
+Heading cells and already-masked values are not treated as new name values.
+Unlabelled text still uses the general detector.
+
+Whole numeric cells are candidates under INN, SNILS and phone headings. Their digits are
+shown in the preview without scientific notation. Simple zero padding (an
+Excel format made only of zeroes) is retained when matching. Automatic matching
+skips unlabelled numbers, decimals, dates, booleans, formulas and formula results.
+Digits already lost when Excel stored a value as a number cannot be recovered.
+
+Export puts a text placeholder in each accepted numeric cell. The YAML sections
+retain their existing shape. XLSX keys add comments that record the worksheet
+index, cell coordinate and masked value for each accepted number. Unmasking uses
+these annotations to restore the numeric type in the corresponding cells. With
+legacy keys, or when the annotation no longer matches the cell, restoration
+uses the normal text substitution. The preview does not render Excel formatting,
+calculations or charts.
+Uploads above `UPLOAD_MAX_MB` return 413; invalid or empty books return 422.
 
 ### `manifest.json` (canonical, `schema_version: 1`)
 

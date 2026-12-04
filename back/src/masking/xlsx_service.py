@@ -1,0 +1,519 @@
+"""Review and mask XLSX workbook cells while preserving workbook structure."""
+
+from __future__ import annotations
+
+import re
+from collections import defaultdict
+from dataclasses import dataclass
+from io import BytesIO
+from math import isfinite
+from typing import TYPE_CHECKING, TypedDict
+
+from openpyxl import load_workbook
+from openpyxl.utils.cell import range_boundaries
+
+from .config import get_config
+from .mapping import MaskKeys
+from .rule_based import BANK_DETAILS, PERSON, PHONE, SNILS, Entity
+from .schemas import MaskedEntity
+from .service import mask_text, unmask_text
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from openpyxl.cell.cell import Cell
+    from openpyxl.workbook.workbook import Workbook
+    from openpyxl.worksheet.worksheet import Worksheet
+
+    from .rule_based import RuleBasedMasker
+    from .schemas import XlsxAssignment
+
+
+_HEADER_SUFFIX = (
+    r"(?: (?:сотрудника|работника|клиента|контрагента|организации|поставщика|получателя|плательщика|"
+    r"физлица|юрлица|физического лица|юридического лица))?(?:\s*\([a-zа-яё .-]+\))?"
+)
+_COLUMN_HEADERS = {
+    PERSON: re.compile(rf"(?:ф\.? ?и\.? ?о\.?|фамилия(?:, ?| / | )имя(?:, ?| / | )отчество){_HEADER_SUFFIX}"),
+    BANK_DETAILS: re.compile(rf"(?:номер )?инн(?:\s*/\s*кпп)?{_HEADER_SUFFIX}"),
+    SNILS: re.compile(rf"(?:номер )?снилс{_HEADER_SUFFIX}"),
+    PHONE: re.compile(
+        rf"(?:(?:номер|контактный|мобильный|рабочий|служебный|домашний|личный|сотовый|моб\.?) )*"
+        rf"(?:тел(?:ефон(?:а|ы)?)?\.?|(?:mobile )?phone){_HEADER_SUFFIX}(?: [1-9][0-9]?)?"
+    ),
+}
+_OTHER_ROW_HEADING = re.compile(
+    r"(?:адрес|дата|место|номер|код|сумма|должность|отдел|подразделение|профессия|статус|"
+    r"примечание|комментарий|организация|название|место работы|паспорт|почта|электронная почта|e-?mail|"
+    r"фамилия|имя|отчество|контактное лицо|руководитель|менеджер|бухгалтер|инженер|директор|"
+    r"нет|не указано|не указан|отсутствует)\b"
+)
+_NAME_WORD = re.compile(r"(?:[^\W\d_]+(?:[’'\u2011-][^\W\d_]+)*)|(?:[^\W\d_]\.){1,3}")
+_PLACEHOLDER = re.compile(r"\[[A-Z_]+_[1-9][0-9]*\]")
+_MANUAL_HEADER = re.compile(
+    rf"(?:адрес(?: регистрации| проживания| доставки| почтовый| юридический)?|юридический адрес|почтовый адрес|"
+    rf"должность|отдел|подразделение|дата рождения|код|номер заказа|комментарий|примечание|"
+    rf"email|e-mail|электронная почта|паспорт|сумма|фамилия|имя|отчество){_HEADER_SUFFIX}"
+)
+_ZERO_PADDED_FORMAT = re.compile(r"0{2,15}")
+_XL_INTEGER = re.compile(r"-?[0-9]{1,15}")
+_XL_NUMBER = re.compile(r"-?[0-9]{1,16}(?:\.[0-9]{1,17})?(?:[eE][+-]?[0-9]{1,3})?")
+_NUMERIC_KEY_PREFIX = "# xlsx-number "
+_NUMERIC_KEY = re.compile(
+    rf"^{_NUMERIC_KEY_PREFIX}([0-9]{{1,7}}) ([A-Z]{{1,3}}[1-9][0-9]{{0,6}}) (\S+)\r?$",
+    re.MULTILINE,
+)
+
+
+class XlsxProposal(TypedDict):
+    """One detector match tied to a stable sheet, cell and text range."""
+
+    id: str
+    sheet: str
+    cell: str
+    row: int
+    column: int
+    value: str
+    text: str
+    label: str
+    detail_kind: str | None
+    start: int
+    end: int
+    decision: str
+    assigned: bool
+
+
+@dataclass
+class _MaskPlan:
+    cells: dict[tuple[str, str], str]
+    markers: dict[str, str]
+    keys: MaskKeys
+
+
+class _XlsxMaskKeys(MaskKeys):
+    """Keep the legacy YAML sections and annotate numeric cells in comments."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._numeric_cells: list[str] = []
+
+    def remember_number(self, sheet_index: int, coordinate: str, masked: str) -> None:
+        self._numeric_cells.append(f"{_NUMERIC_KEY_PREFIX}{sheet_index} {coordinate} {masked}")
+
+    def to_yaml(self) -> str:
+        document = super().to_yaml()
+        if not self._numeric_cells:
+            return document
+        return "\n".join([document.rstrip("\n"), *self._numeric_cells, ""])
+
+
+def _text_cell(cell: Cell) -> str | None:
+    """Return plain text from a cell, excluding formulas and error values."""
+    return cell.value if cell.data_type not in {"f", "e"} and isinstance(cell.value, str) else None
+
+
+def _normalize_heading(text: str) -> str:
+    return " ".join(text.casefold().replace("_", " ").strip(" .:\t\r\n").split())
+
+
+def _column_header(text: str) -> str | None:
+    if len(text) > 80:
+        return None
+    normalized = _normalize_heading(text)
+    return next((label for label, pattern in _COLUMN_HEADERS.items() if pattern.fullmatch(normalized)), None)
+
+
+def _name_word_count(text: str | None) -> int:
+    """Separate a horizontal name field from a row of column headings."""
+    if not text or len(text) > 160 or _OTHER_ROW_HEADING.match(_normalize_heading(text)):
+        return 0
+    words = text.split()
+    return len(words) if all(_NAME_WORD.fullmatch(word) for word in words) else 0
+
+
+def _row_name_fields(
+    populated: list[tuple[int, Cell]], headers: dict[int, str], columns: dict[int, str], following_row: tuple[Cell, ...]
+) -> tuple[set[int], set[int]]:
+    """Recognize value cells to the right of a ФИО label in a form or a transposed table."""
+    markers: set[int] = set()
+    values: set[int] = set()
+    for index, (marker_column, marker) in enumerate(populated):
+        if headers.get(marker_column) != PERSON:
+            continue
+        explicit = str(marker.value).rstrip().endswith(":")
+        below = _text_cell(following_row[marker_column - 1]) if following_row else None
+        if not explicit and below and _column_header(below) is None and _name_word_count(below):
+            continue
+        neighboring: list[tuple[int, int]] = []
+        for offset in range(index + 1, len(populated)):
+            column, cell = populated[offset]
+            if column in headers or columns.get(column) not in (None, PERSON):
+                break
+            words = _name_word_count(_text_cell(cell))
+            if not words or (neighboring and (neighboring[0][1] == 1) != (words == 1)):
+                break
+            neighboring.append((column, words))
+        if neighboring and (explicit or neighboring[0][1] >= 2 or len(neighboring) == 3):
+            markers.add(marker_column)
+            values.update(column for column, _words in neighboring)
+    return markers, values
+
+
+def _integer_cell_text(cell: Cell) -> str | None:
+    """Use the exact digits of a nonnegative whole number, including simple zero padding."""
+    value = cell.value
+    if cell.data_type != "n" or not isinstance(value, (int, float)) or not 0 <= value < 10**15:
+        return None
+    integer = int(value)
+    if integer != value:
+        return None
+    digits = str(integer)
+    if _ZERO_PADDED_FORMAT.fullmatch(cell.number_format):
+        return digits.zfill(len(cell.number_format))
+    return digits
+
+
+def _cell_matches(cell: Cell, label: str | None, masker: RuleBasedMasker) -> tuple[str, list[Entity]]:
+    text = _text_cell(cell)
+    if text is not None:
+        heading, separator, value = text.partition(":")
+        if separator and _column_header(heading) == PERSON and not _PLACEHOLDER.fullmatch(value.strip()):
+            matches = masker.detect_field(text, PERSON, value_start=len(heading) + 1)
+            if matches is not None:
+                return text, matches
+        if label == PERSON and _PLACEHOLDER.fullmatch(text.strip()):
+            label = None
+    if label is not None:
+        candidate = text
+        if candidate is None and label != PERSON:
+            candidate = _integer_cell_text(cell)
+        if candidate is not None and (matches := masker.detect_field(candidate, label)) is not None:
+            return candidate, matches
+    if text is not None:
+        return text, masker.detect(text, prefilter=True)
+    return "", []
+
+
+def _assignments_by_sheet(
+    workbook: Workbook, assignments: Sequence[XlsxAssignment]
+) -> dict[str, dict[tuple[str, int], tuple[int, str]]]:
+    targets: dict[str, dict[tuple[str, int], tuple[int, str]]] = defaultdict(dict)
+    if not assignments:
+        return targets
+    sizes = {sheet.title: {"row": sheet.max_row, "column": sheet.max_column} for sheet in workbook.worksheets}
+    labels = set(get_config().label_ids())
+    for order, assignment in enumerate(assignments):
+        size = sizes.get(assignment.sheet)
+        if size is None or assignment.index > size[assignment.axis] or assignment.label not in labels:
+            raise ValueError("Invalid XLSX assignment target")
+        targets[assignment.sheet][(assignment.axis, assignment.index)] = (order, assignment.label)
+    return targets
+
+
+def _table_headers(worksheet: Worksheet) -> set[tuple[int, int]]:
+    headings = set()
+    for table in worksheet.tables.values():
+        if table.headerRowCount == 0:
+            continue
+        first_column, row, last_column, _end = range_boundaries(table.ref)
+        headings.update((row, column) for column in range(first_column, last_column + 1))
+    return headings
+
+
+def _manual_value(cell: Cell) -> str:
+    """Return an editable nonempty data value, keeping the original text intact."""
+    text = _text_cell(cell)
+    if text is not None:
+        if _PLACEHOLDER.fullmatch(text.strip()) or (
+            len(text) <= 80 and _MANUAL_HEADER.fullmatch(_normalize_heading(text))
+        ):
+            return ""
+        return text if text.strip() else ""
+    value = cell.value
+    if cell.data_type != "n" or not isinstance(value, (int, float)) or not -(10**15) < value < 10**15:
+        return ""
+    return _integer_cell_text(cell) or str(value)
+
+
+def _proposals(
+    workbook: Workbook, masker: RuleBasedMasker, assignments: Sequence[XlsxAssignment] = ()
+) -> list[XlsxProposal]:
+    proposals: list[XlsxProposal] = []
+    targets = _assignments_by_sheet(workbook, assignments)
+    for worksheet in workbook.worksheets:
+        column_labels: dict[int, str] = {}
+        axes = targets.get(worksheet.title, {})
+        table_headers = _table_headers(worksheet) if axes else set()
+        rows = iter(worksheet.iter_rows())
+        row = next(rows, ())
+        row_number = 0
+        while row:
+            row_number += 1
+            following_row = next(rows, ())
+            populated = [(column, cell) for column, cell in enumerate(row, 1) if cell.value not in (None, "")]
+            row = following_row
+            if not populated:
+                column_labels.clear()
+                continue
+            headers = {
+                column: label
+                for column, cell in populated
+                if (text := _text_cell(cell)) is not None and (label := _column_header(text)) is not None
+            }
+            row_markers, row_names = _row_name_fields(populated, headers, column_labels, following_row)
+            column_labels.update((column, label) for column, label in headers.items() if column not in row_markers)
+            row_assignment = axes.get(("row", row_number), (-1, ""))
+            for column, cell in populated:
+                label = None
+                if column not in headers:
+                    label = PERSON if column in row_names else column_labels.get(column)
+                manual_label = max(row_assignment, axes.get(("column", column), (-1, "")))[1]
+                manual = (
+                    _manual_value(cell)
+                    if manual_label and column not in headers and (row_number, column) not in table_headers
+                    else ""
+                )
+                if manual:
+                    value = manual
+                    start = len(manual) - len(manual.lstrip())
+                    matches = [Entity(manual_label, manual.strip(), start, len(manual.rstrip()))]
+                else:
+                    value, matches = _cell_matches(cell, label, masker)
+                for index, entity in enumerate(matches):
+                    suffix = f"assigned:{manual_label}" if manual else f"{entity.start}:{entity.end}:{index}"
+                    proposals.append(
+                        {
+                            "id": f"{worksheet.title}!{cell.coordinate}:{suffix}",
+                            "sheet": worksheet.title,
+                            "cell": cell.coordinate,
+                            "row": row_number,
+                            "column": column,
+                            "value": value,
+                            "text": entity.text,
+                            "label": entity.label,
+                            "detail_kind": entity.detail_kind,
+                            "start": entity.start,
+                            "end": entity.end,
+                            "decision": "pending",
+                            "assigned": bool(manual),
+                        }
+                    )
+    return proposals
+
+
+def _preview_cells(worksheet: Worksheet, proposals: list[XlsxProposal]) -> list[dict[str, object]]:
+    """Show the real top-left cells and context around every detected cell."""
+    row_count, column_count = worksheet.max_row, worksheet.max_column
+    positions = {
+        (row, column) for row in range(1, min(row_count, 12) + 1) for column in range(1, min(column_count, 8) + 1)
+    }
+    matched_values = {proposal["cell"]: proposal["value"] for proposal in proposals}
+    for proposal in proposals:
+        hit_row, hit_column = proposal["row"], proposal["column"]
+        for row in range(max(1, hit_row - 1), min(row_count, hit_row + 1) + 1):
+            for column in range(max(1, hit_column - 1), min(column_count, hit_column + 1) + 1):
+                positions.add((row, column))
+        positions.add((1, hit_column))
+    cells: list[dict[str, object]] = []
+    for row, column in sorted(positions):
+        cell = worksheet.cell(row=row, column=column)
+        if cell.value is not None:
+            cells.append(
+                {
+                    "coordinate": cell.coordinate,
+                    "row": row,
+                    "column": column,
+                    "value": matched_values.get(cell.coordinate, str(cell.value)),
+                }
+            )
+    return cells
+
+
+def inspect_xlsx_in_memory(source: bytes) -> dict[str, object]:
+    """Return a bounded workbook preview without running sensitive-data detection."""
+    workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
+    return {
+        "sheets": [
+            {
+                "name": worksheet.title,
+                "row_count": worksheet.max_row,
+                "column_count": worksheet.max_column,
+                "cells": _preview_cells(worksheet, []),
+            }
+            for worksheet in workbook.worksheets
+        ]
+    }
+
+
+def review_xlsx_in_memory(
+    source: bytes, masker: RuleBasedMasker, assignments: Sequence[XlsxAssignment] = ()
+) -> dict[str, object]:
+    """Return actual worksheet cells plus deterministic proposals, without edits."""
+    workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
+    proposals = _proposals(workbook, masker, assignments)
+    by_sheet: dict[str, list[XlsxProposal]] = defaultdict(list)
+    for proposal in proposals:
+        by_sheet[proposal["sheet"]].append(proposal)
+    sheets = [
+        {
+            "name": worksheet.title,
+            "row_count": worksheet.max_row,
+            "column_count": worksheet.max_column,
+            "cells": _preview_cells(worksheet, by_sheet[worksheet.title]),
+        }
+        for worksheet in workbook.worksheets
+    ]
+    return {"proposals": proposals, "sheets": sheets}
+
+
+def _edited_proposal(proposal: XlsxProposal, raw_range: object) -> XlsxProposal:
+    if not isinstance(raw_range, dict):
+        raise TypeError("Invalid XLSX review range")
+    start, end = raw_range.get("start"), raw_range.get("end")
+    value = proposal["value"]
+    if type(start) is not int or type(end) is not int or not 0 <= start < end <= len(value):
+        raise ValueError("Invalid XLSX review range")
+    text = value[start:end]
+    if not text.strip():
+        raise ValueError("Empty XLSX review range")
+    return {**proposal, "start": start, "end": end, "text": text}
+
+
+def _resolve_review(
+    workbook: Workbook,
+    decisions: list[dict[str, object]],
+    masker: RuleBasedMasker,
+    assignments: Sequence[XlsxAssignment],
+    *,
+    preview: bool = False,
+) -> list[XlsxProposal]:
+    proposals = _proposals(workbook, masker, assignments)
+    known = {item["id"]: item for item in proposals}
+    resolved: dict[str, XlsxProposal] = {}
+    choices = {"accepted", "rejected", "pending"} if preview else {"accepted", "rejected"}
+    for item in decisions:
+        proposal_id = item.get("id") if isinstance(item, dict) else None
+        decision = item.get("decision") if isinstance(item, dict) else None
+        if (
+            not isinstance(proposal_id, str)
+            or proposal_id not in known
+            or proposal_id in resolved
+            or not isinstance(decision, str)
+            or decision not in choices
+        ):
+            raise ValueError("Invalid XLSX review decisions")
+        original = known[proposal_id]
+        proposal = _edited_proposal(original, item["range"]) if "range" in item else original
+        resolved[proposal_id] = {**proposal, "decision": decision}
+    if len(resolved) != len(known):
+        raise ValueError("Unresolved XLSX review proposals")
+
+    previous_end: dict[tuple[str, str], int] = {}
+    for item in sorted(resolved.values(), key=lambda entry: entry["start"]):
+        cell = (item["sheet"], item["cell"])
+        if item["start"] < previous_end.get(cell, 0):
+            raise ValueError("Overlapping XLSX review ranges")
+        previous_end[cell] = item["end"]
+    return [resolved[item["id"]] for item in proposals if resolved[item["id"]]["decision"] != "rejected"]
+
+
+def apply_xlsx_review_in_memory(
+    source: bytes,
+    decisions: list[dict[str, object]],
+    masker: RuleBasedMasker,
+    assignments: Sequence[XlsxAssignment] = (),
+) -> tuple[bytes, MaskKeys, list[dict[str, str]]]:
+    """Apply validated and completely resolved decisions to the original workbook."""
+    workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
+    return _export_masked_workbook(workbook, _resolve_review(workbook, decisions, masker, assignments))
+
+
+def preview_xlsx_in_memory(
+    source: bytes,
+    decisions: list[dict[str, object]],
+    masker: RuleBasedMasker,
+    assignments: Sequence[XlsxAssignment] = (),
+) -> dict[str, object]:
+    """Return the exact export placeholders and keys, provisionally applying pending decisions."""
+    workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
+    masked = _resolve_review(workbook, decisions, masker, assignments, preview=True)
+    plan = _mask_plan(workbook, masked)
+    return {"markers": plan.markers, "keys": plan.keys.to_yaml()}
+
+
+def _mask_plan(workbook: Workbook, accepted: list[XlsxProposal]) -> _MaskPlan:
+    by_cell: dict[tuple[str, str], list[XlsxProposal]] = defaultdict(list)
+    for item in accepted:
+        by_cell[(item["sheet"], item["cell"])].append(item)
+
+    worksheets = {worksheet.title: (index, worksheet) for index, worksheet in enumerate(workbook.worksheets)}
+    keys = _XlsxMaskKeys()
+    cells: dict[tuple[str, str], str] = {}
+    markers: dict[str, str] = {}
+    for (sheet_name, coordinate), items in by_cell.items():
+        sheet_index, worksheet = worksheets[sheet_name]
+        cell = worksheet[coordinate]
+        spans = [
+            MaskedEntity(label=item["label"], text=item["text"], start=item["start"], end=item["end"], score=1.0)
+            for item in items
+        ]
+        masked = mask_text(items[0]["value"], spans, keys)
+        cells[(sheet_name, coordinate)] = masked
+        markers.update((item["id"], keys.placeholder(item["label"], item["text"])) for item in items)
+        if cell.data_type == "n":
+            keys.remember_number(sheet_index, coordinate, masked)
+    return _MaskPlan(cells, markers, keys)
+
+
+def _export_masked_workbook(
+    workbook: Workbook, accepted: list[XlsxProposal]
+) -> tuple[bytes, MaskKeys, list[dict[str, str]]]:
+    plan = _mask_plan(workbook, accepted)
+    for (sheet_name, coordinate), masked in plan.cells.items():
+        cell = workbook[sheet_name][coordinate]
+        cell.value = masked
+        cell.data_type = "s"
+    output = BytesIO()
+    workbook.save(output)
+    return output.getvalue(), plan.keys, [{"label": item["label"], "text": item["text"]} for item in accepted]
+
+
+def mask_xlsx_in_memory(source: bytes, masker: RuleBasedMasker) -> tuple[bytes, MaskKeys, list[dict[str, str]]]:
+    """Mask the same detections as review, accepting every proposal."""
+    workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
+    return _export_masked_workbook(workbook, _proposals(workbook, masker))
+
+
+def _restored_number(value: str) -> int | float | None:
+    if _XL_INTEGER.fullmatch(value):
+        return int(value)
+    if _XL_NUMBER.fullmatch(value):
+        number = float(value)
+        if isfinite(number):
+            return number
+    return None
+
+
+def unmask_xlsx_in_memory(source: bytes, placeholders: dict[str, str], *, keys_yaml: str = "") -> bytes:
+    """Restore cell values and known numeric types without evaluating formulas."""
+    numeric_cells = {(int(sheet), coordinate): masked for sheet, coordinate, masked in _NUMERIC_KEY.findall(keys_yaml)}
+    workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
+    for sheet_index, worksheet in enumerate(workbook.worksheets):
+        for row in worksheet.iter_rows():
+            for cell in row:
+                value = _text_cell(cell)
+                if value is None:
+                    continue
+                restored = unmask_text(value, placeholders)
+                if restored == value:
+                    continue
+                coordinate = (sheet_index, cell.coordinate)
+                number = _restored_number(restored) if numeric_cells.get(coordinate) == value else None
+                if number is not None:
+                    cell.value = number
+                else:
+                    cell.value = restored
+                    cell.data_type = "s"
+    output = BytesIO()
+    workbook.save(output)
+    return output.getvalue()

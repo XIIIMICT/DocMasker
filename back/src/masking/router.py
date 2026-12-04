@@ -24,7 +24,7 @@ from src.jobs.routing import (
 )
 from src.masking.config import SCHEMA_VERSION, get_config
 
-from .archives import mask_archive, restore_archive
+from .archives import mask_archive, mask_xlsx_archive, restore_archive, restore_xlsx_archive
 from .docx_service import (
     CoverageReport,
     OoxmlPackageError,
@@ -49,8 +49,17 @@ from .schemas import (
     ReviewProposal,
     UnmaskRequest,
     UnmaskResponse,
+    XlsxAssignment,
 )
 from .service import mask_document, mask_stats, unmask_document
+from .xlsx_service import (
+    apply_xlsx_review_in_memory,
+    inspect_xlsx_in_memory,
+    mask_xlsx_in_memory,
+    preview_xlsx_in_memory,
+    review_xlsx_in_memory,
+    unmask_xlsx_in_memory,
+)
 
 if TYPE_CHECKING:
     from src.jobs.models import JobKind
@@ -69,6 +78,143 @@ async def labels_endpoint() -> LabelsResponse:
 
 _DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 _ZIP_CONTENT_TYPE = "application/zip"
+_XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+_XLSX_ASSIGNMENTS = TypeAdapter(list[XlsxAssignment])
+
+
+def _parse_xlsx_assignments(raw: str) -> list[XlsxAssignment]:
+    try:
+        return _XLSX_ASSIGNMENTS.validate_json(raw)
+    except ValidationError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Некорректное назначение типа в Excel."
+        ) from error
+
+
+@router.post("/review-xlsx")
+async def review_xlsx_endpoint(
+    response: Response,
+    file: Annotated[UploadFile, File(description="XLSX file to review")],
+    assignments: Annotated[str, Form(description="JSON row and column assignments")] = "[]",
+) -> dict[str, object]:
+    """Detect proposals in workbook cells without modifying the source."""
+    response.headers["Cache-Control"] = "no-store"
+    if not file.filename or not file.filename.lower().endswith(".xlsx"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл должен иметь расширение .xlsx."
+        )
+    source = await file.read(get_settings().max_upload_mb * 1024 * 1024 + 1)
+    if not source:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
+    if len(source) > get_settings().max_upload_mb * 1024 * 1024:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Файл Excel превышает допустимый размер."
+        )
+    axis_assignments = _parse_xlsx_assignments(assignments)
+    try:
+        return await run_cpu(lambda: review_xlsx_in_memory(source, get_masker(), axis_assignments))
+    except ExecutorBusyError:
+        raise
+    except Exception as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось прочитать книгу Excel."
+        ) from error
+
+
+@router.post("/preview-xlsx")
+async def preview_xlsx_endpoint(
+    response: Response,
+    file: Annotated[UploadFile, File(description="XLSX file to preview")],
+) -> dict[str, object]:
+    """Return a bounded workbook preview without running the detectors."""
+    response.headers["Cache-Control"] = "no-store"
+    if not file.filename or not file.filename.lower().endswith(".xlsx"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл должен иметь расширение .xlsx."
+        )
+    source = await file.read(get_settings().max_upload_mb * 1024 * 1024 + 1)
+    if not source:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
+    if len(source) > get_settings().max_upload_mb * 1024 * 1024:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Файл Excel превышает допустимый размер."
+        )
+    try:
+        return await run_cpu(lambda: inspect_xlsx_in_memory(source))
+    except ExecutorBusyError:
+        raise
+    except Exception as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось прочитать книгу Excel."
+        ) from error
+
+
+@router.post("/apply-xlsx-review")
+async def apply_xlsx_review_endpoint(
+    file: Annotated[UploadFile, File(description="Original XLSX file")],
+    decisions: Annotated[str, Form(description="JSON review decisions")],
+    assignments: Annotated[str, Form(description="JSON row and column assignments")] = "[]",
+    preview: Annotated[bool, Form(description="Return preview markers and keys without creating a workbook")] = False,
+) -> Response:
+    """Apply accepted workbook proposals and return masked XLSX + keys archive."""
+    if not file.filename or not file.filename.lower().endswith(".xlsx"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл должен иметь расширение .xlsx."
+        )
+    try:
+        payload = json.loads(decisions)
+    except (TypeError, ValueError, json.JSONDecodeError) as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Некорректные решения рецензирования."
+        ) from error
+    if not isinstance(payload, list):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Некорректные решения рецензирования."
+        )
+    source = await file.read(get_settings().max_upload_mb * 1024 * 1024 + 1)
+    if not source:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
+    if len(source) > get_settings().max_upload_mb * 1024 * 1024:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Файл Excel превышает допустимый размер."
+        )
+    axis_assignments = _parse_xlsx_assignments(assignments)
+    try:
+        if preview:
+            result = await run_cpu(lambda: preview_xlsx_in_memory(source, payload, get_masker(), axis_assignments))
+            return JSONResponse(result, headers={"Cache-Control": "no-store"})
+        masked, keys, entities = await run_cpu(
+            lambda: apply_xlsx_review_in_memory(source, payload, get_masker(), axis_assignments)
+        )
+    except ExecutorBusyError:
+        raise
+    except Exception as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось применить решения Excel."
+        ) from error
+    base = Path(file.filename).stem
+    ruleset, digest, namespace = _manifest_ctx()
+    manifest = build_mask_manifest(
+        source_bytes=source,
+        document_name=f"{base} (замаскированный).xlsx",
+        keys_name=f"{base} (ключи демаскировки).yaml",
+        entities=entities,
+        coverage={
+            "processed_parts": ["xl/worksheets"],
+            "unprocessed_text_parts": [],
+            "rejected_parts": [],
+            "raster_image_ocr": "not_supported",
+            "cell_matches": len(entities),
+        },
+        cache_hit=False,
+        namespace_version=namespace,
+        masking_ruleset_version=ruleset,
+        exception_config_digest=digest,
+    )
+    archive = await run_blocking(mask_xlsx_archive, masked, keys.to_yaml(), base, manifest)
+    return Response(
+        content=archive, media_type=_ZIP_CONTENT_TYPE, headers=_download_headers(f"{base} (замаскированный).zip")
+    )
 
 
 def _ascii_attachment_name(name: str) -> str:
@@ -458,9 +604,49 @@ async def mask_text_endpoint(request: MaskRequest) -> MaskResponse | JSONRespons
 
 @router.post("/mask-file")
 async def mask_file_endpoint(
-    file: Annotated[UploadFile, File(description="DOCX file to mask")],
+    file: Annotated[UploadFile, File(description="DOCX or XLSX file to mask")],
 ) -> Response:
-    """Upload a .docx, mask PII in place (formatting preserved), return a ZIP of result + keys."""
+    """Mask an uploaded DOCX or XLSX and return a ZIP of the result and keys."""
+    if file.filename and file.filename.lower().endswith(".xlsx"):
+        source = await file.read(get_settings().max_upload_mb * 1024 * 1024 + 1)
+        if not source:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
+        if len(source) > get_settings().max_upload_mb * 1024 * 1024:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Файл Excel превышает допустимый размер."
+            )
+        try:
+            masked, keys, entities = await run_cpu(lambda: mask_xlsx_in_memory(source, get_masker()))
+        except ExecutorBusyError as error:
+            raise _busy() from error
+        except Exception as error:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+                detail="Не удалось обработать книгу Excel.",
+            ) from error
+        base = Path(file.filename).stem
+        ruleset, digest, namespace = _manifest_ctx()
+        manifest = build_mask_manifest(
+            source_bytes=source,
+            document_name=f"{base} (замаскированный).xlsx",
+            keys_name=f"{base} (ключи демаскировки).yaml",
+            entities=entities,
+            coverage={
+                "processed_parts": ["xl/worksheets"],
+                "unprocessed_text_parts": [],
+                "rejected_parts": [],
+                "raster_image_ocr": "not_supported",
+                "cell_matches": len(entities),
+            },
+            cache_hit=False,
+            namespace_version=namespace,
+            masking_ruleset_version=ruleset,
+            exception_config_digest=digest,
+        )
+        archive = await run_blocking(mask_xlsx_archive, masked, keys.to_yaml(), base, manifest)
+        return Response(
+            content=archive, media_type=_ZIP_CONTENT_TYPE, headers=_download_headers(f"{base} (замаскированный).zip")
+        )
     if not file.filename or not file.filename.lower().endswith(".docx"):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -572,10 +758,56 @@ async def unmask_text_endpoint(request: UnmaskRequest) -> UnmaskResponse | JSONR
 
 @router.post("/unmask-file")
 async def unmask_file_endpoint(
-    file: Annotated[UploadFile, File(description="Masked DOCX file to restore")],
+    file: Annotated[UploadFile, File(description="Masked DOCX or XLSX file to restore")],
     keys: Annotated[str, Form(description="Demasking keys as YAML")],
 ) -> Response:
-    """Upload a masked .docx plus its keys, return a ZIP of the restored document + manifest."""
+    """Restore a masked DOCX or XLSX with its keys and return a ZIP."""
+    if file.filename and file.filename.lower().endswith(".xlsx"):
+        settings = get_settings()
+        if len(keys) > settings.max_keys_chars:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
+                detail=f"Ключи больше допустимых ({settings.max_keys_chars} символов).",
+            )
+        source = await file.read(settings.max_upload_mb * 1024 * 1024 + 1)
+        if not source:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
+        if len(source) > settings.max_upload_mb * 1024 * 1024:
+            raise HTTPException(
+                status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Файл Excel превышает допустимый размер."
+            )
+        try:
+            placeholders = await run_blocking(placeholders_from_document, await run_blocking(validate_keys_yaml, keys))
+            restored = await run_cpu(unmask_xlsx_in_memory, source, placeholders, keys_yaml=keys)
+        except ExecutorBusyError as error:
+            raise _busy() from error
+        except KeysValidationError as error:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
+        except Exception as error:
+            raise HTTPException(
+                status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось восстановить книгу Excel."
+            ) from error
+        base = Path(file.filename).stem.removesuffix(" (замаскированный)")
+        ruleset, digest, namespace = _manifest_ctx()
+        manifest = build_unmask_manifest(
+            source_bytes=source,
+            document_name=f"{base} (демаскированный).xlsx",
+            unused_keys=[],
+            coverage={
+                "processed_parts": ["xl/worksheets"],
+                "unprocessed_text_parts": [],
+                "rejected_parts": [],
+                "raster_image_ocr": "not_supported",
+            },
+            cache_hit=False,
+            namespace_version=namespace,
+            masking_ruleset_version=ruleset,
+            exception_config_digest=digest,
+        )
+        archive = await run_blocking(restore_xlsx_archive, restored, base, manifest)
+        return Response(
+            content=archive, media_type=_ZIP_CONTENT_TYPE, headers=_download_headers(f"{base} (демаскированный).zip")
+        )
     if not file.filename or not file.filename.lower().endswith(".docx"):
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,

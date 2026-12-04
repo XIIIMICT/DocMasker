@@ -88,7 +88,8 @@ _ADDRESS_SENTENCE_END_RE = re.compile(r"[.!?\n]+\s*")
 # Stop at the next labelled field or at legal prose; otherwise the address
 # would swallow SNILS/passport values and the rest of the clause.
 _ADDRESS_STOP_RE = re.compile(
-    r"\b(?:снилс|паспорт(?:ные\s+данные)?|телефон|тел\.?|email|e-mail|инн|огрн|кпп|р/с|сч[её]т)\s*:"
+    r"\b(?:снилс|телефон|тел\.?|email|e-mail|инн|огрн|кпп|р/с|сч[её]т)\s*:"
+    r"|\bпаспорт(?:ные\s+данные|\s+рф)?\b(?=\s*(?:[:№0-9]|(?:,\s*)?серия\b))"
     r"|\(\s*далее\b"
     r"|\bс\s+другой\s+стороны\b"
     r"|\bвместе\s+именуемые\b"
@@ -103,7 +104,18 @@ _AMOUNT_RE = re.compile(
     re.IGNORECASE,
 )
 _SNILS_RE = re.compile(r"(?<![0-9])(?:[0-9][ \t\u00a0\u202f-]?){10}[0-9](?![0-9])")
-_PASSPORT_RE = re.compile(r"(?<![0-9])(?:[0-9][ \t\u00a0\u202f-]?){9}[0-9](?![0-9])")
+_PASSPORT_DIGIT_GAP = r"[ \t\u00a0\u202f-]?"
+_PASSPORT_SPACE = r"[ \t\u00a0\u202f]*"
+_PASSPORT_NUMBER_LABEL = (
+    rf"{_PASSPORT_SPACE}(?:[,;:]{_PASSPORT_SPACE})?"
+    rf"(?:номер{_PASSPORT_SPACE}(?::{_PASSPORT_SPACE})?(?:№{_PASSPORT_SPACE})?|№{_PASSPORT_SPACE})"
+)
+_PASSPORT_RE = re.compile(
+    rf"(?<![0-9])(?:[0-9]{_PASSPORT_DIGIT_GAP}){{3}}[0-9]"
+    rf"(?:{_PASSPORT_DIGIT_GAP}|{_PASSPORT_NUMBER_LABEL})"
+    rf"(?:[0-9]{_PASSPORT_DIGIT_GAP}){{5}}[0-9](?![0-9])",
+    re.IGNORECASE,
+)
 _PASSPORT_CONTEXT_RE = re.compile(r"паспорт|серия|номер|паспортные\s+данные", re.IGNORECASE)
 _BANK_DETAILS_CONTEXT_RE = re.compile(
     r"(?i)(?:\b(?:БИК|КПП|ИНН)\b|\bр/с\b|\bк/с\b|"
@@ -687,6 +699,36 @@ class RuleBasedMasker:
             else []
         )
         return _merge_spans([*kept, *self._find_always_masked(text), *optional])
+
+    def detect_field(self, text: str, label: str, *, value_start: int = 0) -> list[Entity] | None:
+        """Use the declared type for a full name or a whole identifier field."""
+        raw_value = text[value_start:]
+        value = raw_value.strip()
+        if not value or label not in self.labels:
+            return None
+        if label == PERSON:
+            if not any(character.isalpha() for character in value):
+                return None
+            match = Entity(PERSON, value, 0, len(value))
+        else:
+            if len(value) > 64:
+                return None
+            # The INN provider expects a signature. Use it only for matching.
+            prefix = "ИНН: " if label == BANK_DETAILS else ""
+            match = next(
+                (
+                    candidate
+                    for candidate in DETECTORS[label].run(self, prefix + value)
+                    if candidate.start == len(prefix) and candidate.end == len(prefix) + len(value)
+                ),
+                None,
+            )
+            if match is None:
+                return None
+        start = value_start + len(raw_value) - len(raw_value.lstrip())
+        entity = replace(match, start=start, end=start + len(value))
+        kept = [] if _suppressed(entity, self._never_patterns) else [entity]
+        return _merge_spans([*kept, *self._find_always_masked(text)])
 
     def mask(self, text: str, entities: list[Entity] | None = None) -> str:
         if entities is None:

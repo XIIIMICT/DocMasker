@@ -165,6 +165,42 @@ def test_passport_ru_detects_ten_digits_with_optional_separators() -> None:
     assert all(entity.context_found is True for entity in entities)
 
 
+@pytest.mark.parametrize(
+    ("prefix", "value", "has_context"),
+    [
+        ("Паспорт РФ: ", "00-01 № 000001", True),
+        ("СЕРИЯ: ", "00-01, НОМЕР: 000001", True),
+        ("Паспорт РФ, серия № ", "00 01; номер №\u00a0000001", True),
+        ("", "00-01№000001", False),
+    ],
+)
+def test_passport_ru_detects_a_marker_between_series_and_number(prefix: str, value: str, has_context: bool) -> None:
+    suffix = "; дата выдачи"
+    text = prefix + value + suffix
+    masker = _masker()
+    entities = masker.detect(text, prefilter=True)
+    assert [(entity.label, entity.text, entity.start, entity.end) for entity in entities] == [
+        ("passport_ru", value, len(prefix), len(prefix) + len(value)),
+    ]
+    assert entities[0].context_found is has_context
+    assert masker.mask(text, entities) == prefix + "[PASSPORT_RU]" + suffix
+
+
+@pytest.mark.parametrize("value", ["00-01 № 00001", "00-01 № 0000001", "00001 номер 000001", "№ 000001"])
+def test_passport_ru_requires_the_complete_marked_series_and_number(value: str) -> None:
+    assert RuleBasedMasker.for_labels(["passport_ru"]).detect(value, prefilter=True) == []
+
+
+@pytest.mark.parametrize("heading", ["Паспорт РФ:", "паспорт РФ, серия"])
+def test_address_stops_before_a_separately_marked_passport(heading: str) -> None:
+    text = f"Адрес: г. Москва, ул. Макетная, д. 1; {heading} 00-01 № 000001"
+    entities = _masker().detect(text, prefilter=True)
+    assert [(entity.label, entity.text) for entity in entities] == [
+        ("address", "г. Москва, ул. Макетная, д. 1"),
+        ("passport_ru", "00-01 № 000001"),
+    ]
+
+
 def test_passport_ru_masks_without_context_but_marks_possible_match() -> None:
     masker = RuleBasedMasker.for_labels(["passport_ru"])
     text = "Код: 4512-345678"

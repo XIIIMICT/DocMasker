@@ -15,6 +15,16 @@ contracts and durable specs live in `docs/` — link, do not duplicate:
 - `ooxml/manifest.py` — the single versioned `manifest.json` builder (mask and unmask).
 - `archives.py` — one flat-ZIP builder shared by sync and job paths.
 - `docx_service.py` — `mask_docx_in_memory` → (bytes, entities, keys, `CoverageReport`); `unmask_docx_in_memory` → (bytes, unused, coverage).
+- `xlsx_service.py` — uses the same detector and `MaskKeys` for text,
+  labelled personal names and column-labelled numeric identifiers. Review
+  and direct masking share cell detection. Apply re-detects against the
+  uploaded original using the same validated row and column assignments, then
+  checks every edited range. Preview and export use the same masking plan;
+  preview-only pending decisions never produce a downloadable workbook. Keep
+  the initial detector-free workbook preview bounded to the first 12 rows and
+  8 columns. Keep offsets aligned with the review preview and preserve numeric types
+  using the
+  reversible XLSX keys annotations in `docs/API.md`.
 - `docx_validation.py` — `validate_docx_package(_path)`, `upload_limits`; hard size/part checks before OPC work, incremental paragraph counting.
 - `executor.py` — `run_cpu` / `run_blocking` bounded offload pools; never call masking or DB work directly in `async def`.
 - `windowed.py` — `iter_windows`, `dedupe_boundary_spans` for long-text detection.
@@ -90,11 +100,9 @@ round-trips and sync/job manifest parity live in `test_ooxml.py`.
   before phone detection and masks every format match regardless of checksum.
   Review proposals expose `checksum_valid` as a separate FNS control-number
   check; a valid checksum is not proof of issuance. Never use it to suppress masking.
-- `passport_ru` finds ten digits with the same optional separators and digit
-  boundaries. It always masks a format match; `context_found` records whether
-  `паспорт`, `серия`, `номер` or `паспортные данные` occurs within 60
-  characters. This is a nearby-context flag, not a probability. Phone detection
-  runs first so a recognized phone keeps its phone label.
+- `passport_ru` uses the same pattern in its prefilter and provider. Keep the
+  series and labelled number in one span, including separators split across
+  OOXML runs. See [passport formats](../../../docs/MASKING_CONFIGURATION.md#паспорт-рф).
 - `bank_details` requires a matching signature for every format: БИК/КПП nine
   digits, ИНН ten or twelve, account 20, and card 13–19. Account/card spacing
   and hyphens are preserved. Review exposes the subtype via `detail_kind`; no

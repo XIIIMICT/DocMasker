@@ -1,6 +1,7 @@
 "use client";
 
 import { Button, ButtonGroup, Tabs, TextArea, Tooltip } from "@heroui/react";
+import { Archive, Download, Key } from "iconoir-react";
 import { type DragEvent, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -508,6 +509,7 @@ export function MaskResultPane({
     onResetCorrections,
     onDownloadResult,
     onDownloadKeys,
+    onDownloadArchive,
 }: {
     error: string | null;
     resultTab: string;
@@ -537,6 +539,7 @@ export function MaskResultPane({
     onResetCorrections: () => void;
     onDownloadResult: () => void;
     onDownloadKeys: () => void;
+    onDownloadArchive: () => void;
 }) {
     const [menu, setMenu] = useState<EntityMenuState | null>(null);
     return (
@@ -622,14 +625,15 @@ export function MaskResultPane({
                 />
             ) : null}
             <div className="editor-pane__actions">
-                <ButtonGroup fullWidth>
+                <ButtonGroup fullWidth className="mask-result__downloads">
                     <Button
                         variant="primary"
                         onPress={onDownloadResult}
                         fullWidth
                         {...disabledProps(!canDownloadResult)}
                     >
-                        Скачать результат маскировки
+                        <Download aria-hidden="true" />
+                        Скачать замаскированный файл
                     </Button>
                     <Button
                         variant="tertiary"
@@ -637,7 +641,17 @@ export function MaskResultPane({
                         fullWidth
                         {...disabledProps(!canDownloadKeys)}
                     >
-                        Скачать ключи демаскировки
+                        <Key aria-hidden="true" />
+                        Скачать ключи восстановления (.yaml)
+                    </Button>
+                    <Button
+                        variant="secondary"
+                        onPress={onDownloadArchive}
+                        fullWidth
+                        {...disabledProps(!canDownloadResult || !canDownloadKeys)}
+                    >
+                        <Archive aria-hidden="true" />
+                        Скачать комплект (документ + YAML)
                     </Button>
                 </ButtonGroup>
             </div>
@@ -860,6 +874,11 @@ export function UnmaskResultPane({
                     readOnly
                     rows={12}
                 />
+            ) : restoredFile?.name.toLowerCase().endsWith(".xlsx") ? (
+                <DocPreviewShell
+                    title={restoredFile.name}
+                    subtitle="Книга Excel восстановлена. Скачайте файл для просмотра в табличном редакторе."
+                />
             ) : restoredFile ? (
                 <DocxViewer
                     blob={restoredFile.blob}
@@ -964,7 +983,12 @@ export function MaskInputPane({
                     {inFileMode && selectedFile ? selectedFile.name : "Данные для маскировки"}
                 </span>
             </div>
-            {inFileMode && selectedFile ? (
+            {inFileMode && selectedFile?.name.toLowerCase().endsWith(".xlsx") ? (
+                <DocPreviewShell
+                    title={selectedFile.name}
+                    subtitle="Книга Excel выбрана для маскировки."
+                />
+            ) : inFileMode && selectedFile ? (
                 <DocxViewer
                     blob={selectedFile}
                     surfaceRef={sourceDocRef}
@@ -1022,7 +1046,7 @@ export function MaskInputPane({
                 </div>
             ) : null}
             <div className="editor-pane__actions">
-                <ButtonGroup fullWidth>
+                <ButtonGroup fullWidth className="mask-input__actions">
                     <Button
                         variant={activeJob ? "danger" : inFileMode ? "danger" : "tertiary"}
                         isDisabled={busy && !activeJob}
@@ -1151,6 +1175,11 @@ export function DemaskInputPane({
                         rows={12}
                     />
                 </div>
+            ) : inFileMode && selectedFile?.name.toLowerCase().endsWith(".xlsx") ? (
+                <DocPreviewShell
+                    title={selectedFile.name}
+                    subtitle="Загрузите ключи YAML и нажмите «Демаскировать»."
+                />
             ) : inFileMode && selectedFile ? (
                 <DocxViewer blob={selectedFile} surfaceRef={sourceDocRef} />
             ) : (
@@ -1170,7 +1199,7 @@ export function DemaskInputPane({
                 </div>
             ) : null}
             <div className="editor-pane__actions">
-                <ButtonGroup fullWidth>
+                <ButtonGroup fullWidth className="demask-input__actions">
                     <Button
                         variant={activeJob ? "danger" : inFileMode ? "danger" : "tertiary"}
                         isDisabled={busy && !activeJob}
@@ -1180,8 +1209,8 @@ export function DemaskInputPane({
                         {activeJob
                             ? "Отменить задание"
                             : inFileMode
-                              ? "Удалить файл"
-                              : "Выбрать файл данных"}
+                              ? "Удалить документ"
+                              : "Выбрать документ"}
                     </Button>
                     <Button
                         variant="tertiary"
@@ -1189,7 +1218,7 @@ export function DemaskInputPane({
                         onPress={onKeysFilePress}
                         fullWidth
                     >
-                        Выбрать файл ключей
+                        Выбрать ключи YAML
                     </Button>
                     <Button
                         variant="primary"
@@ -1198,7 +1227,7 @@ export function DemaskInputPane({
                         aria-disabled={!unmaskEnabled}
                         className={!unmaskEnabled ? "action-disabled" : undefined}
                     >
-                        {busy ? "Демаскируем…" : "Демаскировать"}
+                        {busy ? "Восстанавливаем…" : "Восстановить данные"}
                     </Button>
                 </ButtonGroup>
             </div>

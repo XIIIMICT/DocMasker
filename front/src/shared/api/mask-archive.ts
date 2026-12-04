@@ -55,7 +55,9 @@ export function maskBundleFromEntries(
     entries: Map<string, Blob>,
     manifest: ResultManifest,
 ): MaskedBundle {
-    const resultEntry = [...entries].find(([name]) => name.toLowerCase().endsWith(".docx"));
+    const resultEntry = [...entries].find(([name]) =>
+        /\.(docx|xlsx)$/i.test(name),
+    );
     const keysEntry = [...entries].find(([name]) => name.toLowerCase().endsWith(".yaml"));
     if (!resultEntry || !keysEntry) throw new Error("Не удалось получить результат задания.");
     return {
@@ -94,6 +96,21 @@ export interface MaskedBundle {
     manifest: ResultManifest;
 }
 
+/** Build a convenient two-file archive from the normal masking result. */
+export async function createMaskedDownloadArchive(
+    bundle: Pick<MaskedBundle, "result" | "resultName" | "keys" | "keysName">,
+): Promise<Blob> {
+    const zip = new JSZip();
+    zip.file(archiveBasename(bundle.resultName, "masked-document.docx"), bundle.result);
+    zip.file(archiveBasename(bundle.keysName, "masking-keys.yaml"), bundle.keys);
+    return zip.generateAsync({ type: "blob" });
+}
+
+function archiveBasename(name: string, fallback: string): string {
+    const basename = name.split(/[\\/]/).at(-1)?.trim();
+    return basename && basename !== "." && basename !== ".." ? basename : fallback;
+}
+
 /**
  * Unpack the flat ZIP returned by `/api/mask-file`. The manifest is the single
  * authoritative source of statistics/coverage — no inference from headers or
@@ -102,7 +119,7 @@ export interface MaskedBundle {
 export async function unpackMaskArchive(archive: Blob): Promise<MaskedBundle> {
     const zip = await JSZip.loadAsync(archive);
     const entries = Object.values(zip.files).filter((entry) => !entry.dir);
-    const resultEntry = entries.find((entry) => entry.name.toLowerCase().endsWith(".docx"));
+    const resultEntry = entries.find((entry) => /\.(docx|xlsx)$/i.test(entry.name));
     const keysEntry = entries.find((entry) => entry.name.toLowerCase().endsWith(".yaml"));
     const manifestEntry = entries.find((entry) => entry.name.toLowerCase() === MANIFEST_NAME);
     if (!resultEntry || !keysEntry || !manifestEntry) {
@@ -130,15 +147,15 @@ export interface RestoredBundle {
 export async function unpackRestoreArchive(archive: Blob): Promise<RestoredBundle> {
     const zip = await JSZip.loadAsync(archive);
     const entries = Object.values(zip.files).filter((entry) => !entry.dir);
-    const docxEntry = entries.find((entry) => entry.name.toLowerCase().endsWith(".docx"));
+    const documentEntry = entries.find((entry) => /\.(docx|xlsx)$/i.test(entry.name));
     const manifestEntry = entries.find((entry) => entry.name.toLowerCase() === MANIFEST_NAME);
-    if (!docxEntry || !manifestEntry) {
+    if (!documentEntry || !manifestEntry) {
         throw new Error("Архив не содержит демаскированный файл и отчёт о результате.");
     }
     const manifest = readManifest(await manifestEntry.async("text"), "unmask_file");
     return {
-        docx: await docxEntry.async("blob"),
-        docxName: docxEntry.name,
+        docx: await documentEntry.async("blob"),
+        docxName: documentEntry.name,
         manifestName: manifestEntry.name,
         manifest,
     };

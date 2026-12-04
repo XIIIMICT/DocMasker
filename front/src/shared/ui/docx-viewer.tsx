@@ -4,6 +4,7 @@ import { renderAsync } from "docx-preview";
 import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import type { ReviewTextSelection } from "@/shared/api/docx-review";
+import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 
 export interface DocxReviewHighlight {
     id: string;
@@ -38,6 +39,8 @@ export function DocxViewer({
     blob,
     surfaceRef: externalRef,
     highlight = [],
+    highlightPlaceholders = false,
+    activeHighlight = null,
     reviewHighlights = [],
     navigationTarget = null,
     onReviewSelect,
@@ -46,6 +49,9 @@ export function DocxViewer({
     blob: Blob;
     surfaceRef?: RefObject<HTMLDivElement | null>;
     highlight?: string[];
+    /** Also highlights generated `[LABEL_N]` tokens found directly in the rendered DOCX. */
+    highlightPlaceholders?: boolean;
+    activeHighlight?: string | null;
     reviewHighlights?: DocxReviewHighlight[];
     navigationTarget?: DocxReviewNavigationTarget | null;
     onReviewSelect?: (id: string) => void;
@@ -57,6 +63,10 @@ export function DocxViewer({
     // Latest highlight list, read by the render pass without re-triggering it.
     const highlightRef = useRef(highlight);
     highlightRef.current = highlight;
+    const highlightPlaceholdersRef = useRef(highlightPlaceholders);
+    highlightPlaceholdersRef.current = highlightPlaceholders;
+    const activeHighlightRef = useRef(activeHighlight);
+    activeHighlightRef.current = activeHighlight;
     const reviewHighlightsRef = useRef(reviewHighlights);
     reviewHighlightsRef.current = reviewHighlights;
     const navigationTargetRef = useRef(navigationTarget);
@@ -84,11 +94,18 @@ export function DocxViewer({
             if (generation !== generationRef.current) return;
             renderedRef.current = true;
             lastAppliedRef.current = generation;
-            if (highlightRef.current.length > 0) {
-                highlightTexts(container, highlightRef.current);
+            if (highlightRef.current.length > 0 || highlightPlaceholdersRef.current) {
+                highlightTexts(
+                    container,
+                    highlightRef.current,
+                    activeHighlightRef.current,
+                    highlightPlaceholdersRef.current,
+                );
             }
             applyReviewHighlights(container, reviewHighlightsRef.current);
-            if (navigationTargetRef.current) {
+            if (activeHighlightRef.current) {
+                scrollToMarker(container, "mark.docx-marker.is-selected");
+            } else if (navigationTargetRef.current) {
                 scrollToReviewTarget(container, navigationTargetRef.current);
             }
         } catch {
@@ -115,10 +132,19 @@ export function DocxViewer({
         const container = surfaceRef.current;
         if (!container || !renderedRef.current) return;
         if (lastAppliedRef.current !== generationRef.current) return;
-        highlightTexts(container, highlight);
+        highlightTexts(container, highlight, activeHighlight, highlightPlaceholders);
         applyReviewHighlights(container, reviewHighlights);
-        if (navigationTarget) scrollToReviewTarget(container, navigationTarget);
-    }, [highlight, navigationTarget, reviewHighlights, surfaceRef]);
+        if (activeHighlight) {
+            scrollToMarker(container, "mark.docx-marker.is-selected");
+        } else if (navigationTarget) scrollToReviewTarget(container, navigationTarget);
+    }, [
+        activeHighlight,
+        highlight,
+        highlightPlaceholders,
+        navigationTarget,
+        reviewHighlights,
+        surfaceRef,
+    ]);
 
     /** Resolve a single-paragraph text selection into an exact review locator. */
     const resolveManualSelection = useCallback(
@@ -219,6 +245,22 @@ export function scrollToReviewTarget(root: HTMLElement, target: DocxReviewNaviga
     });
 }
 
+function scrollToMarker(root: HTMLElement, selector: string): void {
+    const marker = root.querySelector<HTMLElement>(selector);
+    if (!marker) return;
+    const surface = root.closest<HTMLElement>(".docx-viewer__surface") ?? root;
+    const surfaceRect = surface.getBoundingClientRect();
+    const markerRect = marker.getBoundingClientRect();
+    surface.scrollTo({
+        top:
+            surface.scrollTop +
+            markerRect.top +
+            markerRect.height / 2 -
+            (surfaceRect.top + surface.clientTop + surface.clientHeight / 2),
+        behavior: "smooth",
+    });
+}
+
 /** Apply review markers only when the rendered paragraph matches source text exactly. */
 export function applyReviewHighlights(root: HTMLElement, items: DocxReviewHighlight[]): void {
     for (const mark of Array.from(root.querySelectorAll("mark.docx-review-marker"))) {
@@ -311,8 +353,13 @@ export function applyReviewHighlights(root: HTMLElement, items: DocxReviewHighli
     }
 }
 
-/** Wrap every occurrence of any `needles` in `root` (preview-only). */
-export function highlightTexts(root: HTMLElement, needles: string[]): void {
+/** Wrap every occurrence of any `needles` across runs in each rendered paragraph. */
+export function highlightTexts(
+    root: HTMLElement,
+    needles: string[],
+    activeNeedle: string | null = null,
+    includeGeneratedPlaceholders = false,
+): void {
     // Undo any previous pass first, so re-applying never nests marks.
     for (const mark of Array.from(root.querySelectorAll("mark.docx-marker"))) {
         mark.replaceWith(document.createTextNode(mark.textContent ?? ""));
@@ -321,37 +368,43 @@ export function highlightTexts(root: HTMLElement, needles: string[]): void {
     const escaped = needles
         .filter((needle) => needle.length > 0)
         .map((needle) => needle.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"));
-    if (escaped.length === 0) return;
-    const pattern = new RegExp(escaped.join("|"), "g");
+    const generatedLabels = LABEL_CATALOGUE.map((entry) => entry.id.toUpperCase());
+    const generatedPattern = includeGeneratedPlaceholders
+        ? `\\[(?:${generatedLabels.join("|")})_\\d+\\]`
+        : "";
+    const alternatives = [...escaped, ...(generatedPattern ? [generatedPattern] : [])];
+    if (alternatives.length === 0) return;
+    const pattern = new RegExp(alternatives.join("|"), "g");
 
-    // Collect text nodes first: replacing a node invalidates the walker.
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
-    const nodes: Text[] = [];
-    let node = walker.nextNode();
-    while (node) {
-        nodes.push(node as Text);
-        node = walker.nextNode();
-    }
+    const paragraphs = Array.from(root.querySelectorAll("p"));
+    const containers: HTMLElement[] = paragraphs.length ? paragraphs : [root];
+    for (const paragraph of containers) {
+        const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+        const nodes: Array<{ node: Text; start: number; end: number }> = [];
+        let content = "";
+        let current = walker.nextNode() as Text | null;
+        while (current) {
+            const start = content.length;
+            content += current.textContent ?? "";
+            nodes.push({ node: current, start, end: content.length });
+            current = walker.nextNode() as Text | null;
+        }
 
-    for (const textNode of nodes) {
-        const content = textNode.textContent ?? "";
-        const fragment = document.createDocumentFragment();
-        let cursor = 0;
-        for (const match of content.matchAll(pattern)) {
+        const matches = Array.from(content.matchAll(pattern));
+        for (const match of matches.reverse()) {
             const start = match.index ?? 0;
-            if (start > cursor) {
-                fragment.append(document.createTextNode(content.slice(cursor, start)));
-            }
+            const end = start + match[0].length;
+            const startEntry = nodes.find((entry) => start >= entry.start && start < entry.end);
+            const endEntry = nodes.find((entry) => end > entry.start && end <= entry.end);
+            if (!startEntry || !endEntry) continue;
+
+            const range = document.createRange();
+            range.setStart(startEntry.node, start - startEntry.start);
+            range.setEnd(endEntry.node, end - endEntry.start);
             const mark = document.createElement("mark");
-            mark.className = "docx-marker";
-            mark.textContent = match[0];
-            fragment.append(mark);
-            cursor = start + match[0].length;
+            mark.className = `docx-marker${match[0] === activeNeedle ? " is-selected" : ""}`;
+            mark.append(range.extractContents());
+            range.insertNode(mark);
         }
-        if (cursor === 0) continue; // nothing matched
-        if (cursor < content.length) {
-            fragment.append(document.createTextNode(content.slice(cursor)));
-        }
-        textNode.replaceWith(fragment);
     }
 }

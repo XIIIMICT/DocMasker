@@ -291,38 +291,54 @@ def test_snils_review_proposal_preserves_invalid_checksum_status_and_locator() -
     assert main["node_ranges"] == [{"node_index": 0, "start": 0, "end": len(snils)}]
 
 
-def test_passport_review_proposal_exposes_context_and_structural_locator() -> None:
+@pytest.mark.parametrize("passport_runs", [("45 12 345678",), ("00-01", " № ", "000001")])
+def test_passport_review_proposal_exposes_context_and_structural_locator(passport_runs: tuple[str, ...]) -> None:
     source = _build_package()
     with zipfile.ZipFile(io.BytesIO(source)) as archive:
         entries = {name: archive.read(name) for name in archive.namelist()}
-    passport = "45 12 345678"
+    heading = "Паспорт РФ: "
+    passport = "".join(passport_runs)
+    runs = (heading + passport_runs[0], *passport_runs[1:])
+    runs_xml = "".join(f'<w:r><w:t xml:space="preserve">{run}</w:t></w:r>' for run in runs)
     entries["word/document.xml"] = entries["word/document.xml"].replace(
-        f"<w:t>{_PERSON}</w:t>".encode(), f"<w:t>Паспорт РФ: {passport}</w:t>".encode(), 1
+        f"<w:r><w:t>{_PERSON}</w:t></w:r>".encode(), runs_xml.encode(), 1
     )
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
         for name, payload in entries.items():
             archive.writestr(name, payload)
 
-    proposals, _coverage = review_docx_in_memory(buffer.getvalue(), RuleBasedMasker.for_labels(["passport_ru"]))
+    source = buffer.getvalue()
+    proposals, _coverage = review_docx_in_memory(source, RuleBasedMasker.for_labels(["passport_ru"]))
     main = next(item for item in proposals if item["part"] == "word/document.xml")
+    container_text = heading + passport
     assert main["text"] == passport
-    assert main["container_text"] == f"Паспорт РФ: {passport}"
+    assert main["container_text"] == container_text
     assert main["context_found"] is True
-    assert main["node_ranges"] == [{"node_index": 0, "start": 12, "end": 24}]
+    assert main["node_ranges"] == [
+        {"node_index": index, "start": len(heading) if index == 0 else 0, "end": len(run)}
+        for index, run in enumerate(runs)
+    ]
 
-    container_text = f"Паспорт РФ: {passport}"
     manual = locate_docx_review_selection(
-        buffer.getvalue(),
+        source,
         container_text=container_text,
         text=passport,
-        start=12,
-        end=24,
+        start=len(heading),
+        end=len(container_text),
         label="passport_ru",
     )
-    searched = search_docx_review_text(buffer.getvalue(), text=passport, label="passport_ru")
+    searched = search_docx_review_text(source, text=passport, label="passport_ru")
     assert manual["context_found"] is True
     assert searched[0]["context_found"] is True
+
+    masked, _entities, keys, _coverage = apply_docx_review_in_memory(source, [{**main, "accepted": True}])
+    assert heading + "[PASSPORT_RU_1]" in _all_text(masked)
+    placeholders = placeholders_from_document(parse_keys_yaml(keys.to_yaml()))
+    assert placeholders == {"[PASSPORT_RU_1]": passport}
+    restored, unused, _coverage = unmask_docx_in_memory(masked, placeholders)
+    assert unused == []
+    assert container_text in _all_text(restored)
 
 
 def test_bank_details_review_proposal_exposes_subtype() -> None:

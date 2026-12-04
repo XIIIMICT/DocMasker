@@ -34,6 +34,22 @@ def mask_archive(
     )
 
 
+def mask_xlsx_archive(
+    masked_xlsx: bytes,
+    keys_yaml: str,
+    base: str,
+    manifest: dict[str, Any],
+) -> bytes:
+    """Flat mask ZIP for Excel: masked workbook, keys and manifest."""
+    return _write_archive(
+        {
+            f"{base} (замаскированный).xlsx": masked_xlsx,
+            f"{base} (ключи демаскировки).yaml": keys_yaml.encode("utf-8"),
+            MANIFEST_NAME: json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"),
+        }
+    )
+
+
 def restore_archive(
     restored_docx: bytes,
     base: str,
@@ -43,6 +59,20 @@ def restore_archive(
     return _write_archive(
         {
             f"{base} (демаскированный).docx": restored_docx,
+            MANIFEST_NAME: json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"),
+        }
+    )
+
+
+def restore_xlsx_archive(
+    restored_xlsx: bytes,
+    base: str,
+    manifest: dict[str, Any],
+) -> bytes:
+    """Flat restore ZIP for Excel: restored workbook and manifest."""
+    return _write_archive(
+        {
+            f"{base} (демаскированный).xlsx": restored_xlsx,
             MANIFEST_NAME: json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"),
         }
     )

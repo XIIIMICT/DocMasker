@@ -57,8 +57,9 @@ export interface DocxReviewState {
 }
 
 export const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+export const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 export const TEXT_MIME = "text/plain";
-export const ACCEPTED_EXTENSIONS = [".docx", ".txt"] as const;
+export const ACCEPTED_EXTENSIONS = [".docx", ".txt", ".xlsx"] as const;
 /** localStorage key for the last active mode (persisted across reloads). */
 export const MODE_STORAGE_KEY = "docmasker.mode";
 
@@ -129,11 +130,12 @@ export function emptyModeState(): ModeState {
     };
 }
 
-export type FileKind = "docx" | "txt";
+export type FileKind = "docx" | "xlsx" | "txt";
 
 export function fileKind(file: File): FileKind | null {
     const name = file.name.toLowerCase();
     if (name.endsWith(".docx") || file.type === DOCX_MIME) return "docx";
+    if (name.endsWith(".xlsx") || file.type === XLSX_MIME) return "xlsx";
     if (name.endsWith(".txt") || file.type === TEXT_MIME) return "txt";
     return null;
 }

@@ -6,22 +6,24 @@ import {
     Checkbox,
     Chip,
     Description,
+    Dropdown,
     Input,
     Label,
-    ListBox,
     Menu,
     Popover,
-    Select,
     Tabs,
 } from "@heroui/react";
+import { Download, Key, NavArrowDown, Search } from "iconoir-react";
 import { useEffect, useMemo, useState } from "react";
 
+import { AcceptedProposalsToggle } from "@/features/masking/accepted-proposals-toggle";
 import {
     expandWordLeft,
     expandWordRight,
     shrinkWordLeft,
     shrinkWordRight,
 } from "@/features/masking/corrections";
+import { ReviewResultActions } from "@/features/masking/review-result-actions";
 import type { DocxReviewProposal, DocxReviewState } from "@/features/masking/types";
 import {
     searchReviewText,
@@ -29,13 +31,65 @@ import {
     type ReviewTextSelection,
 } from "@/shared/api/docx-review";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
-import { placeholdersFromKeys } from "@/shared/api/mask";
+import { keyEntries, placeholdersFromKeys } from "@/shared/api/mask";
 import {
     DocxViewer,
     type DocxReviewHighlight,
     type DocxReviewNavigationTarget,
 } from "@/shared/ui/docx-viewer";
-import { disabledProps } from "@/shared/ui/panes";
+
+function LabelMenu({
+    label,
+    value,
+    onChange,
+    includeAll = false,
+}: {
+    label: string;
+    value: string;
+    onChange: (value: string) => void;
+    includeAll?: boolean;
+}) {
+    const selectedKeys = useMemo(() => new Set([value]), [value]);
+    const title =
+        value === "all"
+            ? "Все типы"
+            : (LABEL_CATALOGUE.find((item) => item.id === value)?.title ?? value);
+
+    return (
+        <Dropdown>
+            <Button className="max-w-full" variant="tertiary" aria-label={`${label}. ${title}`}>
+                <span className="truncate">{title}</span>
+                <NavArrowDown className="text-muted" aria-hidden="true" />
+            </Button>
+            <Dropdown.Popover>
+                <Dropdown.Menu
+                    aria-label={label}
+                    selectedKeys={selectedKeys}
+                    selectionMode="single"
+                    disallowEmptySelection
+                    onSelectionChange={(keys) => {
+                        if (keys === "all") return;
+                        const [key] = keys;
+                        if (key !== undefined) onChange(String(key));
+                    }}
+                >
+                    {includeAll ? (
+                        <Dropdown.Item id="all" textValue="Все типы">
+                            <Dropdown.ItemIndicator />
+                            Все типы
+                        </Dropdown.Item>
+                    ) : null}
+                    {LABEL_CATALOGUE.map((item) => (
+                        <Dropdown.Item id={item.id} key={item.id} textValue={item.title}>
+                            <Dropdown.ItemIndicator />
+                            {item.title}
+                        </Dropdown.Item>
+                    ))}
+                </Dropdown.Menu>
+            </Dropdown.Popover>
+        </Dropdown>
+    );
+}
 
 function proposalLocation(item: DocxReviewProposal): string {
     const section =
@@ -87,9 +141,14 @@ export function DocxReviewWorkspace({
     onLabelChange,
     onMerge,
     onAcceptVisible,
+    onDownloadDocument,
+    onDownloadKeys,
+    onDownloadArchive,
+    onPrint,
+    onEmail,
     onManualAdd,
     onSearchAdd,
-    onCancel,
+    onChooseAnotherFile,
 }: {
     file: File;
     resultFile: Blob | null;
@@ -109,14 +168,19 @@ export function DocxReviewWorkspace({
     onLabelChange: (id: string, label: string) => boolean;
     onMerge: (id: string, otherId: string) => void;
     onAcceptVisible: () => void;
+    onDownloadDocument: () => void;
+    onDownloadKeys: () => void;
+    onDownloadArchive: () => void;
+    onPrint: () => void;
+    onEmail: () => void;
     onManualAdd: (selection: ReviewTextSelection, label: string) => Promise<void>;
     onSearchAdd: (
         candidates: ReviewCandidate[],
         label: string,
     ) => Promise<{ added: number; conflicts: number }>;
-    onCancel: () => void;
+    onChooseAnotherFile: () => void;
 }) {
-    const [previewMode, setPreviewMode] = useState<"source" | "result">("source");
+    const [previewMode, setPreviewMode] = useState<"source" | "result" | "keys">("source");
     const [stepOverride, setStepOverride] = useState<1 | 2 | 3 | null>(null);
     const [manualMenu, setManualMenu] = useState<ReviewTextSelection | null>(null);
     const [acceptedExpanded, setAcceptedExpanded] = useState(false);
@@ -146,8 +210,8 @@ export function DocxReviewWorkspace({
     const pending = proposals.filter((item) => item.decision === "pending").length;
     const activeStep: 1 | 2 | 3 = !review.loaded ? 1 : (stepOverride ?? (pending === 0 ? 3 : 2));
     const selectedIndex = selected ? proposals.findIndex((item) => item.id === selected.id) : -1;
-    // Step 3 always presents the final artifact and its preview-only highlights.
-    const showingResult = previewMode === "result" || activeStep === 3;
+    const showingKeys = previewMode === "keys";
+    const showingResult = previewMode === "result";
     function goToStep(step: 1 | 2 | 3) {
         if (step === 3 && pending > 0) return;
         setStepOverride(step);
@@ -191,6 +255,15 @@ export function DocxReviewWorkspace({
     // Preview-only: highlights the generated placeholders so the reviewer sees
     // exactly what masking produced. Never written into the downloaded DOCX.
     const resultPlaceholders = useMemo(() => placeholdersFromKeys(resultKeys), [resultKeys]);
+    const activeResultPlaceholder = useMemo(() => {
+        if (!selected) return null;
+        const prefix = `[${selected.label.toUpperCase()}_`;
+        return (
+            keyEntries(resultKeys).find(
+                ([placeholder, value]) => placeholder.startsWith(prefix) && value === selected.text,
+            )?.[0] ?? null
+        );
+    }, [resultKeys, selected]);
     const highlights = useMemo<DocxReviewHighlight[]>(
         () =>
             proposals.map((item) => ({
@@ -330,13 +403,12 @@ export function DocxReviewWorkspace({
         <main className="docx-review" aria-label="Рецензирование маскировки DOCX">
             <section className="docx-review__document">
                 <Card className="docx-review__document-card" variant="default">
-                    <header className="docx-review__document-toolbar">
+                    <Card.Header className="docx-review__document-toolbar">
                         <Tabs
                             className="docx-review__preview-tabs"
-                            selectedKey={showingResult ? "result" : "source"}
+                            selectedKey={previewMode}
                             onSelectionChange={(key) => {
-                                if (activeStep === 3) return;
-                                const nextMode = key as "source" | "result";
+                                const nextMode = key as "source" | "result" | "keys";
                                 setPreviewMode(nextMode);
                                 if (nextMode === "result" && !resultFile && !busy) onPrepare();
                             }}
@@ -351,26 +423,64 @@ export function DocxReviewWorkspace({
                                         <Tabs.Indicator />
                                         Итоговый DOCX
                                     </Tabs.Tab>
+                                    <Tabs.Tab id="keys" isDisabled={!resultKeys.trim() || busy}>
+                                        <Tabs.Indicator />
+                                        Ключи демаскировки
+                                    </Tabs.Tab>
                                 </Tabs.List>
                             </Tabs.ListContainer>
                         </Tabs>
-                        <Button size="sm" variant="ghost" onPress={onCancel}>
+                        <Button size="sm" variant="tertiary" onPress={onChooseAnotherFile}>
                             Выбрать другой файл
                         </Button>
-                    </header>
-                    {showingResult && !resultFile ? (
-                        <div className="docx-review__preview-pending" role="status">
-                            <strong>
+                    </Card.Header>
+                    {showingKeys ? (
+                        <section className="docx-review__keys-view">
+                            <Card variant="secondary" className="docx-review__keys-warning">
+                                <Key className="text-muted size-5 shrink-0" aria-hidden="true" />
+                                <Card.Header className="min-w-0 flex-1">
+                                    <Card.Title>Ключи содержат исходные значения</Card.Title>
+                                    <Card.Description>
+                                        {pending > 0
+                                            ? "Это предварительный набор. Скачать ключи можно после завершения проверки на шаге 3."
+                                            : "Храните YAML отдельно и передавайте только тем, кому нужно восстановить документ."}
+                                    </Card.Description>
+                                </Card.Header>
+                                <Button
+                                    size="sm"
+                                    variant="tertiary"
+                                    isDisabled={pending > 0 || busy || !resultKeys.trim()}
+                                    onPress={onDownloadKeys}
+                                >
+                                    <Download aria-hidden="true" /> Скачать YAML
+                                </Button>
+                            </Card>
+                            <pre
+                                className="docx-review__keys-content"
+                                aria-label="Ключи демаскировки YAML"
+                            >
+                                {resultKeys}
+                            </pre>
+                        </section>
+                    ) : showingResult && !resultFile ? (
+                        <Card
+                            variant="secondary"
+                            className="docx-review__preview-pending"
+                            role="status"
+                        >
+                            <Card.Description>
                                 {busy
                                     ? "Формируем актуальный предпросмотр…"
                                     : "Подготавливаем актуальный предпросмотр после изменения решений…"}
-                            </strong>
-                        </div>
+                            </Card.Description>
+                        </Card>
                     ) : (
                         <DocxViewer
                             blob={showingResult && resultFile ? resultFile : file}
                             surfaceRef={surfaceRef}
                             highlight={showingResult ? resultPlaceholders : []}
+                            highlightPlaceholders={showingResult && review.loaded}
+                            activeHighlight={showingResult ? activeResultPlaceholder : null}
                             reviewHighlights={
                                 !showingResult && review.loaded ? visibleHighlights : []
                             }
@@ -380,15 +490,18 @@ export function DocxReviewWorkspace({
                         />
                     )}
                     <Card.Footer className="docx-review__document-footer">
-                        {showingResult ? (
+                        {showingKeys ? (
+                            <span>Предпросмотр YAML-файла ключей демаскировки.</span>
+                        ) : showingResult ? (
                             <span>Предпросмотр точного DOCX, который будет скачан.</span>
                         ) : review.loaded && selected ? (
                             <>
                                 <Button
                                     size="sm"
-                                    variant="secondary"
+                                    variant="tertiary"
+                                    isIconOnly
                                     aria-label="Предыдущее предложение"
-                                    {...disabledProps(selectedIndex <= 0)}
+                                    isDisabled={selectedIndex <= 0}
                                     onPress={() =>
                                         selectProposal(
                                             proposals[selectedIndex - 1]?.id ?? selected.id,
@@ -402,9 +515,10 @@ export function DocxReviewWorkspace({
                                 </strong>
                                 <Button
                                     size="sm"
-                                    variant="secondary"
+                                    variant="tertiary"
+                                    isIconOnly
                                     aria-label="Следующее предложение"
-                                    {...disabledProps(selectedIndex >= proposals.length - 1)}
+                                    isDisabled={selectedIndex >= proposals.length - 1}
                                     onPress={() =>
                                         selectProposal(
                                             proposals[selectedIndex + 1]?.id ?? selected.id,
@@ -433,36 +547,32 @@ export function DocxReviewWorkspace({
                 <Card className="docx-review__sidebar-card" variant="default">
                     {!review.loaded ? (
                         <Card.Content className="docx-review__start">
-                            <Chip
-                                className="docx-review__step"
-                                size="sm"
-                                variant="soft"
-                                color="accent"
-                            >
+                            <Chip className="docx-review__step" size="sm" variant="soft">
                                 ШАГ 1 · ПРОВЕРКА
                             </Chip>
-                            <h1>Проверка обезличивания</h1>
-                            <p>
+                            <Card.Title>Проверка обезличивания</Card.Title>
+                            <Card.Description>
                                 Просмотрите каждое найденное место в документе и решите, что
                                 маскировать. Итоговый DOCX создастся только после проверки всех
                                 предложений.
-                            </p>
-                            <Checkbox
-                                className="docx-review__amount-option"
-                                variant="secondary"
-                                isSelected={review.includeAmounts}
-                                onChange={onIncludeAmounts}
-                            >
-                                <Checkbox.Content>
-                                    <Checkbox.Control className="docx-review__amount-control">
-                                        <Checkbox.Indicator />
-                                    </Checkbox.Control>
-                                    <Label>Суммы</Label>
-                                </Checkbox.Content>
-                                <Description>
-                                    Отдельная категория, включается только по вашему выбору.
-                                </Description>
-                            </Checkbox>
+                            </Card.Description>
+                            <Card variant="secondary">
+                                <Checkbox
+                                    className="docx-review__amount-option"
+                                    isSelected={review.includeAmounts}
+                                    onChange={onIncludeAmounts}
+                                >
+                                    <Checkbox.Content>
+                                        <Checkbox.Control className="docx-review__amount-control">
+                                            <Checkbox.Indicator />
+                                        </Checkbox.Control>
+                                        <Label>Суммы</Label>
+                                    </Checkbox.Content>
+                                    <Description>
+                                        Отдельная категория, включается только по вашему выбору.
+                                    </Description>
+                                </Checkbox>
+                            </Card>
                             {error ? (
                                 <Card
                                     variant="secondary"
@@ -475,12 +585,7 @@ export function DocxReviewWorkspace({
                                     {error}
                                 </Card>
                             ) : null}
-                            <Button
-                                variant="primary"
-                                fullWidth
-                                {...disabledProps(busy)}
-                                onPress={onStart}
-                            >
+                            <Button variant="primary" fullWidth isDisabled={busy} onPress={onStart}>
                                 {busy ? "Ищем предложения…" : "Начать проверку предложений"}
                             </Button>
                         </Card.Content>
@@ -488,123 +593,79 @@ export function DocxReviewWorkspace({
                         <>
                             {activeStep === 1 ? (
                                 <div className="docx-review__step-summary">
-                                    <Chip
-                                        className="docx-review__step"
-                                        size="sm"
-                                        variant="soft"
-                                        color="success"
-                                    >
+                                    <Chip className="docx-review__step" size="sm" variant="soft">
                                         ШАГ 1 · ПРОВЕРКА ЗАВЕРШЕНА
                                     </Chip>
-                                    <h1>Документ проверен</h1>
-                                    <p>
+                                    <Card.Title>Документ проверен</Card.Title>
+                                    <Card.Description>
                                         Найдено предложений: {proposals.length}. Настройка сумм:{" "}
                                         {review.includeAmounts ? "включена" : "выключена"}. Все
                                         решения сохранены.
-                                    </p>
+                                    </Card.Description>
                                 </div>
                             ) : null}
                             {activeStep === 2 ? (
                                 <>
-                                    <section
-                                        className={`docx-review__phase${pending === 0 ? " docx-review__phase--complete" : ""}`}
-                                        aria-live="polite"
-                                    >
-                                        <Chip
-                                            className="docx-review__step"
-                                            size="sm"
-                                            variant="soft"
-                                            color={pending === 0 ? "success" : "accent"}
-                                        >
-                                            <strong>
+                                    <Card className="docx-review__phase" variant="secondary">
+                                        <Card.Header className="gap-1">
+                                            <Chip
+                                                className="docx-review__step"
+                                                size="sm"
+                                                variant="soft"
+                                            >
                                                 ШАГ 2 · Проверка найденных чувствительных данных
-                                            </strong>
-                                        </Chip>
-                                        <div>
-                                            <p>
-                                                Просмотрите предложения и решите, какие фрагменты
-                                                обезличить.
-                                            </p>
-                                        </div>
-                                    </section>
+                                            </Chip>
+                                            <Card.Description>
+                                                Решите, какие фрагменты обезличить.
+                                            </Card.Description>
+                                        </Card.Header>
+                                    </Card>
                                     <div className="docx-review__list-head">
                                         <div>
-                                            <h1>Найдено: {proposals.length}</h1>
-                                            <span>
+                                            <Card.Title>Найдено: {proposals.length}</Card.Title>
+                                            <Card.Description>
                                                 {pending
                                                     ? `Осталось решить: ${pending}`
                                                     : "Все решения готовы"}
-                                            </span>
+                                            </Card.Description>
                                         </div>
-                                        <Select
-                                            className="docx-review__filter"
-                                            aria-label="Фильтр по типу"
-                                            selectedKey={review.filter}
-                                            onSelectionChange={(key) => onFilter(String(key))}
-                                        >
-                                            <Select.Trigger>
-                                                <Select.Value />
-                                                <Select.Indicator />
-                                            </Select.Trigger>
-                                            <Select.Popover>
-                                                <ListBox>
-                                                    <ListBox.Item id="all" textValue="Все типы">
-                                                        <Label>Все типы</Label>
-                                                        <ListBox.ItemIndicator />
-                                                    </ListBox.Item>
-                                                    {LABEL_CATALOGUE.map((label) => (
-                                                        <ListBox.Item
-                                                            id={label.id}
-                                                            key={label.id}
-                                                            textValue={label.title}
-                                                        >
-                                                            <Label>{label.title}</Label>
-                                                            <ListBox.ItemIndicator />
-                                                        </ListBox.Item>
-                                                    ))}
-                                                </ListBox>
-                                            </Select.Popover>
-                                        </Select>
+                                        <LabelMenu
+                                            label="Фильтр по типу"
+                                            value={review.filter}
+                                            onChange={onFilter}
+                                            includeAll
+                                        />
                                     </div>
                                     <Button
                                         className="docx-review__search-toggle"
-                                        variant="secondary"
+                                        variant="tertiary"
+                                        size="sm"
                                         aria-expanded={searchExpanded}
                                         aria-controls="docx-document-search"
                                         onPress={() => setSearchExpanded((expanded) => !expanded)}
                                     >
-                                        <svg
-                                            aria-hidden="true"
-                                            viewBox="0 0 24 24"
-                                            width="18"
-                                            height="18"
-                                            fill="none"
-                                            stroke="currentColor"
-                                            strokeWidth="2"
-                                            strokeLinecap="round"
-                                        >
-                                            <circle cx="11" cy="11" r="7" />
-                                            <path d="m20 20-4-4" />
-                                        </svg>
+                                        <Search className="text-muted" aria-hidden="true" />
                                         <span>Поиск по документу</span>
                                         {searchCandidates.length ? (
-                                            <span className="docx-review__search-count">
+                                            <Chip size="sm" variant="soft">
                                                 {searchCandidates.length}
-                                            </span>
+                                            </Chip>
                                         ) : null}
                                     </Button>
                                     {searchExpanded ? (
-                                        <section
+                                        <Card
                                             id="docx-document-search"
                                             className="docx-review__search"
+                                            variant="secondary"
+                                            role="region"
                                             aria-label="Поиск по документу"
                                         >
-                                            <div>
-                                                <strong>Искать по документу</strong>
-                                                <small>
+                                            <Card.Header>
+                                                <Card.Title>Искать по документу</Card.Title>
+                                                <Card.Description>
                                                     Найдёт все совпадения без учёта регистра.
-                                                </small>
-                                            </div>
+                                                </Card.Description>
+                                            </Card.Header>
                                             <Input
                                                 aria-label="Искать текст по документу"
                                                 placeholder="Например, Каштанов"
@@ -620,89 +681,66 @@ export function DocxReviewWorkspace({
                                                 }}
                                             />
                                             <div className="docx-review__search-controls">
-                                                <Select
-                                                    aria-label="Тип найденных совпадений"
-                                                    selectedKey={searchLabel}
-                                                    onSelectionChange={(key) => {
-                                                        setSearchLabel(String(key));
+                                                <LabelMenu
+                                                    label="Тип найденных совпадений"
+                                                    value={searchLabel}
+                                                    onChange={(value) => {
+                                                        setSearchLabel(value);
                                                         setSearchCandidates([]);
                                                         setSearchMessage("");
                                                     }}
-                                                >
-                                                    <Select.Trigger>
-                                                        <Select.Value />
-                                                        <Select.Indicator />
-                                                    </Select.Trigger>
-                                                    <Select.Popover>
-                                                        <ListBox>
-                                                            {LABEL_CATALOGUE.map((label) => (
-                                                                <ListBox.Item
-                                                                    id={label.id}
-                                                                    key={label.id}
-                                                                    textValue={label.title}
-                                                                >
-                                                                    <Label>{label.title}</Label>
-                                                                    <ListBox.ItemIndicator />
-                                                                </ListBox.Item>
-                                                            ))}
-                                                        </ListBox>
-                                                    </Select.Popover>
-                                                </Select>
+                                                />
                                                 <Button
                                                     variant="secondary"
-                                                    {...disabledProps(
-                                                        !searchText.trim() || searchBusy || busy,
-                                                    )}
+                                                    isDisabled={
+                                                        !searchText.trim() || searchBusy || busy
+                                                    }
                                                     onPress={() => void runDocumentSearch()}
                                                 >
                                                     {searchBusy ? "Ищем…" : "Найти"}
                                                 </Button>
                                             </div>
                                             {searchMessage ? (
-                                                <p
-                                                    className="docx-review__search-message"
-                                                    role="status"
-                                                >
+                                                <Card.Description role="status">
                                                     {searchMessage}
-                                                </p>
+                                                </Card.Description>
                                             ) : null}
                                             {searchCandidates.length ? (
                                                 <Button
                                                     variant="primary"
                                                     fullWidth
-                                                    {...disabledProps(
+                                                    isDisabled={
                                                         searchBusy ||
-                                                            busy ||
-                                                            searchResultLabel !== searchLabel,
-                                                    )}
+                                                        busy ||
+                                                        searchResultLabel !== searchLabel
+                                                    }
                                                     onPress={() => void maskSearchMatches()}
                                                 >
                                                     Маскировать все совпадения (
                                                     {searchCandidates.length})
                                                 </Button>
                                             ) : null}
-                                        </section>
-                                    ) : searchMessage ? (
-                                        <div className="docx-review__search-summary">
-                                            <p
-                                                className="docx-review__search-message"
-                                                role="status"
-                                            >
-                                                {searchMessage}
-                                            </p>
+                                        </Card>
+                                    ) : null}
+                                    {!searchExpanded && searchMessage ? (
+                                        <div className="docx-review__search-result">
+                                            <Card.Description role="status">
+                                                {searchCandidates.length
+                                                    ? `Найдено совпадений: ${searchCandidates.length}`
+                                                    : searchMessage}
+                                            </Card.Description>
                                             {searchCandidates.length ? (
                                                 <Button
-                                                    variant="primary"
-                                                    fullWidth
-                                                    {...disabledProps(
+                                                    size="sm"
+                                                    isDisabled={
                                                         searchBusy ||
-                                                            busy ||
-                                                            searchResultLabel !== searchLabel,
-                                                    )}
+                                                        busy ||
+                                                        searchResultLabel !== searchLabel
+                                                    }
+                                                    variant="primary"
                                                     onPress={() => void maskSearchMatches()}
                                                 >
-                                                    Маскировать все совпадения (
-                                                    {searchCandidates.length})
+                                                    Маскировать
                                                 </Button>
                                             ) : null}
                                         </div>
@@ -729,33 +767,13 @@ export function DocxReviewWorkspace({
                                                 className={`review-accepted-stack${acceptedExpanded ? " is-expanded" : ""}`}
                                                 role="listitem"
                                             >
-                                                <Button
-                                                    type="button"
-                                                    variant="secondary"
-                                                    className="review-accepted-stack__toggle"
-                                                    aria-expanded={acceptedExpanded}
-                                                    onPress={() =>
+                                                <AcceptedProposalsToggle
+                                                    count={accepted.length}
+                                                    expanded={acceptedExpanded}
+                                                    onToggle={() =>
                                                         setAcceptedExpanded((expanded) => !expanded)
                                                     }
-                                                >
-                                                    <Chip size="sm" variant="soft" color="success">
-                                                        ✓ {accepted.length}
-                                                    </Chip>
-                                                    <span className="review-accepted-stack__copy">
-                                                        <strong>Принятые предложения</strong>
-                                                        <small>
-                                                            {acceptedExpanded
-                                                                ? "Свернуть список"
-                                                                : "Показать список"}
-                                                        </small>
-                                                    </span>
-                                                    <span
-                                                        className="review-accepted-stack__chevron"
-                                                        aria-hidden="true"
-                                                    >
-                                                        {acceptedExpanded ? "⌃" : "⌄"}
-                                                    </span>
-                                                </Button>
+                                                />
                                             </div>
                                         ) : null}
                                         {displayed.map((item) => {
@@ -787,7 +805,7 @@ export function DocxReviewWorkspace({
                                                         if (
                                                             target instanceof Element &&
                                                             target.closest(
-                                                                "button, input, [role='combobox'], [role='option']",
+                                                                "button, input, [role='menu']",
                                                             )
                                                         ) {
                                                             return;
@@ -796,13 +814,14 @@ export function DocxReviewWorkspace({
                                                     }}
                                                 >
                                                     <Card
-                                                        className={`review-card review-card--${item.label} review-card--${item.decision}${isActive ? " is-selected" : ""}`}
+                                                        className={`review-card p-3 review-card--${item.label} review-card--${item.decision}${isActive ? " is-selected" : ""}`}
                                                         variant={isActive ? "secondary" : "default"}
                                                     >
                                                         <Card.Content className="review-card__content">
                                                             <Button
                                                                 className="review-card__select"
                                                                 variant="ghost"
+                                                                aria-expanded={isActive}
                                                                 onPress={() =>
                                                                     selectProposal(item.id)
                                                                 }
@@ -822,7 +841,7 @@ export function DocxReviewWorkspace({
                                                                     <span className="review-card__meta">
                                                                         <Chip
                                                                             size="sm"
-                                                                            variant="primary"
+                                                                            variant="soft"
                                                                             color={proposalColor(
                                                                                 item.label,
                                                                             )}
@@ -903,16 +922,10 @@ export function DocxReviewWorkspace({
                                                                         ) : null}
                                                                     </span>
                                                                 </span>
-                                                                <span
-                                                                    className="review-card__chevron"
+                                                                <NavArrowDown
+                                                                    className={`review-card__chevron${isActive ? " rotate-180" : ""}`}
                                                                     aria-hidden="true"
-                                                                >
-                                                                    {item.id ===
-                                                                        review.selectedId ||
-                                                                    item.id === featuredPending?.id
-                                                                        ? "⌃"
-                                                                        : "⌄"}
-                                                                </span>
+                                                                />
                                                             </Button>
                                                             {item.id === review.selectedId ||
                                                             item.id === featuredPending?.id ? (
@@ -926,13 +939,7 @@ export function DocxReviewWorkspace({
                                                                     <div className="review-card__actions">
                                                                         <Button
                                                                             size="sm"
-                                                                            className="review-card__accept"
-                                                                            variant={
-                                                                                item.decision ===
-                                                                                "accepted"
-                                                                                    ? "primary"
-                                                                                    : "secondary"
-                                                                            }
+                                                                            variant="primary"
                                                                             onPress={() =>
                                                                                 decide(
                                                                                     item.id,
@@ -944,13 +951,7 @@ export function DocxReviewWorkspace({
                                                                         </Button>
                                                                         <Button
                                                                             size="sm"
-                                                                            className="review-card__reject"
-                                                                            variant={
-                                                                                item.decision ===
-                                                                                "rejected"
-                                                                                    ? "danger-soft"
-                                                                                    : "secondary"
-                                                                            }
+                                                                            variant="danger-soft"
                                                                             onPress={() =>
                                                                                 decide(
                                                                                     item.id,
@@ -962,7 +963,7 @@ export function DocxReviewWorkspace({
                                                                         </Button>
                                                                         <Button
                                                                             size="sm"
-                                                                            variant="ghost"
+                                                                            variant="tertiary"
                                                                             aria-expanded={
                                                                                 item.editing
                                                                             }
@@ -978,7 +979,7 @@ export function DocxReviewWorkspace({
                                                                             <div className="review-card__adjust-row">
                                                                                 <Button
                                                                                     size="sm"
-                                                                                    variant="ghost"
+                                                                                    variant="tertiary"
                                                                                     onPress={() =>
                                                                                         adjust(
                                                                                             item,
@@ -993,7 +994,7 @@ export function DocxReviewWorkspace({
                                                                                 </Button>
                                                                                 <Button
                                                                                     size="sm"
-                                                                                    variant="ghost"
+                                                                                    variant="tertiary"
                                                                                     onPress={() =>
                                                                                         adjust(
                                                                                             item,
@@ -1008,7 +1009,7 @@ export function DocxReviewWorkspace({
                                                                                 </Button>
                                                                                 <Button
                                                                                     size="sm"
-                                                                                    variant="ghost"
+                                                                                    variant="tertiary"
                                                                                     onPress={() =>
                                                                                         adjust(
                                                                                             item,
@@ -1023,7 +1024,7 @@ export function DocxReviewWorkspace({
                                                                                 </Button>
                                                                                 <Button
                                                                                     size="sm"
-                                                                                    variant="ghost"
+                                                                                    variant="tertiary"
                                                                                     onPress={() =>
                                                                                         adjust(
                                                                                             item,
@@ -1052,65 +1053,33 @@ export function DocxReviewWorkspace({
                                                                                     {adjacent.text}»
                                                                                 </Button>
                                                                             ) : null}
-                                                                            <div className="review-card__type-editor">
-                                                                                <Select
-                                                                                    aria-label={`Тип для фрагмента ${item.text}`}
-                                                                                    selectedKey={
+                                                                            <Card
+                                                                                variant="default"
+                                                                                className="review-card__type-editor"
+                                                                            >
+                                                                                <LabelMenu
+                                                                                    label={`Тип для фрагмента ${item.text}`}
+                                                                                    value={
                                                                                         typeDraft
                                                                                     }
-                                                                                    onSelectionChange={(
-                                                                                        key,
+                                                                                    onChange={(
+                                                                                        label,
                                                                                     ) =>
                                                                                         setTypeChange(
                                                                                             {
                                                                                                 id: item.id,
-                                                                                                label: String(
-                                                                                                    key,
-                                                                                                ),
+                                                                                                label,
                                                                                             },
                                                                                         )
                                                                                     }
-                                                                                >
-                                                                                    <Select.Trigger>
-                                                                                        <Select.Value />
-                                                                                        <Select.Indicator />
-                                                                                    </Select.Trigger>
-                                                                                    <Select.Popover>
-                                                                                        <ListBox>
-                                                                                            {LABEL_CATALOGUE.map(
-                                                                                                (
-                                                                                                    label,
-                                                                                                ) => (
-                                                                                                    <ListBox.Item
-                                                                                                        id={
-                                                                                                            label.id
-                                                                                                        }
-                                                                                                        key={
-                                                                                                            label.id
-                                                                                                        }
-                                                                                                        textValue={
-                                                                                                            label.title
-                                                                                                        }
-                                                                                                    >
-                                                                                                        <Label>
-                                                                                                            {
-                                                                                                                label.title
-                                                                                                            }
-                                                                                                        </Label>
-                                                                                                        <ListBox.ItemIndicator />
-                                                                                                    </ListBox.Item>
-                                                                                                ),
-                                                                                            )}
-                                                                                        </ListBox>
-                                                                                    </Select.Popover>
-                                                                                </Select>
+                                                                                />
                                                                                 <Button
                                                                                     size="sm"
                                                                                     variant="primary"
-                                                                                    {...disabledProps(
+                                                                                    isDisabled={
                                                                                         typeDraft ===
-                                                                                            item.label,
-                                                                                    )}
+                                                                                        item.label
+                                                                                    }
                                                                                     onPress={() => {
                                                                                         if (
                                                                                             onLabelChange(
@@ -1136,7 +1105,7 @@ export function DocxReviewWorkspace({
                                                                                         ? ` Изменение применится ко всем ${matchingCount} совпадениям.`
                                                                                         : " Тип изменится только после подтверждения."}
                                                                                 </small>
-                                                                            </div>
+                                                                            </Card>
                                                                             <div className="review-card__range">
                                                                                 Фрагмент: «
                                                                                 {item.text}»
@@ -1153,41 +1122,33 @@ export function DocxReviewWorkspace({
                                     </div>
                                     <div className="docx-review__footer-actions">
                                         <Button
-                                            variant="secondary"
+                                            variant="tertiary"
                                             fullWidth
-                                            {...disabledProps(
+                                            isDisabled={
                                                 !filtered.some(
                                                     (item) => item.decision === "pending",
-                                                ),
-                                            )}
+                                                )
+                                            }
                                             onPress={acceptVisible}
                                         >
                                             Принять оставшиеся предложения
                                         </Button>
-                                        <p>
-                                            {pending
-                                                ? resultFile
-                                                    ? `Осталось проверить: ${pending}. В предварительном DOCX они показаны замаскированными; отклонённые останутся исходными.`
-                                                    : `Осталось проверить: ${pending}. Отклонённые фрагменты сохранятся в документе.`
-                                                : resultFile
-                                                  ? "Проверьте итоговый DOCX переключателем над документом."
-                                                  : "Все решения готовы. Сформируйте предпросмотр кнопкой в верхней панели."}
-                                        </p>
+                                        {pending > 0 && showingResult ? (
+                                            <Card.Description>
+                                                В предпросмотре видны и замены, которые ещё ждут
+                                                решения.
+                                            </Card.Description>
+                                        ) : null}
                                     </div>
                                 </>
                             ) : null}
                             {activeStep === 3 ? (
                                 <div className="docx-review__step-summary docx-review__step-summary--complete">
-                                    <Chip
-                                        className="docx-review__step"
-                                        size="sm"
-                                        variant="soft"
-                                        color="success"
-                                    >
+                                    <Chip className="docx-review__step" size="sm" variant="soft">
                                         ШАГ 3 · ИТОГОВЫЙ ДОКУМЕНТ
                                     </Chip>
-                                    <h1>Результат готов</h1>
-                                    <p>
+                                    <Card.Title>Результат готов</Card.Title>
+                                    <Card.Description>
                                         Принято:{" "}
                                         {
                                             proposals.filter((item) => item.decision === "accepted")
@@ -1198,42 +1159,49 @@ export function DocxReviewWorkspace({
                                             proposals.filter((item) => item.decision === "rejected")
                                                 .length
                                         }
-                                        . Просмотрите итоговый DOCX слева перед сохранением.
-                                    </p>
+                                        . Подсветка в предпросмотре останется только на экране.
+                                    </Card.Description>
+                                    <ReviewResultActions
+                                        format="DOCX"
+                                        ready={resultFile !== null && !busy}
+                                        hasKeys={Boolean(resultKeys.trim())}
+                                        showingResult={showingResult}
+                                        onDownloadDocument={onDownloadDocument}
+                                        onDownloadKeys={onDownloadKeys}
+                                        onDownloadArchive={onDownloadArchive}
+                                        onPrint={onPrint}
+                                        onEmail={onEmail}
+                                    />
                                 </div>
                             ) : null}
                             <nav
                                 className="docx-review__step-navigation"
                                 aria-label="Переход между шагами"
                             >
-                                {activeStep === 1 ? (
-                                    <>
-                                        <span className="docx-review__step-count">ШАГ 1 ИЗ 3</span>
-                                        <Button variant="primary" onPress={() => goToStep(2)}>
-                                            К шагу 2 <span aria-hidden="true">→</span>
-                                        </Button>
-                                    </>
-                                ) : activeStep === 2 ? (
-                                    <>
-                                        <Button variant="secondary" onPress={() => goToStep(1)}>
-                                            <span aria-hidden="true">←</span> Шаг 1
-                                        </Button>
-                                        <Button
-                                            variant="primary"
-                                            {...disabledProps(pending > 0)}
-                                            onPress={() => goToStep(3)}
-                                        >
-                                            Шаг 3 <span aria-hidden="true">→</span>
-                                        </Button>
-                                    </>
-                                ) : (
-                                    <>
-                                        <Button variant="secondary" onPress={() => goToStep(2)}>
-                                            <span aria-hidden="true">←</span> Шаг 2
-                                        </Button>
-                                        <span className="docx-review__step-count">ШАГ 3 ИЗ 3</span>
-                                    </>
-                                )}
+                                <Tabs
+                                    selectedKey={String(activeStep)}
+                                    onSelectionChange={(key) => {
+                                        if (key === "1" || key === "2" || key === "3") {
+                                            goToStep(Number(key) as 1 | 2 | 3);
+                                        }
+                                    }}
+                                >
+                                    <Tabs.ListContainer>
+                                        <Tabs.List aria-label="Шаги проверки DOCX">
+                                            {[1, 2, 3].map((step) => (
+                                                <Tabs.Tab
+                                                    key={step}
+                                                    id={String(step)}
+                                                    className="whitespace-nowrap"
+                                                    isDisabled={step === 3 && pending > 0}
+                                                >
+                                                    Шаг {step}
+                                                    <Tabs.Indicator />
+                                                </Tabs.Tab>
+                                            ))}
+                                        </Tabs.List>
+                                    </Tabs.ListContainer>
+                                </Tabs>
                             </nav>
                         </>
                     )}

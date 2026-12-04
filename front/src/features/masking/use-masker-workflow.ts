@@ -11,6 +11,7 @@ import {
     withLabel,
     type MaskedEntity,
 } from "@/features/masking/corrections";
+import { openReviewEmail } from "@/features/masking/review-email";
 import {
     emptyModeState,
     fileKind,
@@ -28,7 +29,11 @@ import {
 import { ACTIVE_JOB_KEY, cancelJob, type JobAccepted, waitForJob } from "@/shared/api/jobs";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { type MaskResponse, type UnmaskResponse, validateKeysYaml } from "@/shared/api/mask";
-import { unpackMaskArchive, unpackRestoreArchive } from "@/shared/api/mask-archive";
+import {
+    createMaskedDownloadArchive,
+    unpackMaskArchive,
+    unpackRestoreArchive,
+} from "@/shared/api/mask-archive";
 import {
     jobRestoreBundle,
     jobToMaskResponse,
@@ -113,8 +118,13 @@ export function useMaskerWorkflow() {
         unmask: emptyModeState(),
     }));
     const state = stateByMode[mode];
-    const update = (patch: Partial<ModeState>) =>
-        setStateByMode((current) => ({ ...current, [mode]: { ...current[mode], ...patch } }));
+    // Review requests can finish after the operator has left that document.
+    const update = (patch: Partial<ModeState>, sourceFile?: File) =>
+        setStateByMode((current) =>
+            sourceFile && sourceFile !== current[mode].selectedFile
+                ? current
+                : { ...current, [mode]: { ...current[mode], ...patch } },
+        );
 
     /** Remember the active job so Cancel and reload-resume can find it. */
     async function trackAccepted(response: Response): Promise<JobAccepted> {
@@ -450,7 +460,12 @@ export function useMaskerWorkflow() {
     async function applyFile(file: File) {
         const kind = fileKind(file);
         if (kind === null) {
-            update({ error: "Поддерживаются файлы .docx и .txt." });
+            update({ error: "Поддерживаются файлы Word (.docx), Excel (.xlsx) и .txt." });
+            return;
+        }
+        if (kind === "xlsx") {
+            resetResult();
+            update({ input: "", textBaseName: null, selectedFile: file, docxReview: null, error: null });
             return;
         }
         resetResult();
@@ -519,6 +534,27 @@ export function useMaskerWorkflow() {
         if (!hasText && !hasFile) return;
 
         if (hasFile) {
+            if (selectedFile && fileKind(selectedFile) === "xlsx") {
+                update({ busy: true });
+                try {
+                    const formData = new FormData();
+                    formData.append("file", selectedFile, selectedFile.name);
+                    const response = await fetch("/api/mask-file", { method: "POST", body: formData });
+                    if (!response.ok) throw new Error(await readErrorDetail(response));
+                    const bundle = await unpackMaskArchive(await response.blob());
+                    const keysYaml = await bundle.keys.text();
+                    update({
+                        maskedFile: { result: bundle.result, resultName: bundle.resultName, keys: bundle.keys, keysName: bundle.keysName },
+                        keys: keysYaml,
+                        stats: statsFromManifest(bundle.manifest),
+                    });
+                } catch (requestError) {
+                    update({ error: requestError instanceof Error ? requestError.message : "Не удалось выполнить маскирование Excel." });
+                } finally {
+                    finish();
+                }
+                return;
+            }
             if (docxReview === null) {
                 update({
                     docxReview: {
@@ -550,25 +586,31 @@ export function useMaskerWorkflow() {
                 decision: "pending",
                 editing: false,
             }));
-            update({
-                docxReview: {
-                    ...docxReview,
-                    loaded: true,
-                    proposals,
-                    selectedId: proposals[0]?.id ?? null,
+            update(
+                {
+                    docxReview: {
+                        ...docxReview,
+                        loaded: true,
+                        proposals,
+                        selectedId: proposals[0]?.id ?? null,
+                    },
+                    error: null,
                 },
-                error: null,
-            });
+                selectedFile,
+            );
             await buildReviewResult(selectedFile, proposals);
         } catch (requestError) {
-            update({
-                error:
-                    requestError instanceof Error
-                        ? requestError.message
-                        : "Не удалось получить предложения.",
-            });
+            update(
+                {
+                    error:
+                        requestError instanceof Error
+                            ? requestError.message
+                            : "Не удалось получить предложения.",
+                },
+                selectedFile,
+            );
         } finally {
-            update({ busy: false });
+            update({ busy: false }, selectedFile);
         }
     }
 
@@ -633,8 +675,10 @@ export function useMaskerWorkflow() {
         if (docxReview) update({ docxReview: { ...docxReview, includeAmounts } });
     }
 
-    function onReviewCancel() {
-        update({ docxReview: null, error: null });
+    function onReviewExit() {
+        setStateByMode((current) => ({ ...current, mask: emptyModeState() }));
+        dragDepth.current = 0;
+        if (fileInputRef.current) fileInputRef.current.value = "";
     }
 
     function onReviewRange(id: string, start: number, end: number) {
@@ -798,25 +842,31 @@ export function useMaskerWorkflow() {
                 decision: "pending",
                 editing: false,
             };
-            update({
-                docxReview: {
-                    ...docxReview,
-                    proposals: [...docxReview.proposals, proposal],
-                    selectedId: proposal.id,
+            update(
+                {
+                    docxReview: {
+                        ...docxReview,
+                        proposals: [...docxReview.proposals, proposal],
+                        selectedId: proposal.id,
+                    },
+                    maskedFile: null,
+                    keys: "",
+                    stats: null,
                 },
-                maskedFile: null,
-                keys: "",
-                stats: null,
-            });
+                selectedFile,
+            );
         } catch (requestError) {
-            update({
-                error:
-                    requestError instanceof Error
-                        ? requestError.message
-                        : "Не удалось добавить выделение в предложения.",
-            });
+            update(
+                {
+                    error:
+                        requestError instanceof Error
+                            ? requestError.message
+                            : "Не удалось добавить выделение в предложения.",
+                },
+                selectedFile,
+            );
         } finally {
-            update({ busy: false });
+            update({ busy: false }, selectedFile);
         }
     }
 
@@ -876,7 +926,7 @@ export function useMaskerWorkflow() {
         try {
             await buildReviewResult(selectedFile, proposals);
         } finally {
-            update({ busy: false });
+            update({ busy: false }, selectedFile);
         }
         return { added, conflicts };
     }
@@ -889,20 +939,23 @@ export function useMaskerWorkflow() {
         const archive = await applyReviewDecisions(file, previewDecisions);
         const bundle = await unpackMaskArchive(archive);
         const keysYaml = await bundle.keys.text();
-        update({
-            maskedFile: {
-                result: bundle.result,
-                resultName: bundle.resultName,
-                keys: bundle.keys,
-                keysName: bundle.keysName,
+        update(
+            {
+                maskedFile: {
+                    result: bundle.result,
+                    resultName: bundle.resultName,
+                    keys: bundle.keys,
+                    keysName: bundle.keysName,
+                },
+                keys: keysYaml,
+                stats: statsFromManifest(bundle.manifest),
+                corrections: null,
+                correctionBaseline: null,
+                selectedEntityId: null,
+                selection: null,
             },
-            keys: keysYaml,
-            stats: statsFromManifest(bundle.manifest),
-            corrections: null,
-            correctionBaseline: null,
-            selectedEntityId: null,
-            selection: null,
-        });
+            file,
+        );
     }
 
     async function onReviewPrepare() {
@@ -911,14 +964,17 @@ export function useMaskerWorkflow() {
         try {
             await buildReviewResult(selectedFile, docxReview.proposals);
         } catch (requestError) {
-            update({
-                error:
-                    requestError instanceof Error
-                        ? requestError.message
-                        : "Не удалось создать итоговый DOCX.",
-            });
+            update(
+                {
+                    error:
+                        requestError instanceof Error
+                            ? requestError.message
+                            : "Не удалось создать итоговый DOCX.",
+                },
+                selectedFile,
+            );
         } finally {
-            update({ busy: false });
+            update({ busy: false }, selectedFile);
         }
     }
 
@@ -930,7 +986,6 @@ export function useMaskerWorkflow() {
             docxReview.proposals.some((item) => item.decision === "pending")
         )
             return;
-        update({ docxReview: null, error: null });
         downloadBlob(maskedFile.result, maskedFile.resultName);
     }
 
@@ -948,11 +1003,7 @@ export function useMaskerWorkflow() {
             docxReview.proposals.some((item) => item.decision === "pending")
         )
             return;
-        const subject = encodeURIComponent(`Итоговый DOCX — ${selectedFile.name}`);
-        const body = encodeURIComponent(
-            `Здравствуйте,\n\nПожалуйста, приложите к письму скачанный файл «${maskedFile.resultName}».\n\nС уважением,`,
-        );
-        window.open(`mailto:?subject=${subject}&body=${body}`, "_blank");
+        openReviewEmail("DOCX", selectedFile.name, maskedFile.resultName);
         downloadBlob(maskedFile.result, maskedFile.resultName);
     }
 
@@ -1178,6 +1229,35 @@ export function useMaskerWorkflow() {
         );
     }
 
+    async function downloadMaskArchive() {
+        if (!canDownloadResult || !canDownloadKeys) return;
+        const base = textBaseName ?? "текст";
+        const bundle = maskedFile
+            ? maskedFile
+            : {
+                  result: new Blob([result], {
+                      type: "text/plain;charset=utf-8",
+                  }),
+                  resultName: `${base} (замаскированный).txt`,
+                  keys: new Blob([keys], { type: "application/yaml;charset=utf-8" }),
+                  keysName: `${base} (ключи демаскировки).yaml`,
+              };
+        try {
+            const archive = await createMaskedDownloadArchive(bundle);
+            const documentBase =
+                bundle.resultName
+                    .split(/[\\/]/)
+                    .at(-1)
+                    ?.replace(/\.[^.]+$/, "") || "замаскированный документ";
+            downloadBlob(archive, `${documentBase} (документ и ключи).zip`);
+        } catch {
+            update(
+                { error: "Не удалось подготовить архив для скачивания." },
+                selectedFile ?? undefined,
+            );
+        }
+    }
+
     /** Drag-and-drop props shared by the input panes (both modes). */
     const drag: DragHandlers = { dragging, onDragEnter, onDragOver, onDragLeave, onDrop };
 
@@ -1231,6 +1311,7 @@ export function useMaskerWorkflow() {
         onModeChange,
         input,
         selectedFile,
+        maskingFile: stateByMode.mask.selectedFile,
         docxReview,
         startDocxReview,
         onReviewPrepare,
@@ -1248,7 +1329,7 @@ export function useMaskerWorkflow() {
         onReviewPrint,
         onReviewEmail,
         onReviewIncludeAmounts,
-        onReviewCancel,
+        onReviewExit,
         inFileMode,
         busy,
         activeJob,
@@ -1295,6 +1376,7 @@ export function useMaskerWorkflow() {
         canDownloadRestored,
         downloadResult,
         downloadKeys,
+        downloadMaskArchive,
         downloadRestored,
         inputTextRef,
         resultTextRef,

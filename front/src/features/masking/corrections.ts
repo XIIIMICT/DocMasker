@@ -229,7 +229,7 @@ function isWord(char: string | undefined): boolean {
 }
 
 /** Extend the start to include one more word from the original text. */
-export function expandWordLeft(input: string, range: TextRange): TextRange {
+export function expandWordLeft(input: string | readonly string[], range: TextRange): TextRange {
     let start = range.start;
     while (start > 0 && !isWord(input[start - 1])) start--;
     if (start <= 0) return range;
@@ -238,7 +238,7 @@ export function expandWordLeft(input: string, range: TextRange): TextRange {
 }
 
 /** Extend the end to include one more word from the original text. */
-export function expandWordRight(input: string, range: TextRange): TextRange {
+export function expandWordRight(input: string | readonly string[], range: TextRange): TextRange {
     let end = range.end;
     while (end < input.length && !isWord(input[end])) end++;
     if (end >= input.length) return range;
@@ -247,7 +247,7 @@ export function expandWordRight(input: string, range: TextRange): TextRange {
 }
 
 /** Drop the leftmost word; keep the range unchanged when only one word remains. */
-export function shrinkWordLeft(input: string, range: TextRange): TextRange {
+export function shrinkWordLeft(input: string | readonly string[], range: TextRange): TextRange {
     let start = range.start;
     while (start < range.end && !isWord(input[start])) start++;
     while (start < range.end && isWord(input[start])) start++;
@@ -256,7 +256,7 @@ export function shrinkWordLeft(input: string, range: TextRange): TextRange {
 }
 
 /** Drop the rightmost word; keep the range unchanged when only one word remains. */
-export function shrinkWordRight(input: string, range: TextRange): TextRange {
+export function shrinkWordRight(input: string | readonly string[], range: TextRange): TextRange {
     let end = range.end;
     while (end > range.start && !isWord(input[end - 1])) end--;
     while (end > range.start && isWord(input[end - 1])) end--;

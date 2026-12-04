@@ -1,6 +1,8 @@
 """Pydantic schemas for the masking API (Phase 4)."""
 
-from pydantic import BaseModel, Field
+from typing import Literal
+
+from pydantic import BaseModel, ConfigDict, Field
 
 
 class MaskRequest(BaseModel):
@@ -89,6 +91,17 @@ class ReviewDecision(BaseModel):
     start: int = Field(ge=0)
     end: int = Field(gt=0)
     accepted: bool
+
+
+class XlsxAssignment(BaseModel):
+    """An operator-selected data type for one worksheet row or column."""
+
+    model_config = ConfigDict(extra="forbid")
+
+    sheet: str = Field(min_length=1)
+    axis: Literal["row", "column"]
+    index: int = Field(strict=True, ge=1)
+    label: str = Field(min_length=1)
 
 
 class UnmaskRequest(BaseModel):

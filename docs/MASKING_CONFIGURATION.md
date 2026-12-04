@@ -212,15 +212,20 @@ The control-number algorithm follows the [FNS description](https://www.nalog.gov
 
 ### Паспорт РФ
 
-`passport_ru` («Паспорт РФ») finds ten ASCII digits, allowing one optional
-space, tab, non-breaking/narrow non-breaking space, or hyphen between digits.
-It preserves the exact match and source offsets. As there is no checksum, all
-format matches are masked, including values without nearby passport wording.
-The review proposal's `context_found` flag is true when `паспорт`, `серия`,
-`номер`, or `паспортные данные` appears within 60 characters of the value; it
-is a context hint, not a probability and does not change masking. Phone
-detection runs before this detector, so recognized phone numbers retain the
-phone category.
+`passport_ru` («Паспорт РФ») finds a four-digit series and six-digit number.
+Digits can be contiguous or separated by a space, tab, non-breaking space,
+narrow non-breaking space or hyphen. The separator between series and number
+can also contain `№` or `номер`, as in `Паспорт РФ: 00-01 № 000001` and
+`серия 00-01, номер: 000001`. The exact substring from the first series digit
+through the last number digit becomes one `[PASSPORT_RU_N]` placeholder. The
+keys preserve the original punctuation and spaces for restoration.
+
+All format matches are masked, including values without passport wording.
+The review's `context_found` flag reports whether `паспорт`, `серия`, `номер`,
+or `паспортные данные` appears within 60 characters of the value. When a phone
+matches the same span, the phone label takes precedence. Set
+`MASKING_RULESET_VERSION=2` when deploying this rule to invalidate cached
+results from the previous version.
 
 ### Банковские реквизиты
 

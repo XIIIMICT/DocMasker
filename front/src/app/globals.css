@@ -1,4 +1,5 @@
 @import "tailwindcss";
+
 @import "@heroui/styles";
 
 @theme {
@@ -13,80 +14,102 @@
 .default,
 [data-theme="light"],
 [data-theme="default"] {
-    --accent: oklch(57% 0.205 255);
-    --accent-foreground: oklch(99.11% 0 0);
-    --background: oklch(97.4% 0.009 255);
-    --border: oklch(86.5% 0.018 255);
-    --danger: oklch(58% 0.22 25);
-    --danger-foreground: oklch(99.11% 0 0);
-    --default: oklch(94.5% 0.012 255);
-    --default-foreground: oklch(22% 0.018 255);
+    --accent: oklch(0.6204 0.195 253.83);
+    --accent-foreground: oklch(0.9911 0 0);
+    --background: oklch(0.9702 0 0);
+    --border: oklch(90% 0.004 286.32);
+    --danger: oklch(0.6532 0.2328 25.74);
+    --danger-foreground: oklch(0.9911 0 0);
+    --default: oklch(94% 0.001 286.375);
+    --default-foreground: oklch(0.2103 0.0059 285.89);
     --field-background: oklch(100% 0 0);
-    --field-border: transparent;
-    --field-foreground: oklch(22% 0.018 255);
-    --field-placeholder: oklch(42% 0.018 255);
-    --focus: oklch(57% 0.205 255);
-    --foreground: oklch(22% 0.018 255);
-    --muted: oklch(42% 0.018 255);
+    --field-border: var(--border);
+    --field-foreground: oklch(0.2103 0.0059 285.89);
+    --field-placeholder: oklch(0.5517 0.0138 285.94);
+    --focus: var(--accent);
+    --foreground: oklch(0.2103 0.0059 285.89);
+    --muted: oklch(0.5517 0.0138 285.94);
     --overlay: oklch(100% 0 0);
-    --overlay-foreground: oklch(22% 0.018 255);
-    --scrollbar: oklch(78% 0.018 255);
+    --overlay-foreground: var(--foreground);
+    --scrollbar: color-mix(in oklch, var(--foreground) 15%, transparent);
     --segment: oklch(100% 0 0);
-    --segment-foreground: oklch(22% 0.018 255);
-    --separator: oklch(89% 0.014 255);
-    --success: oklch(64% 0.19 148);
-    --success-foreground: oklch(16% 0.02 148);
+    --segment-foreground: var(--foreground);
+    --separator: oklch(92% 0.004 286.32);
+    --success: oklch(0.7329 0.1935 150.81);
+    --success-foreground: oklch(0.2103 0.0059 285.89);
+    --success-subtle: color-mix(in oklab, var(--success) 15%, transparent);
+    --success-border: color-mix(in oklab, var(--success) 42%, var(--border));
     --surface: oklch(100% 0 0);
-    --surface-foreground: oklch(22% 0.018 255);
-    --surface-secondary: oklch(95.5% 0.012 255);
-    --surface-secondary-foreground: oklch(22% 0.018 255);
-    --surface-tertiary: oklch(92.5% 0.018 255);
-    --surface-tertiary-foreground: oklch(22% 0.018 255);
-    --warning: oklch(78% 0.16 68);
-    --warning-foreground: oklch(20% 0.035 55);
+    --surface-foreground: var(--foreground);
+    --surface-secondary: oklch(0.9524 0.0013 286.37);
+    --surface-secondary-foreground: var(--foreground);
+    --surface-tertiary: oklch(0.9373 0.0013 286.37);
+    --surface-tertiary-foreground: var(--foreground);
+    --warning: oklch(0.7819 0.1585 72.33);
+    --warning-foreground: var(--foreground);
+    --warning-subtle: color-mix(in oklab, var(--warning) 15%, transparent);
+    --warning-border: color-mix(in oklab, var(--warning) 42%, var(--border));
+    --danger-subtle: color-mix(in oklab, var(--danger) 15%, transparent);
+    --danger-border: color-mix(in oklab, var(--danger) 42%, var(--border));
+    --accent-subtle: color-mix(in oklab, var(--accent) 15%, transparent);
+    --accent-border: color-mix(in oklab, var(--accent) 42%, var(--border));
+    --review-highlight: var(--warning-soft, color-mix(in oklab, var(--warning) 15%, transparent));
+    --review-highlight-border: var(--warning);
 
     --text: var(--foreground);
     --text-secondary: var(--muted);
     --text-tertiary: var(--muted);
 
     --radius: 0.5rem;
-    --field-radius: 1rem;
+    --radius-card: var(--radius);
+    --radius-panel: calc(var(--radius) * 1.5);
+    --field-radius: calc(var(--radius) * 1.5);
 }
 
 .dark,
 [data-theme="dark"] {
     color-scheme: dark;
-    --accent: oklch(70% 0.16 252);
-    --accent-foreground: oklch(99% 0 0);
-    --background: oklch(13% 0.014 255);
-    --border: oklch(32% 0.022 255);
-    --danger: oklch(66% 0.19 25);
-    --danger-foreground: oklch(18% 0.025 25);
-    --default: oklch(28% 0.018 255);
-    --default-foreground: oklch(99% 0 0);
-    --field-background: oklch(21% 0.016 255);
-    --field-border: transparent;
-    --field-foreground: oklch(99% 0 0);
-    --field-placeholder: oklch(76% 0.012 255);
-    --focus: oklch(70% 0.16 252);
-    --foreground: oklch(98% 0.006 255);
-    --muted: oklch(78% 0.012 255);
-    --overlay: oklch(22% 0.018 255);
-    --overlay-foreground: oklch(98% 0.006 255);
-    --scrollbar: oklch(62% 0.02 255);
-    --segment: oklch(36% 0.022 255);
-    --segment-foreground: oklch(98% 0.006 255);
-    --separator: oklch(31% 0.02 255);
-    --success: oklch(72% 0.17 148);
-    --success-foreground: oklch(17% 0.025 148);
-    --surface: oklch(21% 0.016 255);
-    --surface-foreground: oklch(98% 0.006 255);
-    --surface-secondary: oklch(25% 0.018 255);
-    --surface-secondary-foreground: oklch(98% 0.006 255);
-    --surface-tertiary: oklch(29% 0.022 255);
-    --surface-tertiary-foreground: oklch(98% 0.006 255);
-    --warning: oklch(82% 0.14 72);
-    --warning-foreground: oklch(20% 0.035 55);
+    --accent: oklch(0.6204 0.195 253.83);
+    --accent-foreground: oklch(0.9911 0 0);
+    --background: oklch(12% 0.005 285.823);
+    --border: oklch(39% 0.004 286.14);
+    --danger: oklch(0.6532 0.2328 25.74);
+    --danger-foreground: oklch(0.9911 0 0);
+    --default: oklch(0.257 0.0037 286.14);
+    --default-foreground: oklch(0.9911 0 0);
+    --field-background: oklch(0.2103 0.0059 285.89);
+    --field-border: var(--border);
+    --field-foreground: oklch(0.9911 0 0);
+    --field-placeholder: oklch(70.5% 0.015 286.067);
+    --focus: var(--accent);
+    --foreground: oklch(0.9911 0 0);
+    --muted: oklch(70.5% 0.015 286.067);
+    --overlay: oklch(0.2103 0.0059 285.89);
+    --overlay-foreground: var(--foreground);
+    --scrollbar: color-mix(in oklch, var(--foreground) 15%, transparent);
+    --segment: oklch(0.2103 0.0059 285.89);
+    --segment-foreground: var(--foreground);
+    --separator: oklch(39% 0.004 286.14);
+    --success: oklch(0.7329 0.1935 150.81);
+    --success-foreground: oklch(0.2103 0.0059 285.89);
+    --success-subtle: color-mix(in oklab, var(--success) 15%, transparent);
+    --success-border: color-mix(in oklab, var(--success) 42%, var(--border));
+    --surface: oklch(0.2103 0.0059 285.89);
+    --surface-foreground: var(--foreground);
+    --surface-secondary: oklch(0.257 0.0037 286.14);
+    --surface-secondary-foreground: var(--foreground);
+    --surface-tertiary: oklch(0.2721 0.0024 247.91);
+    --surface-tertiary-foreground: var(--foreground);
+    --warning: oklch(0.7819 0.1585 72.33);
+    --warning-foreground: var(--foreground);
+    --warning-subtle: color-mix(in oklab, var(--warning) 15%, transparent);
+    --warning-border: color-mix(in oklab, var(--warning) 42%, var(--border));
+    --danger-subtle: color-mix(in oklab, var(--danger) 15%, transparent);
+    --danger-border: color-mix(in oklab, var(--danger) 42%, var(--border));
+    --accent-subtle: color-mix(in oklab, var(--accent) 15%, transparent);
+    --accent-border: color-mix(in oklab, var(--accent) 42%, var(--border));
+    --review-highlight: color-mix(in oklab, var(--warning) 22%, transparent);
+    --review-highlight-border: var(--warning);
 }
 
 /* NextThemesProvider: плавная смена темы */
@@ -108,6 +131,7 @@ html {
 /* Two slots: the brand (with the mode switcher inside it) on the left and the
    theme switcher pushed to the right edge. */
 .app-header {
+    position: relative;
     z-index: 20;
     display: flex;
     min-height: 4.2rem;
@@ -122,6 +146,16 @@ html {
 .app-header .brand {
     min-width: 0;
     align-self: center;
+}
+
+.app-header--upload {
+    max-height: none;
+    flex-wrap: wrap;
+    row-gap: 0.25rem;
+}
+
+.app-header--upload .brand {
+    flex: none;
 }
 
 /* Right-aligned header slot (theme switcher + support link). */
@@ -216,61 +250,6 @@ html {
     text-decoration: none;
 }
 
-/* Mode dropdown trigger inside the brand: the mode name, styled like the app
-   name (`brand__name`) but muted, and the only part that is clickable. */
-.brand__edition {
-    color: var(--muted);
-    font-size: 1.65rem;
-    font-weight: 760;
-    line-height: 1;
-    letter-spacing: -0.04em;
-}
-
-.brand__edition--button {
-    height: auto;
-    min-width: 0;
-    padding: 0;
-    color: var(--muted);
-    font-size: 1.65rem;
-    font-weight: 760;
-    line-height: 1;
-    letter-spacing: -0.04em;
-}
-
-.brand__edition--button,
-.brand__edition--button:hover,
-.brand__edition--button[data-hover],
-.brand__edition--button[data-focus-visible],
-.brand__edition--button[data-pressed] {
-    background: transparent;
-    box-shadow: none;
-}
-
-.brand__edition--compact,
-.brand__edition--compact:hover,
-.brand__edition--compact[data-hover],
-.brand__edition--compact[data-focus-visible],
-.brand__edition--compact[data-pressed] {
-    display: inline-flex;
-    width: 2.15rem;
-    min-width: 2.15rem;
-    height: 2.15rem;
-    align-items: center;
-    justify-content: center;
-    padding: 0.4rem;
-    border-radius: 0.65rem;
-    border: 1px solid var(--border);
-    background: var(--default);
-    color: var(--foreground);
-    font-size: 1.1rem;
-    letter-spacing: 0;
-}
-
-.brand__edition--compact svg {
-    width: 1.25rem;
-    height: 1.25rem;
-}
-
 /* Theme switcher: icon-only HeroUI Tabs (see `theme-switcher.tsx`). */
 .theme-tabs {
     gap: 0;
@@ -309,10 +288,10 @@ html {
 }
 
 .brand__dog {
-    width: 6.2rem;
-    height: 3.1rem;
+    width: 3.2rem;
+    height: 3.2rem;
     flex: none;
-    border-radius: 0.18rem;
+    border-radius: 50%;
     object-fit: contain;
 }
 
@@ -351,20 +330,11 @@ html {
 .docx-review__step-navigation {
     display: flex;
     flex: none;
-    justify-content: space-between;
+    justify-content: center;
     align-items: center;
     gap: 0.75rem;
-    padding: 0.9rem 1rem 1rem;
-    border-top: 1px solid var(--border-subtle);
-    background: var(--surface);
-    z-index: 1;
-}
-
-.docx-review__step-count {
-    color: var(--text-secondary);
-    font-size: 0.78rem;
-    font-weight: 700;
-    letter-spacing: 0.04em;
+    padding: 0.65rem 1rem;
+    border-top: 1px solid var(--separator);
 }
 
 .docx-review__step-summary {
@@ -374,21 +344,77 @@ html {
     padding: 1.1rem;
 }
 
-.docx-review__step-summary h1 {
-    margin: 0;
-}
-
-.docx-review__step-summary p {
-    margin: 0 0 0.35rem;
-    color: var(--text-secondary);
-    line-height: 1.5;
-}
-
 .docx-review__step-summary--complete {
+    min-height: 0;
+    flex: 1;
     margin: 1rem;
-    border: 1px solid var(--success-border, #86c9a6);
-    border-radius: var(--radius-large, 1.25rem);
-    background: var(--success-subtle, #edf9f1);
+    overflow-y: auto;
+}
+
+.review-result__downloads {
+    display: grid;
+    gap: 0.55rem;
+    margin-top: 0.25rem;
+}
+
+.review-result__download-card.button {
+    min-height: 3rem;
+    height: auto;
+    justify-content: flex-start;
+    padding-block: 0.6rem;
+    text-align: left;
+    white-space: normal;
+}
+
+.review-result__download-copy {
+    display: flex;
+    min-width: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.18rem;
+}
+
+.review-result__post-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.5rem;
+    padding-top: 0.65rem;
+    border-top: 1px solid var(--separator);
+}
+
+.docx-review__keys-view {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    gap: 0.75rem;
+    overflow: hidden;
+}
+
+.docx-review__keys-warning {
+    flex-direction: row;
+    align-items: center;
+    flex-wrap: wrap;
+}
+
+.docx-review__keys-content {
+    min-height: 0;
+    flex: 1;
+    overflow: auto;
+    margin: 0;
+    padding: 1.15rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-card);
+    background: var(--surface);
+    color: var(--foreground);
+    font-family: var(--font-mono, ui-monospace), monospace;
+    font-size: 0.86rem;
+    line-height: 1.65;
+    tab-size: 2;
+    user-select: text;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
 }
 
 .masker-body {
@@ -406,6 +432,270 @@ html {
     flex: 1;
     grid-template-columns: 1fr 1fr;
     gap: 1rem;
+}
+
+.xlsx-review {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+    overflow: visible;
+}
+
+.xlsx-review__stage {
+    display: flex;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+}
+
+.xlsx-review__layout {
+    display: grid;
+    min-height: 0;
+    flex: 1;
+    grid-template-columns: minmax(0, 2fr) minmax(18rem, 1fr);
+    gap: 0.75rem;
+}
+
+.xlsx-review__step-control {
+    position: relative;
+    width: clamp(20rem, 34vw, 32rem);
+    flex: 0 1 32rem;
+    padding-top: 0.35rem;
+}
+
+.xlsx-review__step-card {
+    overflow: visible;
+}
+
+.xlsx-review__step-track,
+.xlsx-review__step-track [role="tablist"] {
+    width: 100%;
+}
+
+.xlsx-review__step-track [role="tablist"] {
+    display: flex;
+}
+
+.xlsx-review__step-tab {
+    min-width: 0;
+    flex: 1 1 0;
+    justify-content: center;
+    padding-top: 0.35rem;
+    white-space: nowrap;
+}
+
+.xlsx-review__dog-position {
+    position: absolute;
+    z-index: 1;
+    top: -2.35rem;
+    width: 5.3rem;
+    height: 3.55rem;
+    transform: translateX(-50%);
+    pointer-events: none;
+    transition: left 520ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.xlsx-review__dog-position img {
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    filter: drop-shadow(0 2px 2px color-mix(in oklch, var(--foreground) 22%, transparent));
+    animation: kashtanka-hop 720ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.xlsx-review__dog-position.is-backward img {
+    transform: scaleX(-1);
+}
+
+.xlsx-review__paw-trail {
+    position: absolute;
+    z-index: 1;
+    top: 0.15rem;
+    display: flex;
+    align-items: center;
+    justify-content: space-around;
+    pointer-events: none;
+}
+
+.xlsx-review__paw {
+    width: 0.95rem;
+    height: 0.95rem;
+    color: #705239;
+    filter: drop-shadow(0 1px 1px rgb(52 35 20 / 30%));
+    opacity: 0;
+    animation: muddy-paw 4.6s ease-out both;
+}
+
+.xlsx-review__paw--2 {
+    margin-top: 0.3rem;
+    animation-delay: 80ms;
+    transform: rotate(12deg);
+}
+
+.xlsx-review__paw--3 {
+    margin-top: -0.2rem;
+    animation-delay: 160ms;
+    transform: rotate(-12deg);
+}
+
+.xlsx-review__paw--4 {
+    margin-top: 0.24rem;
+    animation-delay: 240ms;
+    transform: rotate(12deg);
+}
+
+.xlsx-review__paw--5 {
+    margin-top: -0.16rem;
+    animation-delay: 320ms;
+    transform: rotate(-12deg);
+}
+
+@keyframes kashtanka-hop {
+    0% {
+        transform: translateY(0.15rem) rotate(0);
+    }
+
+    38% {
+        transform: translateY(-1.6rem) rotate(8deg);
+    }
+
+    74% {
+        transform: translateY(0.2rem) rotate(-4deg);
+    }
+
+    100% {
+        transform: translateY(0) rotate(0);
+    }
+}
+
+@keyframes muddy-paw {
+    0% {
+        opacity: 0;
+        scale: 0.55;
+    }
+
+    20% {
+        opacity: 0.7;
+        scale: 1;
+    }
+
+    72% {
+        opacity: 0.58;
+    }
+
+    100% {
+        opacity: 0;
+        scale: 0.9;
+    }
+}
+
+.xlsx-review__preview {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    overflow: hidden;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 1.5rem;
+    background: var(--surface);
+}
+
+.xlsx-review__preview > .tabs {
+    width: 100%;
+}
+
+.xlsx-review__sidebar-tabs,
+.xlsx-review__sidebar-panel {
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    flex-direction: column;
+}
+
+.xlsx-review__sidebar-tabs > .card {
+    min-width: 0;
+    flex: 1;
+}
+
+.xlsx-review__sidebar-panel {
+    overflow: hidden;
+}
+
+.xlsx-review__cell {
+    min-width: 7rem;
+    max-width: 20rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.xlsx-review__mark {
+    border-radius: 0.2em;
+    background: var(--review-highlight);
+    color: inherit;
+    white-space: inherit;
+}
+
+.xlsx-review__match {
+    padding-inline: 0.15em;
+    cursor: pointer;
+}
+
+.xlsx-review__match.is-marker {
+    white-space: nowrap;
+}
+
+.xlsx-review__match.is-accepted {
+    background: var(--success-soft);
+}
+
+.xlsx-review__match.is-rejected {
+    background: transparent;
+    text-decoration: underline dotted;
+}
+
+.xlsx-review__match[aria-pressed="true"],
+.xlsx-review__match:focus-visible,
+.xlsx-review__proposal.is-selected,
+.xlsx-review__proposal:hover {
+    outline: 1px solid var(--accent);
+    outline-offset: -1px;
+}
+
+.xlsx-review__select.button {
+    height: auto;
+    min-height: 2.25rem;
+    justify-content: flex-start;
+    text-align: left;
+    white-space: normal;
+}
+
+@media (width < 64rem) {
+    .xlsx-review__step-control {
+        width: min(100%, 32rem);
+        flex-basis: 100%;
+    }
+
+    .xlsx-review__stage {
+        flex: none;
+    }
+
+    .xlsx-review__layout {
+        grid-template-columns: minmax(0, 1fr);
+        grid-template-rows: minmax(15rem, 34vh) minmax(24rem, 56vh);
+    }
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .xlsx-review__dog-position,
+    .xlsx-review__dog-position img,
+    .xlsx-review__paw {
+        animation: none;
+        transition: none;
+    }
 }
 
 .editor-pane {
@@ -428,6 +718,15 @@ html {
     flex: 0 0 auto;
     flex-direction: column;
     gap: 0.5rem;
+}
+
+.mask-result__downloads [data-slot="button"],
+.demask-input__actions [data-slot="button"],
+.mask-input__actions [data-slot="button"] {
+    min-width: 0;
+    white-space: normal;
+    line-height: 1.2;
+    text-align: center;
 }
 
 /* Drag & drop: highlight the source pane and show a hint over its surface. */
@@ -497,15 +796,21 @@ html {
 /* Preview-only highlight of mask placeholders / restored values. Never written
    to the document itself — the downloaded file stays plain. */
 .docx-marker {
-    background: #ffe27a;
-    color: #172033;
-    outline: 1.5px solid #d38b00;
+    background: var(--review-highlight);
+    color: var(--foreground);
+    outline: 1.5px solid var(--review-highlight-border);
     outline-offset: 1px;
     border-radius: 0.18em;
     padding: 0 0.08em;
     font-weight: 600;
     -webkit-box-decoration-break: clone;
     box-decoration-break: clone;
+}
+
+.docx-marker.is-selected {
+    position: relative;
+    z-index: 1;
+    animation: docx-review-marker-pulse 1.15s ease-in-out infinite;
 }
 
 .docx-review {
@@ -526,11 +831,9 @@ html {
 
 .docx-review__document-card,
 .docx-review__sidebar-card {
-    display: flex;
     min-width: 0;
     min-height: 0;
     flex: 1;
-    flex-direction: column;
     overflow: hidden;
 }
 
@@ -540,12 +843,14 @@ html {
 }
 
 .docx-review__sidebar-card {
+    gap: 0.5rem;
     padding: 0;
 }
 
 .docx-review__document-toolbar,
 .docx-review__list-head {
     display: flex;
+    flex-direction: row;
     align-items: center;
     justify-content: space-between;
     gap: 0.75rem;
@@ -553,26 +858,12 @@ html {
     border-bottom: 1px solid var(--separator);
 }
 
-.docx-review__preview-tabs,
-.brand__mode-tabs {
+.docx-review__preview-tabs {
     min-width: 0;
+    max-width: 100%;
 }
 
-.docx-review__preview-tabs [data-slot="list-container"],
-.brand__mode-tabs [data-slot="list-container"] {
-    width: fit-content;
-}
-
-.docx-review__preview-tabs [data-slot="list"],
-.brand__mode-tabs [data-slot="list"] {
-    display: flex;
-    gap: 0.2rem;
-}
-
-.docx-review__preview-tabs [role="tab"],
-.brand__mode-tabs [role="tab"] {
-    min-height: 2.4rem;
-    padding-inline: 0.85rem;
+.docx-review__preview-tabs [role="tab"] {
     white-space: nowrap;
 }
 
@@ -582,21 +873,12 @@ html {
     flex: 1;
     align-content: center;
     justify-items: center;
-    gap: 1rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 1.5rem;
-    background: var(--surface-secondary);
-    color: var(--foreground);
     text-align: center;
 }
 
 .docx-review__document .docx-viewer {
-    min-height: 0;
-    flex: 1;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface-secondary);
+    border: 0;
+    border-radius: var(--radius-2xl);
 }
 
 .docx-review__document .docx-viewer__surface {
@@ -614,6 +896,10 @@ html {
     margin: 0 auto 1.2rem !important;
     background: white !important;
     box-shadow: 0 2px 9px rgb(22 34 52 / 15%);
+}
+
+.docx-review__document .docx-marker {
+    color: inherit;
 }
 
 .docx-review__document-footer {
@@ -651,88 +937,11 @@ html {
     width: fit-content;
     max-width: 100%;
     white-space: normal;
-    font-weight: 700;
-    line-height: 1.35;
-}
-
-.docx-review__step strong {
-    font-weight: 700;
 }
 
 .docx-review__phase {
-    display: flex;
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 0.45rem;
-    margin: 1.5rem 1rem 0;
-    padding: 0.9rem 1rem;
-    border: 1px solid color-mix(in srgb, var(--accent) 24%, var(--border));
-    border-radius: calc(var(--field-radius) * 1.5);
-    background: color-mix(in srgb, var(--accent) 7%, var(--surface));
-}
-
-.docx-review__phase--complete {
-    border-color: color-mix(in srgb, var(--success) 32%, var(--border));
-    background: color-mix(in srgb, var(--success) 8%, var(--surface));
-}
-
-.docx-review__phase h2 {
-    margin: 0;
-    color: var(--foreground);
-    font-size: 0.98rem;
-    line-height: 1.35;
-}
-
-.docx-review__phase p {
-    margin: 0;
-    color: var(--muted);
-    font-size: 0.84rem;
-    line-height: 1.4;
-}
-
-.docx-review__start h1,
-.docx-review__list-head h1 {
-    margin: 0;
-    font-size: 1.2rem;
-}
-
-.docx-review__start p,
-.docx-review__footer-actions p {
-    margin: 0;
-    color: var(--muted);
-    line-height: 1.5;
-}
-
-.docx-review__amount-option {
-    padding: 0.9rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface-secondary);
-}
-
-.docx-review__amount-control {
-    border: 1.5px solid var(--muted);
-    background: var(--surface);
-    color: var(--accent-foreground);
-    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--foreground) 8%, transparent);
-}
-
-.docx-review__amount-option:has(input:checked) .docx-review__amount-control,
-.docx-review__amount-option[data-selected="true"] .docx-review__amount-control,
-.docx-review__amount-option[aria-checked="true"] .docx-review__amount-control {
-    border-color: var(--accent);
-    background: var(--accent);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
-}
-
-.docx-review__amount-control svg {
-    color: var(--accent-foreground);
-}
-
-.docx-review__amount-option [data-slot="description"] {
-    margin-left: 2rem;
-    color: var(--muted);
-    line-height: 1.4;
+    flex: none;
+    margin: 1rem 1rem 0;
 }
 
 .docx-review__error {
@@ -745,7 +954,7 @@ html {
 }
 
 .docx-review__list-head {
-    min-height: 4.65rem;
+    padding-block: 0.5rem;
 }
 
 .docx-review__list-head > div {
@@ -754,71 +963,17 @@ html {
     gap: 0.25rem;
 }
 
-.docx-review__list-head > div span {
-    color: var(--muted);
-    font-size: 0.85rem;
-}
-
-.docx-review__filter {
-    width: 10rem;
-    flex: 0 0 auto;
-}
-
 .docx-review__search-toggle {
     align-self: flex-start;
-    min-height: 2.5rem;
     margin: 0 1rem;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--surface);
-    color: var(--foreground);
-}
-
-.docx-review__search-toggle svg {
-    flex: none;
-    color: var(--accent);
-}
-
-.docx-review__search-count {
-    display: inline-flex;
-    min-width: 1.35rem;
-    height: 1.35rem;
-    align-items: center;
-    justify-content: center;
-    padding-inline: 0.3rem;
-    border-radius: 999px;
-    background: var(--accent);
-    color: var(--accent-foreground);
-    font-size: 0.72rem;
-    font-weight: 700;
 }
 
 .docx-review__search {
-    display: flex;
     flex: 0 0 auto;
-    flex-direction: column;
-    gap: 0.6rem;
     margin: 0 1rem;
-    padding: 0.85rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface-secondary);
 }
 
-.docx-review__search > div:first-child {
-    display: flex;
-    flex-direction: column;
-    gap: 0.15rem;
-}
-
-.docx-review__search > div:first-child small,
-.docx-review__search-message {
-    color: var(--muted);
-    font-size: 0.78rem;
-}
-
-.docx-review__search .input,
-.docx-review__search .select {
+.docx-review__search .input {
     width: 100%;
 }
 
@@ -828,20 +983,14 @@ html {
     gap: 0.5rem;
 }
 
-.docx-review__search-message {
-    margin: 0;
-}
-
-.docx-review__search-summary {
+.docx-review__search-result {
     display: flex;
     flex: 0 0 auto;
-    flex-direction: column;
-    gap: 0.55rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.65rem;
     margin: 0 1rem;
-    padding: 0.75rem 0.85rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    background: var(--surface-secondary);
+    padding: 0.15rem 0;
 }
 
 .docx-review__cards {
@@ -851,7 +1000,7 @@ html {
     flex-direction: column;
     gap: 0.75rem;
     overflow: auto;
-    padding: 1rem;
+    padding: 0.5rem 1rem;
 }
 
 /* The manual-add menu is portal-rendered by Popover. Its trigger is a zero-size
@@ -877,9 +1026,6 @@ html {
 .review-card {
     flex: 0 0 auto;
     overflow: hidden;
-    transition:
-        border-color 140ms ease,
-        box-shadow 140ms ease;
     cursor: pointer;
 }
 
@@ -889,18 +1035,8 @@ html {
 }
 
 .review-card:is(:hover, .is-selected) {
-    border-color: var(--accent);
-    outline: 1px solid var(--accent);
+    outline: 1px solid var(--border);
     outline-offset: -1px;
-    box-shadow: none;
-}
-
-.review-card--accepted {
-    background: color-mix(in srgb, var(--success) 18%, var(--surface));
-}
-
-.review-card--rejected {
-    background: color-mix(in srgb, var(--danger) 11%, var(--surface));
 }
 
 .review-card__content {
@@ -922,20 +1058,15 @@ html {
     align-items: flex-start;
     justify-content: flex-start;
     gap: 0.75rem;
-    padding: 0.8rem 1rem;
+    padding: 0.3rem 0.45rem;
     white-space: normal;
     text-align: left;
-}
-
-.review-card__select[data-hover] {
-    background: transparent;
 }
 
 .review-card__chevron {
     flex: none;
     margin-left: auto;
     color: var(--muted);
-    font-size: 1.15rem;
 }
 
 .review-card__number {
@@ -945,7 +1076,6 @@ html {
     flex: none;
     place-items: center;
     padding: 0;
-    font-weight: 700;
 }
 
 .review-card__body {
@@ -959,8 +1089,6 @@ html {
 .review-card__body strong {
     overflow-wrap: anywhere;
     color: var(--foreground);
-    font-size: 1rem;
-    line-height: 1.35;
 }
 
 .review-card__meta {
@@ -970,10 +1098,6 @@ html {
     gap: 0.4rem;
     color: var(--muted);
     font-size: 0.8rem;
-}
-
-.review-card__expanded {
-    padding: 0 1rem 1rem;
 }
 
 .review-card__context {
@@ -991,43 +1115,7 @@ html {
 }
 
 .review-card__actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr 1.5fr;
-}
-
-.review-card__actions .button {
-    min-width: 0;
-    padding-inline: 0.35rem;
-    font-size: 0.74rem;
-    white-space: nowrap;
-}
-
-.review-card__actions .review-card__accept.button {
-    border-color: transparent;
-    background: var(--success);
-    color: var(--success-foreground);
-}
-
-.review-card__actions .review-card__accept.button[data-hover] {
-    background: color-mix(in srgb, var(--success) 86%, var(--foreground));
-}
-
-.review-card__actions .review-card__accept.button[data-pressed] {
-    background: color-mix(in srgb, var(--success) 74%, var(--foreground));
-}
-
-.review-card__actions .review-card__reject.button {
-    border-color: transparent;
-    background: var(--danger);
-    color: var(--danger-foreground);
-}
-
-.review-card__actions .review-card__reject.button[data-hover] {
-    background: color-mix(in srgb, var(--danger) 86%, var(--foreground));
-}
-
-.review-card__actions .review-card__reject.button[data-pressed] {
-    background: color-mix(in srgb, var(--danger) 74%, var(--foreground));
+    gap: 0.375rem;
 }
 
 .review-card__editor {
@@ -1052,11 +1140,6 @@ html {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: center;
     gap: 0.5rem;
-    margin: 0 1rem;
-    border: 1px solid var(--border);
-    border-radius: var(--radius);
-    padding: 0.75rem;
-    background: var(--surface-secondary);
 }
 
 .review-card__type-editor small {
@@ -1097,13 +1180,8 @@ html {
     display: flex;
     flex-direction: column;
     gap: 0.65rem;
-    padding: 1rem;
+    padding: 0.65rem 1rem;
     border-top: 1px solid var(--separator);
-    background: var(--surface);
-}
-
-.docx-review__footer-actions p {
-    font-size: 0.78rem;
 }
 
 .docx-review-marker {
@@ -1114,15 +1192,15 @@ html {
 }
 
 .docx-review-marker--pending {
-    background: color-mix(in srgb, var(--warning) 35%, var(--surface));
+    background: color-mix(in oklch, var(--warning) 24%, var(--surface));
 }
 
 .docx-review-marker--accepted {
-    background: color-mix(in srgb, var(--success) 30%, var(--surface));
+    background: color-mix(in oklch, var(--success) 24%, var(--surface));
 }
 
 .docx-review-marker--rejected {
-    background: color-mix(in srgb, var(--danger) 22%, var(--surface));
+    background: color-mix(in oklch, var(--danger) 20%, var(--surface));
     color: var(--danger);
     text-decoration: line-through;
 }
@@ -1149,7 +1227,8 @@ html {
 }
 
 @media (prefers-reduced-motion: reduce) {
-    .docx-review-marker.is-selected {
+    .docx-review-marker.is-selected,
+    .docx-marker.is-selected {
         animation: none;
         outline: 2px solid var(--focus);
         outline-offset: 2px;
@@ -1210,23 +1289,6 @@ html {
     line-height: 1.45;
 }
 
-.app-header__review-export.button {
-    border-radius: var(--radius);
-}
-
-.app-header__review-tool.button {
-    min-height: 2.4rem;
-    gap: 0.48rem;
-    padding-inline: 0.72rem;
-    font-size: 0.8rem;
-}
-
-.app-header__review-tool.button svg {
-    width: 1.05rem;
-    height: 1.05rem;
-    flex: 0 0 auto;
-}
-
 .masker-body--review {
     gap: 0;
     padding: 0.65rem;
@@ -1246,6 +1308,22 @@ html {
 }
 
 @media (width < 40rem) {
+    .mask-result__downloads {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr);
+        gap: 0.45rem;
+    }
+
+    .demask-input__actions {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.45rem;
+    }
+
+    .demask-input__actions [data-slot="button"]:last-child {
+        grid-column: 1 / -1;
+    }
+
     .app-header--review {
         min-height: 3.6rem;
         max-height: 3.6rem;
@@ -1254,28 +1332,19 @@ html {
     }
 
     .app-header--review .brand__dog {
-        width: 4.9rem;
-        height: 2.45rem;
+        width: 2.5rem;
+        height: 2.5rem;
     }
 
     .app-header--review .brand__name {
         display: none;
     }
 
-    .app-header--review .brand__edition--button {
-        max-width: none;
-        font-size: 0.76rem;
-    }
-
-    .app-header--review .brand__edition--compact {
-        font-size: 1.1rem;
-    }
-
     .app-header__review-file,
     .app-header__review-file-icon,
     .app-header__review-file-copy > span,
     .app-header__end .support-link,
-    .app-header--review .theme-tabs {
+    .app-header--review:not(.app-header--xlsx) .theme-tabs {
         display: none;
     }
 
@@ -1286,31 +1355,6 @@ html {
 
     .app-header__end {
         gap: 0.35rem;
-    }
-
-    .app-header__review-export.button {
-        min-height: 2.15rem;
-        padding-inline: 0.55rem;
-        font-size: 0;
-    }
-
-    .app-header__review-export.button::after {
-        content: "DOCX";
-        font-size: 0.7rem;
-    }
-
-    .app-header__review-tool.button {
-        width: 2.15rem;
-        min-width: 2.15rem;
-        height: 2.15rem;
-        min-height: 2.15rem;
-        justify-content: center;
-        padding: 0;
-        font-size: 0;
-    }
-
-    .app-header__review-tool-label {
-        display: none;
     }
 
     .masker-body--review {
@@ -1334,14 +1378,9 @@ html {
     }
 
     .docx-review__document-toolbar {
+        flex-wrap: wrap;
         gap: 0.35rem;
         padding-inline: 0.35rem;
-    }
-
-    .docx-review__preview-tabs [role="tab"] {
-        min-height: 2rem;
-        padding-inline: 0.35rem;
-        font-size: 0.65rem;
     }
 
     .docx-review__document-footer {
@@ -1359,18 +1398,6 @@ html {
         flex-direction: column;
     }
 
-    .docx-review__filter {
-        width: 100%;
-    }
-
-    .review-card__actions {
-        grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .review-card__actions > :last-child {
-        grid-column: 1 / -1;
-    }
-
     .review-card__type-editor {
         grid-template-columns: minmax(0, 1fr);
     }
@@ -1381,6 +1408,14 @@ html {
 
     .review-card__type-editor small {
         grid-column: auto;
+    }
+}
+
+@media (width < 24rem) {
+    .app-header--xlsx {
+        max-height: none;
+        flex-wrap: wrap;
+        padding-block: 0.25rem;
     }
 }
 
@@ -1508,7 +1543,7 @@ html {
 .correction-bar__select {
     padding: 0.25rem 0.5rem;
     border: 1px solid var(--border);
-    border-radius: 0.375rem;
+    border-radius: var(--radius);
     background: var(--field-background);
     color: var(--text);
     font: inherit;
@@ -1577,7 +1612,7 @@ html {
 }
 
 .source-marker {
-    background: #fff36b;
+    background: var(--review-highlight);
     color: inherit;
     padding: 0;
     border-radius: 0;
@@ -1625,7 +1660,7 @@ html {
     gap: 0.25rem;
     padding: 0.5rem;
     border: 1px solid var(--border);
-    border-radius: 0.75rem;
+    border-radius: var(--radius-card);
     background: var(--overlay);
     color: var(--overlay-foreground);
     box-shadow: 0 12px 32px rgb(0 0 0 / 25%);
@@ -1644,7 +1679,7 @@ html {
     max-width: 24rem;
     padding: 0.35rem 0.6rem;
     transform: translate(-50%, -100%);
-    border-radius: 0.5rem;
+    border-radius: var(--radius);
     background: var(--overlay);
     color: var(--overlay-foreground);
     box-shadow: 0 6px 20px rgb(0 0 0 / 25%);
@@ -1669,7 +1704,7 @@ html {
     padding: 1rem;
     transform: translate(-50%, -50%);
     border: 1px solid var(--border);
-    border-radius: 1rem;
+    border-radius: var(--radius-panel);
     background: var(--overlay);
     color: var(--overlay-foreground);
     box-shadow: 0 18px 48px rgb(0 0 0 / 35%);
@@ -1679,7 +1714,7 @@ html {
 .range-editor__context {
     padding: 0.6rem;
     border: 1px solid var(--border);
-    border-radius: 0.5rem;
+    border-radius: var(--radius);
     background: var(--default);
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     overflow-wrap: anywhere;
@@ -1857,8 +1892,8 @@ textarea.result-area--error {
    instead (see SupportButton / COMPACT_HEADER_QUERY). */
 @media (width < 40rem) {
     .brand__dog {
-        width: 4.9rem;
-        height: 2.45rem;
+        width: 2.5rem;
+        height: 2.5rem;
     }
 
     .brand__name {
@@ -1866,7 +1901,26 @@ textarea.result-area--error {
     }
 
     .app-header {
-        gap: 0.5rem;
+        gap: 0.35rem;
         padding: 0 1rem;
+    }
+
+    .app-header--upload {
+        padding-block: 0.35rem;
+    }
+
+    .app-header__end {
+        gap: 0.4rem;
+    }
+
+    .editor-pane__label .result-tabs [role="tab"] {
+        min-width: 0;
+        padding-inline: 0.45rem;
+        font-size: 0.78rem;
+    }
+
+    .theme-tabs .tabs__tab {
+        min-width: 1.9rem;
+        padding: 0.3rem;
     }
 }

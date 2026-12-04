@@ -5,7 +5,7 @@ import { Computer, HalfMoon, SunLight } from "iconoir-react";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
 
-/** The three theme preferences, with the icons used by the reference project. */
+/** Theme preferences exposed by the HeroUI theme switcher. */
 export const THEME_OPTIONS = [
     { id: "system", label: "Системная", Icon: Computer },
     { id: "light", label: "Светлая", Icon: SunLight },
@@ -18,7 +18,7 @@ export const THEME_OPTIONS = [
 
 export type ThemePreference = (typeof THEME_OPTIONS)[number]["id"];
 
-/** Resolve a `next-themes` value to a known option, defaulting to "system". */
+/** Resolve a `next-themes` value to a known option, defaulting to light. */
 export function resolveTheme(theme: string | undefined): (typeof THEME_OPTIONS)[number] {
     return THEME_OPTIONS.find((option) => option.id === theme) ?? THEME_OPTIONS[0];
 }

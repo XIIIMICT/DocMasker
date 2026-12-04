@@ -1,7 +1,7 @@
 "use client";
 
 import { Button, Dropdown } from "@heroui/react";
-import { MoreHoriz } from "iconoir-react";
+import { NavArrowDown } from "iconoir-react";
 import { useMemo } from "react";
 
 import { HoverDropdown } from "@/shared/ui/hover-dropdown";
@@ -15,17 +15,15 @@ export const MODES = [
 export type AppMode = (typeof MODES)[number]["key"];
 
 /**
- * The brand with a mode dropdown. In the compact review header the trigger is
- * icon-only; the mode names remain inside the accessible menu.
+ * The brand with a mode dropdown. The full mode switch stays visible during
+ * document review so the user can change workflows at any step.
  */
 export function Brand({
     mode,
     onModeChange,
-    reviewLayout = false,
 }: {
     mode: AppMode;
     onModeChange: (mode: AppMode) => void;
-    reviewLayout?: boolean;
 }) {
     // Stable identity: an inline `new Set(...)` changes on every render and
     // loops HeroUI's selection sync ("Maximum update depth exceeded").
@@ -41,9 +39,9 @@ export function Brand({
             </span>
             <img
                 className="brand__dog"
-                src="/kashtanka-logo.png"
-                aria-label="Рыжая собачка Каштанка роняет каштаны"
-                alt="Логотип Каштанки: рыжая собачка с каштанами"
+                src="/kashtanka-auth.jpg"
+                aria-label="Каштанка помогает проверять документы"
+                alt="Каштанка среди документов"
             />
             <HoverDropdown
                 className="brand-popover"
@@ -52,11 +50,13 @@ export function Brand({
                         ref={ref}
                         onMouseEnter={onMouseEnter}
                         onPress={onPress}
-                        className={`brand__edition brand__edition--button${reviewLayout ? " brand__edition--compact" : ""}`}
-                        variant="ghost"
+                        className="shrink-0 max-[40rem]:px-2.5"
+                        variant="tertiary"
                         aria-label={`Режим: ${modeName}. Выберите режим`}
                     >
-                        {reviewLayout ? <MoreHoriz aria-hidden="true" /> : modeName}
+                        <span className="text-muted text-xs max-[40rem]:hidden">Режим</span>
+                        {modeName}
+                        <NavArrowDown className="text-muted" aria-hidden="true" />
                     </Button>
                 )}
                 content={
