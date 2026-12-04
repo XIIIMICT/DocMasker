@@ -220,3 +220,5 @@ exact preview matching. The large-document smoke case verifies queue-backed
 proposal detection and export above the synchronous paragraph threshold. Run
 the existing smoke Playwright project against a running local stack to cover
 the end-to-end proposal/decision/export flow.
+
+Excel browser regression scenarios also exercise the Silurus canvas renderer, full three-step export/restoration, printing and mail preparation, and explicit word and rectangular selections. A real DOCX table selection verifies catalogue choices and the resulting placeholder without mocking the detector. Backend XLSX tests validate source-bound text offsets, rectangular targets, formulas, numeric restoration, and clean exports without preview borders.

@@ -14,7 +14,7 @@ import {
     Tabs,
 } from "@heroui/react";
 import { Download, Key, NavArrowDown, Search } from "iconoir-react";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { AcceptedProposalsToggle } from "@/features/masking/accepted-proposals-toggle";
 import {
@@ -192,6 +192,8 @@ export function DocxReviewWorkspace({
     const [searchResultLabel, setSearchResultLabel] = useState("");
     const [searchBusy, setSearchBusy] = useState(false);
     const [searchMessage, setSearchMessage] = useState("");
+    const [stepJump, setStepJump] = useState<{ from: number; to: number; id: number } | null>(null);
+    const previousStep = useRef(1);
     const proposals = review.proposals;
     const selected = proposals.find((item) => item.id === review.selectedId) ?? null;
     const filtered = proposals.filter(
@@ -212,6 +214,17 @@ export function DocxReviewWorkspace({
     const selectedIndex = selected ? proposals.findIndex((item) => item.id === selected.id) : -1;
     const showingKeys = previewMode === "keys";
     const showingResult = previewMode === "result";
+
+    useEffect(() => {
+        const from = previousStep.current;
+        const to = activeStep;
+        previousStep.current = to;
+        if (from === to) return;
+        const id = Date.now();
+        setStepJump({ from, to, id });
+        const timeout = window.setTimeout(() => setStepJump(null), 4700);
+        return () => window.clearTimeout(timeout);
+    }, [activeStep]);
     function goToStep(step: 1 | 2 | 3) {
         if (step === 3 && pending > 0) return;
         setStepOverride(step);
@@ -401,6 +414,76 @@ export function DocxReviewWorkspace({
 
     return (
         <main className="docx-review" aria-label="Рецензирование маскировки DOCX">
+            <Card className="docx-review__step-card" variant="default">
+                <Card.Header className="docx-review__step-header">
+                    <nav className="docx-review__step-navigation" aria-label="Переход между шагами">
+                        <div className="xlsx-review__step-control docx-review__step-control">
+                            <Tabs
+                                selectedKey={String(activeStep)}
+                                onSelectionChange={(key) => {
+                                    if (key === "1" || key === "2" || key === "3") {
+                                        goToStep(Number(key) as 1 | 2 | 3);
+                                    }
+                                }}
+                            >
+                                <Tabs.ListContainer className="xlsx-review__step-track">
+                                    <Tabs.List aria-label="Переход между шагами DOCX">
+                                        {[1, 2, 3].map((step) => (
+                                            <Tabs.Tab
+                                                key={step}
+                                                id={String(step)}
+                                                className="xlsx-review__step-tab"
+                                                isDisabled={step === 3 && pending > 0}
+                                            >
+                                                Шаг {step} <Tabs.Indicator />
+                                            </Tabs.Tab>
+                                        ))}
+                                    </Tabs.List>
+                                </Tabs.ListContainer>
+                            </Tabs>
+                            {stepJump ? (
+                                <span
+                                    key={stepJump.id}
+                                    className="xlsx-review__paw-trail"
+                                    aria-hidden="true"
+                                    style={{
+                                        left: `${((Math.min(stepJump.from, stepJump.to) - 0.5) * 100) / 3}%`,
+                                        width: `${(Math.abs(stepJump.to - stepJump.from) * 100) / 3}%`,
+                                    }}
+                                >
+                                    {[0, 1, 2, 3, 4].map((index) => (
+                                        <svg
+                                            key={index}
+                                            className={`xlsx-review__paw xlsx-review__paw--${index + 1}`}
+                                            viewBox="0 0 24 24"
+                                            fill="currentColor"
+                                        >
+                                            <ellipse cx="12" cy="16" rx="5" ry="4.2" />
+                                            <ellipse cx="5.5" cy="8" rx="2.4" ry="3" />
+                                            <ellipse cx="10.5" cy="5.7" rx="2.3" ry="3" />
+                                            <ellipse cx="15.6" cy="6.4" rx="2.3" ry="3" />
+                                            <ellipse cx="19.4" cy="10" rx="2.2" ry="2.8" />
+                                        </svg>
+                                    ))}
+                                </span>
+                            ) : null}
+                            <span
+                                className={
+                                    "xlsx-review__dog-position" +
+                                    (stepJump && stepJump.to < stepJump.from ? " is-backward" : "")
+                                }
+                                aria-hidden="true"
+                                style={{ left: `${((activeStep - 0.5) * 100) / 3}%` }}
+                            >
+                                <img key={activeStep} src="/kashtanka-jump.png" alt="" />
+                            </span>
+                        </div>
+                    </nav>
+                    {!review.loaded ? (
+                        <span className="docx-review__step-caption">Проверка обезличивания</span>
+                    ) : null}
+                </Card.Header>
+            </Card>
             <section className="docx-review__document">
                 <Card className="docx-review__document-card" variant="default">
                     <Card.Header className="docx-review__document-toolbar">
@@ -1174,35 +1257,6 @@ export function DocxReviewWorkspace({
                                     />
                                 </div>
                             ) : null}
-                            <nav
-                                className="docx-review__step-navigation"
-                                aria-label="Переход между шагами"
-                            >
-                                <Tabs
-                                    selectedKey={String(activeStep)}
-                                    onSelectionChange={(key) => {
-                                        if (key === "1" || key === "2" || key === "3") {
-                                            goToStep(Number(key) as 1 | 2 | 3);
-                                        }
-                                    }}
-                                >
-                                    <Tabs.ListContainer>
-                                        <Tabs.List aria-label="Шаги проверки DOCX">
-                                            {[1, 2, 3].map((step) => (
-                                                <Tabs.Tab
-                                                    key={step}
-                                                    id={String(step)}
-                                                    className="whitespace-nowrap"
-                                                    isDisabled={step === 3 && pending > 0}
-                                                >
-                                                    Шаг {step}
-                                                    <Tabs.Indicator />
-                                                </Tabs.Tab>
-                                            ))}
-                                        </Tabs.List>
-                                    </Tabs.ListContainer>
-                                </Tabs>
-                            </nav>
                         </>
                     )}
                 </Card>

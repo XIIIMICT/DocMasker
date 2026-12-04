@@ -99,7 +99,10 @@ uses the configured sync DOCX size and paragraph thresholds. The returned
 DOCX removes tracked deletions/changes and comments and clears `docProps` text,
 so these sources do not retain discarded values in the export.
 
-The three steps use neutral HeroUI cards and a segmented step switcher. On
+The three steps use neutral HeroUI cards and a compact segmented step switcher
+above the Word/Excel review workspace, matching the Excel placement. Switching
+steps animates Kashtanka across the three segments and leaves a fading paw
+trail. Preview and workbook sheet tabs use a compact height. On
 step 2, the type filters and selectors are rounded dropdown buttons. The
 accept, reject and edit buttons use the library's primary, danger-soft and
 tertiary variants. Step 3 groups document and key downloads on the standard

@@ -142,6 +142,14 @@ Deterministic, rule-based: `natasha` (morphology/rules) + `phonenumbers` + regul
   byte-for-byte. Genuinely unprocessable embedded objects are a strict error,
   not a warning. See `docs/DOCX_SUPPORT.md`.
 - `router.py` — `GET /api/labels`, `POST /api/mask`, `POST /api/mask-file`, `POST /api/unmask`, `POST /api/unmask-file`; inputs over the configurable thresholds are redirected to the job queue with 202 (ADR-0002).
+- `xlsx_service.py` — uses `openpyxl` for workbook reading and writing. It
+  provides a bounded detector-free preview before review, then scans text and
+  column-labelled numeric identifiers across workbook sheets with the existing
+  detector and returns worksheet and cell coordinates for review. Masking
+  rewrites approved spans with the existing YAML key allocator and records
+  numeric type information in XLSX keys comments. Temporary review copies are
+  also generated with `openpyxl`; see `docs/API.md` for scope and preview
+  details.
 - `jobs/` — durable job execution (ADR-0002 / PostgreSQL substrate ADR-0003): `models.py` (status/phase), `schema.py` (SQLAlchemy `jobs` table + allowed transitions), `repository.py` (pooled sync SQLAlchemy 2 + psycopg 3: staging/enqueue, `FOR UPDATE SKIP LOCKED` claim with a fresh `uuid4()` fencing token, leases/heartbeat, bounded queue → 429, retry/TTL/cancel), `migrations/` (Alembic `0001_jobs`), `storage.py` (atomic id-scoped artifact spool), `routing.py` (threshold + shared enqueue), `api.py` (`/api/jobs` contract), `dependencies.py` (process-wide repo/store). Integration tests require a real PostgreSQL (`TEST_DATABASE_URL`).
 
 The canonical catalogue reports `person, phone, email, link, organization, address, amount, snils, passport_ru, bank_details` with Russian section titles (in keys-file order): `Физлица, Номера телефонов, Email, Ссылки, Организации, Адреса, Суммы, СНИЛС, Паспорт РФ, Банковские реквизиты`. The frontend consumes a generated TypeScript copy (`front/scripts/gen-labels.mjs`, CI checks freshness); there is no `profile_id` and no profile selector.
@@ -153,9 +161,9 @@ Full request/response schemas, headers, status codes and the job contract —
 
 - `GET /labels` — the single canonical label catalogue (`schema_version`, `labels[{id, title}]` in keys-file order). Read-only runtime source for the frontend's generated catalogue.
 - `POST /mask` — body `{"text": "..."}` → `{"text": "<masked>", "stats": {"total": 2, "occurrences_by_label": {"person": 1, …}, "unique_by_label": {…}}, "keys": "<YAML>"}`. 422 for empty/whitespace text.
-- `POST /mask-file` — multipart field `file` (.docx) → a **flat ZIP** (`Content-Disposition: attachment`, `application/zip`, `Cache-Control: no-store`) holding `<base> (замаскированный).docx`, `<base> (ключи демаскировки).yaml` and `manifest.json`. All statistics/coverage live in the versioned manifest — no `X-Masked-*` headers. The **front unpacks it**, validates the manifest and offers the two files as separate downloads; the user never sees the ZIP. 422 for non-`.docx`/empty files and unprocessable OOXML content.
+- `POST /mask-file` — multipart field `file` (.docx or .xlsx) → a **flat ZIP** (`Content-Disposition: attachment`, `application/zip`, `Cache-Control: no-store`) holding the masked file, compatible YAML keys and `manifest.json`. DOCX may use the durable job path; XLSX currently uses synchronous processing. All statistics/coverage live in the versioned manifest — no `X-Masked-*` headers. The front unpacks and validates the archive.
 - `POST /unmask` — body `{"text": "...", "keys": "<YAML>"}` → `{"text": "<restored>"}`. The keys are validated by `validate_keys_yaml` first: empty/malformed YAML, unknown sections, non-list sections, empty values, duplicate values or a duplicated section name all fail with **422** and a Russian `detail`. Unknown placeholders in the text are left as-is.
-- `POST /unmask-file` — multipart fields `file` (masked .docx) and `keys` (YAML as a form field) → a **flat ZIP** holding `<base> (демаскированный).docx` and `manifest.json` (with `statistics.unused_keys` — PII never rides in headers). Uploads are validated as OPC/ZIP packages: malformed/non-Word ZIPs → 415, size/entry/zip-bomb limits → 413, encrypted archives → 415.
+- `POST /unmask-file` — multipart fields `file` (masked .docx or .xlsx) and `keys` (YAML as a form field) → a **flat ZIP** holding the restored file and `manifest.json` (with `statistics.unused_keys` — PII never rides in headers). DOCX uploads use OPC/ZIP validation; XLSX uses the synchronous workbook path.
 
 Both file operations use the **same archive builder and manifest serializer** in sync and job paths (§7); text jobs return the exact canonical `MaskResponse` / `UnmaskResponse` in `result.json`.
 - `GET /health` — liveness probe used by the Docker healthcheck; always `ok` (no warm-up).
@@ -194,7 +202,7 @@ result TextArea. No traceback/path/DB message/PII/keys ever leaves the API.
 
   - Stats: the shared `shared/mask-stats.ts` builds a `MaskStats{total, byLabel, uniqueByLabel, unused}` and renders both the short result-label (`totalText` → `N фрагментов`) and the `Tooltip` body (`statsBreakdown`). On **demasking** the same shape is used, plus a trailing `Не применено N:` block. Text mode derives it live from the input; **file mode reads it from the validated `manifest.json`** (`statsFromManifest` — never from headers or by parsing key placeholders). When the total is `0` there is no trigger and no tooltip.
 - `shared/hooks/use-synced-scroll.ts` — `useSyncedScroll` pairs the input/result surfaces (both text areas in text mode, both DOCX surfaces in file mode) and mirrors their **relative** scroll position (`relativeScrollTop` maps `scrollTop / scrollableRange`, since masked output is shorter). The two `DocxViewer`s are paired via their `surfaceRef`.
-- `shared/ui/docx-viewer.tsx` — client component that renders a `.docx` Blob into a scrollable pane via `docx-preview`'s `renderAsync`. Used for the selected source file, the masked result **and** the restored (demasked) result; accepts an optional `surfaceRef` so the parent can sync its scroll. Its optional `highlight` prop lists substrings to wrap in a `<mark class="docx-marker">` (yellow) — **preview-only**: the masked preview highlights the `[LABEL_N]` placeholders (`placeholdersFromKeys`), the demasked preview highlights the restored values (`valuesFromKeys`), and the downloaded document is never altered. The document is rendered **once per blob**; a change to `highlight` re-applies the marks in place (undoing the previous pass first) without re-parsing the document, so editing keys does not re-render the preview.
+- `shared/ui/docx-viewer.tsx` — client component that renders a `.docx` Blob into a scrollable pane via `docx-preview`'s `renderAsync`. Used for the selected source file, the masked result **and** the restored (demasked) result; accepts an optional `surfaceRef` so the parent can sync its scroll. Its optional `highlight` prop lists substrings to wrap in a `<mark class="docx-marker">` (yellow) — **preview-only**: the masked preview highlights the `[LABEL_N]` placeholders (`placeholdersFromKeys`), the demasked preview highlights the restored values (`valuesFromKeys`), and the downloaded document is never altered. Review previews also recognize generated placeholders directly from the rendered document, so highlighting does not depend on parsing keys YAML. Matches span adjacent DOCX runs inside a paragraph, so formatting splits do not hide a placeholder. The selected proposal's corresponding result placeholder is outlined and centered. The document is rendered **once per blob**; a change to `highlight` re-applies the marks in place (undoing the previous pass first) without re-parsing the document, so editing keys does not re-render the preview.
 - `features/masking/corrections.ts` — client-only manual correction in text mode.
   `deriveEntities` aligns the backend result with the untouched original input
   and its keys file (the backend never sends spans); `remask` is then the single
@@ -268,8 +276,10 @@ then accepts decisions against the same source upload and produces the existing
 mask archive. After detector proposals load, the browser prepares a preview
 with pending proposals provisionally masked, so the result view is available
 before decisions are complete. Pending proposals must be resolved before
-download; rejected spans remain original. A two-option preview switch shows
-the annotated source or generated DOCX. Accepted proposals collapse into one
+download; rejected spans remain original. A three-tab preview switch shows
+the annotated source, generated DOCX, or YAML demasking keys. The key tab warns
+that its values can restore the originals and offers a separate download.
+Accepted proposals collapse into one
 expandable stack at the top of the list. The selected pending proposal (or the
 first pending proposal) remains expanded directly below it with its actions
 visible; other unresolved and rejected cards follow. Card headers grow with the
@@ -287,9 +297,9 @@ container. The generated result preview highlights every placeholder taken from
 its keys file; the marks exist only in the rendered DOM — never in the
 downloaded DOCX, and print media renders them without a background. Selecting a
 proposal scrolls the active source preview to its exact
-highlight, or the result preview to the corresponding structural paragraph
-even when masking changed that paragraph's text. Preview highlights require
-exact source paragraph matching. In the marked-source view, the selected span
+highlight, or the result preview to its matching masked placeholder, which is
+centered and outlined even when masking changed that paragraph's text. Preview
+highlights require exact source paragraph matching. In the marked-source view, the selected span
 is centered and outlined with a brief pulse (static when reduced motion is
 requested). The reviewer may edit its boundaries, choose a catalogue type, and
 explicitly confirm the type change; edited text never triggers automatic type
@@ -301,20 +311,23 @@ across editable OOXML text containers and returns the same exact locators.
 Operators select a catalogue type, inspect the highlighted hits, then explicitly
 apply all non-conflicting matches as accepted proposals. Conflicts remain for
 manual boundary review. The sidebar search collapses to a loupe control when a
-search completes, while its result count and apply action remain visible.
+search completes. Its result count and apply action remain beside the compact
+control in a single row; the full query/type form opens only when requested.
 documents beyond configured byte or paragraph thresholds use durable
 `review_docx` and `apply_review` jobs. The
 queue stores source/decision artifacts privately and returns proposals as a
 `review.json` entry; the browser continues to own the editable review state.
 The light review screen
-keeps the mode switch, filename, review state and export action in one header;
+keeps the mode switch, filename and review status in the header;
 its sidebar starts with an explicit proposal-analysis step, shows a collapsed
 list with the selected proposal expanded for decisions, then presents a result
-summary alongside the final preview. Arrow controls navigate between all three
-steps without discarding proposals or decisions. A persistent bottom navigation
-bar remains visible on each loaded step, including the final result step, and
-the result step stays locked until every proposal has a decision. Step 3 forces
-the final DOCX preview and its screen-only placeholder highlights. The
+summary alongside the final preview. A compact segmented step switcher sits
+above the Word workspace, matching Excel; Kashtanka jumps to the selected step
+and leaves a fading paw trail. It remains visible on each step without
+discarding proposals or decisions, and the result step stays locked until every
+proposal has a decision. Step 3 opens
+on the final DOCX preview and its screen-only placeholder highlights; adjacent
+tabs can also show the marked source or the keys. The
 file-name subtitle remains neutral so it does not contradict the currently
 selected step. Status badges
 show only the user's decision state (`На проверке`, `Принято`, `Отклонено`);
@@ -323,14 +336,21 @@ confidence estimate. Review actions, cards, preview switch, type filter, labels,
 and manual-selection menu use HeroUI v3 components, with app tokens supplying
 their shared colors and surfaces; custom styles handle document layout and
 exact text highlights. Shared light/dark tokens use cool neutral surfaces,
-high-contrast labels, a blue action accent and distinct semantic decision
-colors. Proposals with the same exact text and data type share
-accept/reject decisions across all detected occurrences. Boundary edits are
-rebased to matching text in repeated source containers, and those corrected
+high-contrast labels, visible field borders, a standard blue action accent and
+restrained green/amber/red decision colors. The palette follows neutral slate
+surfaces in light and dark modes. A shared radius scale keeps controls, cards,
+and the paired document/review panels visually aligned. Below 64rem, Word
+stacks its step switcher, document, and proposal list vertically; Excel stacks
+the workbook preview above its proposal list. Narrow phone widths retain the
+step controls and allow the document/list panels to scroll independently.
+Proposals with the
+same exact text and data type share accept/reject decisions across all
+detected occurrences. Boundary edits are rebased to matching text in repeated
+source containers, and those corrected
 occurrences return to pending until that matching group is accepted.
-The HeroUI «Печать» header action prints the currently selected DOCX
-preview with the application chrome and proposal sidebar hidden. «Отправить по
-почте» is available once every proposal is resolved and a result bundle exists;
-it downloads the masked DOCX and opens a prefilled `mailto:` draft. The user
+Step 3 groups DOCX, YAML, ZIP, print and email-draft actions. «Печать» is
+available while the generated DOCX tab is selected and prints that preview
+with the application chrome and proposal sidebar hidden. «Подготовить письмо»
+downloads the masked DOCX and opens a prefilled `mailto:` draft. The user
 attaches the downloaded file manually because web mailto links cannot attach
 local files.

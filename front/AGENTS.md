@@ -19,6 +19,7 @@ Manifest ranges in `package.json` are not the installed versions — always read
 | react / react-dom                  | `19.3.1` (pinned)     | 19.3.1          |
 | @heroui/react                      | `^3.2.8`              | **3.2.8**       |
 | @heroui/styles                     | `^3.2.8`              | 3.2.8           |
+| @silurus/ooxml                      | `0.91.1`              | 0.91.1          |
 | docx-preview                       | `^0.4.1`              | 0.4.1           |
 | jszip                              | `^3.10.2`             | 3.10.2          |
 | undici                             | `^8.13.1`             | 8.13.1          |
@@ -79,7 +80,9 @@ Rules:
   `menuitemradio` items), not `Tabs`.
 - `app/masker-page.tsx` — thin view (header + editor grid + hidden file inputs);
   it calls `features/masking/use-masker-workflow.ts` for all state/handlers and
-  renders `shared/ui/panes.tsx`; it owns no business logic.
+  renders `shared/ui/panes.tsx`; it owns no business logic. Keep the Word/Excel
+  picker in the header next to «Info», using primary HeroUI `Tabs` with the
+  built-in indicator and decorative Iconoir icons.
 - `features/masking/` — `types.ts` (ModeState, value types, constants,
   `emptyModeState`, `fileKind`), `use-masker-workflow.ts` (state, derived values,
   drag/drop, text/file/job handlers, downloads, scroll-sync refs),
@@ -105,6 +108,49 @@ Rules:
   Backend `mapping.py::validate_keys_yaml` remains authoritative.
 - `shared/api/mask-archive.ts` — unpacks the `/api/mask-file` ZIP (jszip) into
   the masked document and its demasking keys.
+- `features/masking/xlsx-review-workspace.tsx` — Excel review gets metadata and
+  proposals from `/api/preview-xlsx` and `/api/review-xlsx`; workbook parsing,
+  masking, temporary preview copies and export stay on the backend using
+  `openpyxl`. `xlsx-preview-pane.tsx` renders those workbook bytes in the
+  client-only `@silurus/ooxml/xlsx` viewer. Load it dynamically in an effect,
+  keep its host mounted while loading, and start only after sheet metadata
+  has mounted that host. Gate navigation on the loaded source so the first
+  selected proposal is centered after asynchronous loading completes. Keep
+  screen-only cell borders on step 3 as well; downloads and printing use the
+  undecorated export. Recovery keys can be requested directly from the source
+  tab without first opening the result tab. Always
+  destroy it on source change/unmount, and do not implement a second interactive
+  workbook reader in custom frontend code. The separate print document builder
+  remains responsible only for print layout. Keep the viewer's sheet tabs and zoom controls, connect its
+  sheet/cell selection to proposal navigation, and use the viewer's row/column
+  or rectangular selection to choose a catalogue assignment. Right-clicking a
+  selected area opens the same HeroUI catalogue. `xlsx-selection-actions.tsx`
+  reads a selected cell's canonical text from the backend and allows exact word
+  selection in a text panel below the canvas; the native canvas itself selects
+  cells, not substrings. Keep Unicode offsets and structural coordinates in
+  `assignments`; never infer text positions from canvas geometry. Pointer drags
+  and keyboard navigation cancel stale programmatic centering. The server preview copy marks
+  proposal status on cells and is never the downloadable artifact. The three
+  stages use HeroUI Tabs and keep the review draft mounted across mode changes.
+  The outer step panels use zero padding to share the file and navigation
+  card's edges. `xlsx-preview-pane.tsx` uses HeroUI tabs for marked source, the
+  result, and keys. Send structural assignments to the backend and preserve
+  decisions for unaffected IDs. A card selects and centers its cell. Show the
+  supplied `detail_kind` for a known subtype such as ИНН.
+  `xlsx-range-editor.tsx` moves the boundaries by word or Unicode code point
+  inside the original cell; saving returns the proposal to pending. Invalidate
+  the generated bundle when assignments, decisions or boundaries change.
+  Display only current server preview markers and keep the selected view while
+  they refresh. Share the accepted-proposal stack with DOCX. Keep the bulk
+  action outside the scrolling list and submit the updated decisions when it
+  opens step 3. Once all proposals are resolved, export the XLSX, YAML keys or
+  complete ZIP from `/api/apply-xlsx-review`. Share the step 3 delivery controls
+  with DOCX. Open a mail draft and download the masked XLSX for attachment.
+  For printing, build the tables in an isolated frame from the exported
+  workbook's visible sheets, rows and columns. The original file remains in
+  browser state until export. The Word/Excel selector appears before uploads in both masking and
+  demasking modes; changing format clears only the current mode's selected
+  document. See `docs/API.md` for the XLSX payload and scan limits.
 - `shared/api/jobs.ts` / `jobs-types.ts` — client for the durable job API:
   `waitForJob` polls status with backoff and unpacks the flat result ZIP;
   all four mask/unmask handlers accept a 202 and show the same result.
@@ -173,14 +219,26 @@ Rules:
    — per browser, not per account; there is no server-side/user DB storage and
    none is planned. Render `"system"` until mounted (`useEffect`), or the
    server-rendered selected tab mismatches the client.
-6. **The two top-level modes are switched by a hover dropdown inside the
-   brand, not `Tabs`.** `shared/ui/brand.tsx` renders the unchanged РОСХИМА
-   logo, the small Каштанка dog mascot, «Маскировщик документов Каштанка» + a ghost
-   button with the active mode, opening a `Dropdown.Menu` on hover via
-   `shared/ui/hover-dropdown.tsx` (the mode items are `menuitemradio`). Mode
-   state is per-mode: `features/masking/use-masker-workflow.ts` keeps
+6. **The two top-level modes are switched by a dropdown inside the brand, not
+   `Tabs`.** `shared/ui/brand.tsx` renders the unchanged РОСХИМА logo, the
+   small Каштанка dog mascot, «Маскировщик документов Каштанка» and a clearly
+   labeled «Режим: …» tertiary HeroUI `Button` with a dropdown cue. It opens a
+   `Dropdown.Menu` on hover or press via `shared/ui/hover-dropdown.tsx` (the mode items are
+   `menuitemradio`). On the upload screen, `shared/ui/workflow-guide.tsx`
+   pairs the header's «Info» Button with an in-flow HeroUI `Disclosure` below
+   the header. Hover and press open the guide for ten seconds. Keep the
+   trigger fixed in the header as the guide expands and collapses. Scope the
+   timer to the guide so mode changes preserve each editor draft.
+   In DOCX review, step 3 exposes the recovery-keys
+   download alongside the always-visible final DOCX action. Keep the download
+   and upload actions readable at narrow widths. Mode state is per-mode:
+   `features/masking/use-masker-workflow.ts` keeps
    `Record<AppMode, ModeState>` and an `update(patch)` helper, so **switching
    modes keeps both drafts** — never reintroduce a reset-on-switch.
+   «Выбрать другой файл» in either document review explicitly clears the
+   masking draft and native file input, then returns to the upload screen
+   with the default Word tab. Apply asynchronous review updates only while
+   their source file is still selected.
 7. **Tab title and mode persistence.** `document.title` is always
    `Каштанка / Маскировка` or `Каштанка / Демаскировка` (never the old
    em-dash form); the static `<title>` in `app/layout.tsx` is only the
@@ -293,14 +351,13 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 `use-masker-workflow.ts` owns proposal/decision state. The original `File`
 remains in browser state until the user resolves every proposal and exports.
 Review controls use the installed HeroUI v3 primitives (`Card`, `Button`,
-`Tabs`, `Select`, `Checkbox`, `Chip`, `Popover`, and `Menu`); keep custom CSS
-focused on document layout, responsive sizing, and exact preview highlights,
-and do not restyle HeroUI controls into a separate visual system. Global
-HeroUI tokens use cool iOS-like surfaces, a clear blue action accent, stronger
-secondary text, and distinct success/warning/danger states; preserve readable
-contrast in both light and dark themes. The app mode
-switcher remains the brand's existing HeroUI dropdown so each mode retains its
-own draft. A proposal's clickable header is a HeroUI `Button`, whose fixed
+`Tabs`, `Dropdown`, `Checkbox`, `Chip`, `Popover`, and `Menu`). Use the standard
+card surfaces, title and description slots, and button variants. The filter
+and type menus use a tertiary button like the mode menu. Keep the step and
+preview tabs on HeroUI's default list container and indicator. Custom styling
+handles layout, neutral card selection outlines, and exact preview highlights.
+Check both themes, including text on the rendered Word page. A proposal's
+clickable header is a HeroUI `Button`, whose fixed
 `2.25rem` height would clip a long fragment inside the card's `overflow: hidden`;
 `.review-card__select.button` therefore sets `height: auto`, `align-items:
 flex-start` and wraps text so the card grows with its content and the sidebar
@@ -351,21 +408,26 @@ source container; reset those decisions to pending until the reviewer accepts
 the corrected group. Never merge across different text values or data types.
 Prepare an initial preview automatically after proposal detection, provisionally
 masking all pending proposals. Keep download disabled while any proposal is
-pending. A two-option preview switch shows the marked source or generated DOCX;
-invalidate the generated result whenever a decision or range changes. If the
-result preview is selected, rebuild it automatically and keep that preview
-selected while it refreshes. Manual text selections use the context menu and
+pending. A three-tab preview switch shows the marked source, generated DOCX, or
+the YAML demasking keys; warn that the keys contain originals. Invalidate the
+generated result whenever a decision or range changes. If the result preview is
+selected, rebuild it automatically and keep that preview selected while it
+refreshes. Manual text selections use the context menu and
 `/api/review-selection`; only exact
 unique paragraph matches may become proposals. Download only after all
 decisions are resolved and the user selects the explicit download action.
-The review header's HeroUI «Печать» action prints only the currently open
-DOCX preview; print media hides the header and proposal sidebar. «Отправить по
-почте» is enabled only for a resolved, generated result: it downloads the DOCX
-and opens a prefilled `mailto:` draft. The operator must attach the downloaded
-file manually because browsers do not support automatic `mailto` attachments.
+Step 3 uses `ReviewResultActions` for the separate DOCX and YAML downloads, a
+ZIP with both, print, and email-draft actions as described in
+[DOCX support](../docs/DOCX_SUPPORT.md#human-review).
+«Печать» is enabled only when the final DOCX tab is open;
+print media hides the header and proposal sidebar. «Подготовить письмо» is
+enabled only for a resolved, generated result: it downloads the DOCX and opens
+a prefilled `mailto:` draft. The operator must attach the downloaded file
+manually because browsers do not support automatic `mailto` attachments.
 After detection, a persistent bottom bar keeps sidebar arrow controls available
 on every step, including step 3. Navigation among steps 1–3 preserves proposals
-and decisions; step 3 stays locked until every proposal is resolved and always
-shows the generated DOCX with its preview-only placeholder highlights. The
+and decisions; step 3 stays locked until every proposal is resolved and opens
+on the generated DOCX with its preview-only placeholder highlights; its tabs
+can still switch to the marked source or demasking keys. The
 filename subtitle remains neutral while the reviewer moves between steps.
 Center «Каштанка» beneath the brand descriptor.

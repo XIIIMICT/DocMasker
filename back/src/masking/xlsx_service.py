@@ -4,18 +4,20 @@ from __future__ import annotations
 
 import re
 from collections import defaultdict
+from copy import copy
 from dataclasses import dataclass
 from io import BytesIO
 from math import isfinite
 from typing import TYPE_CHECKING, TypedDict
 
 from openpyxl import load_workbook
+from openpyxl.styles import Side
 from openpyxl.utils.cell import range_boundaries
 
 from .config import get_config
 from .mapping import MaskKeys
 from .rule_based import BANK_DETAILS, PERSON, PHONE, SNILS, Entity
-from .schemas import MaskedEntity
+from .schemas import MaskedEntity, XlsxAssignment, XlsxRangeAssignment
 from .service import mask_text, unmask_text
 
 if TYPE_CHECKING:
@@ -26,7 +28,7 @@ if TYPE_CHECKING:
     from openpyxl.worksheet.worksheet import Worksheet
 
     from .rule_based import RuleBasedMasker
-    from .schemas import XlsxAssignment
+    from .schemas import XlsxReviewAssignment, XlsxTextAssignment
 
 
 _HEADER_SUFFIX = (
@@ -63,6 +65,11 @@ _NUMERIC_KEY = re.compile(
     rf"^{_NUMERIC_KEY_PREFIX}([0-9]{{1,7}}) ([A-Z]{{1,3}}[1-9][0-9]{{0,6}}) (\S+)\r?$",
     re.MULTILINE,
 )
+_REVIEW_BORDER_COLORS = {
+    "accepted": "16A34A",
+    "pending": "D97706",
+    "rejected": "DC2626",
+}
 
 
 class XlsxProposal(TypedDict):
@@ -88,6 +95,13 @@ class _MaskPlan:
     cells: dict[tuple[str, str], str]
     markers: dict[str, str]
     keys: MaskKeys
+
+
+@dataclass
+class _ManualTargets:
+    axes: dict[tuple[str, int], tuple[int, str]]
+    cells: dict[tuple[int, int], tuple[int, str]]
+    texts: dict[tuple[int, int], list[tuple[int, XlsxTextAssignment]]]
 
 
 class _XlsxMaskKeys(MaskKeys):
@@ -194,19 +208,44 @@ def _cell_matches(cell: Cell, label: str | None, masker: RuleBasedMasker) -> tup
     return "", []
 
 
-def _assignments_by_sheet(
-    workbook: Workbook, assignments: Sequence[XlsxAssignment]
-) -> dict[str, dict[tuple[str, int], tuple[int, str]]]:
-    targets: dict[str, dict[tuple[str, int], tuple[int, str]]] = defaultdict(dict)
+def _assignments_by_sheet(workbook: Workbook, assignments: Sequence[XlsxReviewAssignment]) -> dict[str, _ManualTargets]:
+    targets: dict[str, _ManualTargets] = {}
     if not assignments:
         return targets
     sizes = {sheet.title: {"row": sheet.max_row, "column": sheet.max_column} for sheet in workbook.worksheets}
     labels = set(get_config().label_ids())
     for order, assignment in enumerate(assignments):
         size = sizes.get(assignment.sheet)
-        if size is None or assignment.index > size[assignment.axis] or assignment.label not in labels:
+        if size is None or assignment.label not in labels:
             raise ValueError("Invalid XLSX assignment target")
-        targets[assignment.sheet][(assignment.axis, assignment.index)] = (order, assignment.label)
+        target = targets.setdefault(assignment.sheet, _ManualTargets({}, {}, {}))
+        if isinstance(assignment, XlsxAssignment):
+            if assignment.index > size[assignment.axis]:
+                raise ValueError("Invalid XLSX assignment target")
+            target.axes[(assignment.axis, assignment.index)] = (order, assignment.label)
+        elif isinstance(assignment, XlsxRangeAssignment):
+            if not (
+                1 <= assignment.top <= assignment.bottom <= size["row"]
+                and 1 <= assignment.left <= assignment.right <= size["column"]
+                and (assignment.bottom - assignment.top + 1) * (assignment.right - assignment.left + 1) <= 10_000
+            ):
+                raise ValueError("Invalid XLSX range assignment")
+            for row in range(assignment.top, assignment.bottom + 1):
+                for column in range(assignment.left, assignment.right + 1):
+                    target.cells[(row, column)] = (order, assignment.label)
+        else:
+            if assignment.row > size["row"] or assignment.column > size["column"]:
+                raise ValueError("Invalid XLSX selection target")
+            value = _manual_value(
+                workbook[assignment.sheet].cell(assignment.row, assignment.column), allow_heading=True
+            )
+            if (
+                value != assignment.value
+                or not 0 <= assignment.start < assignment.end <= len(value)
+                or not value[assignment.start : assignment.end].strip()
+            ):
+                raise ValueError("Stale or invalid XLSX text selection")
+            target.texts.setdefault((assignment.row, assignment.column), []).append((order, assignment))
     return targets
 
 
@@ -220,12 +259,12 @@ def _table_headers(worksheet: Worksheet) -> set[tuple[int, int]]:
     return headings
 
 
-def _manual_value(cell: Cell) -> str:
+def _manual_value(cell: Cell, *, allow_heading: bool = False) -> str:
     """Return an editable nonempty data value, keeping the original text intact."""
     text = _text_cell(cell)
     if text is not None:
         if _PLACEHOLDER.fullmatch(text.strip()) or (
-            len(text) <= 80 and _MANUAL_HEADER.fullmatch(_normalize_heading(text))
+            not allow_heading and len(text) <= 80 and _MANUAL_HEADER.fullmatch(_normalize_heading(text))
         ):
             return ""
         return text if text.strip() else ""
@@ -236,14 +275,15 @@ def _manual_value(cell: Cell) -> str:
 
 
 def _proposals(
-    workbook: Workbook, masker: RuleBasedMasker, assignments: Sequence[XlsxAssignment] = ()
+    workbook: Workbook, masker: RuleBasedMasker, assignments: Sequence[XlsxReviewAssignment] = ()
 ) -> list[XlsxProposal]:
     proposals: list[XlsxProposal] = []
     targets = _assignments_by_sheet(workbook, assignments)
     for worksheet in workbook.worksheets:
         column_labels: dict[int, str] = {}
-        axes = targets.get(worksheet.title, {})
-        table_headers = _table_headers(worksheet) if axes else set()
+        target = targets.get(worksheet.title, _ManualTargets({}, {}, {}))
+        axes = target.axes
+        table_headers = _table_headers(worksheet) if axes or target.cells else set()
         rows = iter(worksheet.iter_rows())
         row = next(rows, ())
         row_number = 0
@@ -267,7 +307,11 @@ def _proposals(
                 label = None
                 if column not in headers:
                     label = PERSON if column in row_names else column_labels.get(column)
-                manual_label = max(row_assignment, axes.get(("column", column), (-1, "")))[1]
+                manual_order, manual_label = max(
+                    row_assignment,
+                    axes.get(("column", column), (-1, "")),
+                    target.cells.get((row_number, column), (-1, "")),
+                )
                 manual = (
                     _manual_value(cell)
                     if manual_label and column not in headers and (row_number, column) not in table_headers
@@ -279,8 +323,28 @@ def _proposals(
                     matches = [Entity(manual_label, manual.strip(), start, len(manual.rstrip()))]
                 else:
                     value, matches = _cell_matches(cell, label, masker)
+                original_indices = {id(entity): index for index, entity in enumerate(matches)}
+                selected_entities: list[Entity] = []
+                for order, selected in target.texts.get((row_number, column), []):
+                    if order < manual_order:
+                        continue
+                    value = selected.value
+                    entity = Entity(selected.label, value[selected.start : selected.end], selected.start, selected.end)
+                    matches = [item for item in matches if item.end <= entity.start or item.start >= entity.end]
+                    selected_entities = [
+                        item for item in selected_entities if item.end <= entity.start or item.start >= entity.end
+                    ]
+                    matches.append(entity)
+                    selected_entities.append(entity)
+                matches.sort(key=lambda item: item.start)
                 for index, entity in enumerate(matches):
-                    suffix = f"assigned:{manual_label}" if manual else f"{entity.start}:{entity.end}:{index}"
+                    if entity in selected_entities:
+                        suffix = f"selected:{entity.start}:{entity.end}:{entity.label}"
+                    else:
+                        original_index = original_indices.get(id(entity), index)
+                        suffix = (
+                            f"assigned:{manual_label}" if manual else f"{entity.start}:{entity.end}:{original_index}"
+                        )
                     proposals.append(
                         {
                             "id": f"{worksheet.title}!{cell.coordinate}:{suffix}",
@@ -295,7 +359,7 @@ def _proposals(
                             "start": entity.start,
                             "end": entity.end,
                             "decision": "pending",
-                            "assigned": bool(manual),
+                            "assigned": bool(manual) or entity in selected_entities,
                         }
                     )
     return proposals
@@ -329,9 +393,21 @@ def _preview_cells(worksheet: Worksheet, proposals: list[XlsxProposal]) -> list[
     return cells
 
 
-def inspect_xlsx_in_memory(source: bytes) -> dict[str, object]:
+def inspect_xlsx_in_memory(source: bytes, *, sheet: str = "", row: int = 0, column: int = 0) -> dict[str, object]:
     """Return a bounded workbook preview without running sensitive-data detection."""
     workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
+    if sheet or row or column:
+        if (
+            sheet not in workbook.sheetnames
+            or not 1 <= row <= workbook[sheet].max_row
+            or not 1 <= column <= workbook[sheet].max_column
+        ):
+            raise ValueError("Invalid XLSX cell selection")
+        cell = workbook[sheet].cell(row, column)
+        value = _manual_value(cell, allow_heading=True)
+        return {
+            "selected_cell": {"sheet": sheet, "row": row, "column": column, "value": value, "editable": bool(value)}
+        }
     return {
         "sheets": [
             {
@@ -346,7 +422,7 @@ def inspect_xlsx_in_memory(source: bytes) -> dict[str, object]:
 
 
 def review_xlsx_in_memory(
-    source: bytes, masker: RuleBasedMasker, assignments: Sequence[XlsxAssignment] = ()
+    source: bytes, masker: RuleBasedMasker, assignments: Sequence[XlsxReviewAssignment] = ()
 ) -> dict[str, object]:
     """Return actual worksheet cells plus deterministic proposals, without edits."""
     workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
@@ -383,9 +459,10 @@ def _resolve_review(
     workbook: Workbook,
     decisions: list[dict[str, object]],
     masker: RuleBasedMasker,
-    assignments: Sequence[XlsxAssignment],
+    assignments: Sequence[XlsxReviewAssignment],
     *,
     preview: bool = False,
+    include_rejected: bool = False,
 ) -> list[XlsxProposal]:
     proposals = _proposals(workbook, masker, assignments)
     known = {item["id"]: item for item in proposals}
@@ -414,14 +491,16 @@ def _resolve_review(
         if item["start"] < previous_end.get(cell, 0):
             raise ValueError("Overlapping XLSX review ranges")
         previous_end[cell] = item["end"]
-    return [resolved[item["id"]] for item in proposals if resolved[item["id"]]["decision"] != "rejected"]
+    return [
+        resolved[item["id"]] for item in proposals if include_rejected or resolved[item["id"]]["decision"] != "rejected"
+    ]
 
 
 def apply_xlsx_review_in_memory(
     source: bytes,
     decisions: list[dict[str, object]],
     masker: RuleBasedMasker,
-    assignments: Sequence[XlsxAssignment] = (),
+    assignments: Sequence[XlsxReviewAssignment] = (),
 ) -> tuple[bytes, MaskKeys, list[dict[str, str]]]:
     """Apply validated and completely resolved decisions to the original workbook."""
     workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
@@ -432,13 +511,54 @@ def preview_xlsx_in_memory(
     source: bytes,
     decisions: list[dict[str, object]],
     masker: RuleBasedMasker,
-    assignments: Sequence[XlsxAssignment] = (),
+    assignments: Sequence[XlsxReviewAssignment] = (),
 ) -> dict[str, object]:
     """Return the exact export placeholders and keys, provisionally applying pending decisions."""
     workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
     masked = _resolve_review(workbook, decisions, masker, assignments, preview=True)
     plan = _mask_plan(workbook, masked)
     return {"markers": plan.markers, "keys": plan.keys.to_yaml()}
+
+
+def review_xlsx_preview_in_memory(
+    source: bytes,
+    decisions: list[dict[str, object]],
+    masker: RuleBasedMasker,
+    assignments: Sequence[XlsxReviewAssignment] = (),
+    *,
+    masked: bool = False,
+) -> bytes:
+    """Return a display-only workbook with review state marked on affected cells."""
+    workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
+    resolved = _resolve_review(
+        workbook,
+        decisions,
+        masker,
+        assignments,
+        preview=True,
+        include_rejected=not masked,
+    )
+
+    if masked:
+        plan = _mask_plan(workbook, resolved)
+        for (sheet_name, coordinate), value in plan.cells.items():
+            cell = workbook[sheet_name][coordinate]
+            cell.value = value
+            cell.data_type = "s"
+    for proposal in resolved:
+        cell = workbook[proposal["sheet"]][proposal["cell"]]
+        color = _REVIEW_BORDER_COLORS.get(proposal["decision"], "D97706")
+        border = copy(cell.border)
+        side = Side(style="medium", color=color)
+        border.left = side
+        border.right = side
+        border.top = side
+        border.bottom = side
+        cell.border = border
+
+    output = BytesIO()
+    workbook.save(output)
+    return output.getvalue()
 
 
 def _mask_plan(workbook: Workbook, accepted: list[XlsxProposal]) -> _MaskPlan:

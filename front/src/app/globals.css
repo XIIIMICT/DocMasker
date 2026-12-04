@@ -327,14 +327,49 @@ html {
     letter-spacing: -0.04em;
 }
 
+.docx-review__step-card {
+    grid-column: 1 / -1;
+    flex: none;
+    gap: 0;
+    overflow: visible;
+    padding: 0;
+}
+
+.docx-review__step-header {
+    display: flex;
+    height: 2.5rem;
+    min-height: 2.5rem;
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    padding: 0 1rem;
+}
+
+.xlsx-review__step-header {
+    height: 2.5rem;
+    min-height: 2.5rem;
+    padding: 0 1rem;
+}
+
 .docx-review__step-navigation {
     display: flex;
-    flex: none;
-    justify-content: center;
+    min-width: 20rem;
+    flex: 1;
     align-items: center;
-    gap: 0.75rem;
-    padding: 0.65rem 1rem;
-    border-top: 1px solid var(--separator);
+}
+
+.docx-review__step-control {
+    width: clamp(20rem, 34vw, 32rem);
+}
+
+.docx-review__step-caption {
+    color: var(--text-secondary);
+    font-size: 0.9rem;
+}
+
+.xlsx-review__step-control {
+    padding-top: 0.15rem;
 }
 
 .docx-review__step-summary {
@@ -462,11 +497,13 @@ html {
     position: relative;
     width: clamp(20rem, 34vw, 32rem);
     flex: 0 1 32rem;
-    padding-top: 0.35rem;
+    padding-top: 0;
 }
 
 .xlsx-review__step-card {
+    gap: 0;
     overflow: visible;
+    padding: 0;
 }
 
 .xlsx-review__step-track,
@@ -476,23 +513,41 @@ html {
 
 .xlsx-review__step-track [role="tablist"] {
     display: flex;
+    height: 1.75rem;
+    min-height: 1.75rem;
+    padding: 0.125rem;
 }
 
 .xlsx-review__step-tab {
     min-width: 0;
     flex: 1 1 0;
     justify-content: center;
-    padding-top: 0.35rem;
+    height: 1.5rem;
+    min-height: 1.5rem;
+    padding: 0 0.75rem;
     white-space: nowrap;
+}
+
+.docx-review__preview-tabs [role="tab"],
+.xlsx-review__preview [role="tab"],
+.xlsx-review__preview [role="tablist"] + .tabs__panel [role="tab"] {
+    min-height: 2rem;
+    padding-block: 0.25rem;
+}
+
+.xlsx-review__preview > .tabs > .tabs__list-container [role="tab"],
+.xlsx-review__preview > .tabs [aria-label="Листы книги"] [role="tab"] {
+    min-height: 2rem;
+    padding-block: 0.25rem;
 }
 
 .xlsx-review__dog-position {
     position: absolute;
-    z-index: 1;
-    top: -2.35rem;
-    width: 5.3rem;
-    height: 3.55rem;
-    transform: translateX(-50%);
+    z-index: 2;
+    top: -0.1rem;
+    width: 4.2rem;
+    height: 2.8rem;
+    transform: translateX(calc(-100% - 2rem));
     pointer-events: none;
     transition: left 520ms cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -512,7 +567,7 @@ html {
 .xlsx-review__paw-trail {
     position: absolute;
     z-index: 1;
-    top: 0.15rem;
+    top: -0.8rem;
     display: flex;
     align-items: center;
     justify-content: space-around;
@@ -605,6 +660,30 @@ html {
 
 .xlsx-review__preview > .tabs {
     width: 100%;
+    height: 100%;
+    min-height: 0;
+}
+
+.xlsx-review__silurus-viewer {
+    --ooxml-xlsx-chrome-background: var(--surface-secondary);
+    --ooxml-xlsx-chrome-surface: var(--surface);
+    --ooxml-xlsx-chrome-surface-muted: var(--surface-tertiary);
+    --ooxml-xlsx-chrome-text: var(--foreground);
+    --ooxml-xlsx-chrome-text-muted: var(--muted);
+    --ooxml-xlsx-chrome-border: var(--border);
+    --ooxml-xlsx-chrome-selection-background: var(--accent-subtle);
+    --ooxml-xlsx-chrome-accent: var(--accent);
+    --ooxml-xlsx-chrome-scrollbar-color: var(--scrollbar) var(--surface-secondary);
+    --ooxml-xlsx-focus-ring: var(--accent);
+    position: relative;
+    display: flex;
+    min-width: 0;
+    min-height: 0;
+    flex: 1;
+    overflow: hidden;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--surface);
 }
 
 .xlsx-review__sidebar-tabs,
@@ -674,9 +753,36 @@ html {
 }
 
 @media (width < 64rem) {
+    .docx-review__step-card {
+        position: sticky;
+        top: 0;
+        z-index: 5;
+    }
+
+    .docx-review__step-header {
+        flex-wrap: wrap;
+        gap: 0.35rem;
+        padding-inline: 0.65rem;
+    }
+
+    .docx-review__step-control {
+        width: min(100%, 32rem);
+        flex-basis: 100%;
+    }
+
+    .docx-review__step-navigation {
+        min-width: 0;
+    }
+
     .xlsx-review__step-control {
         width: min(100%, 32rem);
         flex-basis: 100%;
+    }
+
+    .xlsx-review__step-header {
+        height: auto;
+        gap: 0.35rem;
+        padding: 0.35rem 0.65rem;
     }
 
     .xlsx-review__stage {
@@ -685,7 +791,7 @@ html {
 
     .xlsx-review__layout {
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: minmax(15rem, 34vh) minmax(24rem, 56vh);
+        grid-template-rows: minmax(22rem, 45vh) minmax(24rem, 56vh);
     }
 }
 
@@ -818,6 +924,7 @@ html {
     min-height: 0;
     flex: 1;
     grid-template-columns: minmax(0, 1.8fr) minmax(22rem, 0.9fr);
+    grid-template-rows: auto minmax(0, 1fr);
     gap: 1rem;
 }
 
@@ -1298,7 +1405,7 @@ html {
     .docx-review {
         min-height: 0;
         grid-template-columns: 1fr;
-        grid-template-rows: minmax(50vh, 1fr) minmax(25rem, 1fr);
+        grid-template-rows: auto minmax(50vh, 1fr) minmax(25rem, 1fr);
         overflow: auto;
     }
 
@@ -1365,8 +1472,9 @@ html {
     .docx-review {
         min-height: 68rem;
         grid-template-columns: minmax(0, 1fr);
-        grid-template-rows: 34rem minmax(31rem, auto);
+        grid-template-rows: auto minmax(34rem, auto) minmax(31rem, auto);
         gap: 0.45rem;
+        overflow: visible;
     }
 
     .docx-review__document-card {

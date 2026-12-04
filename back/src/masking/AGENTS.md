@@ -15,11 +15,16 @@ contracts and durable specs live in `docs/` — link, do not duplicate:
 - `ooxml/manifest.py` — the single versioned `manifest.json` builder (mask and unmask).
 - `archives.py` — one flat-ZIP builder shared by sync and job paths.
 - `docx_service.py` — `mask_docx_in_memory` → (bytes, entities, keys, `CoverageReport`); `unmask_docx_in_memory` → (bytes, unused, coverage).
-- `xlsx_service.py` — uses the same detector and `MaskKeys` for text,
+- `xlsx_service.py` — uses `openpyxl` for workbook reading and writing and
+  uses the same detector and `MaskKeys` for text,
   labelled personal names and column-labelled numeric identifiers. Review
   and direct masking share cell detection. Apply re-detects against the
   uploaded original using the same validated row and column assignments, then
   checks every edited range. Preview and export use the same masking plan;
+  manual assignments include rectangles and exact cell-local text spans.
+  Validate their bounds, labels and canonical source text on every request;
+  preserve non-overlapping detections and apply assignments in order. See
+  `docs/API.md` for the payload and rectangle limit.
   preview-only pending decisions never produce a downloadable workbook. Keep
   the initial detector-free workbook preview bounded to the first 12 rows and
   8 columns. Keep offsets aligned with the review preview and preserve numeric types

@@ -1,6 +1,6 @@
 """Pydantic schemas for the masking API (Phase 4)."""
 
-from typing import Literal
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -102,6 +102,36 @@ class XlsxAssignment(BaseModel):
     axis: Literal["row", "column"]
     index: int = Field(strict=True, ge=1)
     label: str = Field(min_length=1)
+
+
+class XlsxRangeAssignment(BaseModel):
+    """An explicit rectangular selection in one worksheet."""
+
+    model_config = ConfigDict(extra="forbid")
+    sheet: str = Field(min_length=1)
+    axis: Literal["range"]
+    top: int = Field(strict=True, ge=1)
+    left: int = Field(strict=True, ge=1)
+    bottom: int = Field(strict=True, ge=1)
+    right: int = Field(strict=True, ge=1)
+    label: str = Field(min_length=1)
+
+
+class XlsxTextAssignment(BaseModel):
+    """An exact code-point span in a server-provided cell value."""
+
+    model_config = ConfigDict(extra="forbid")
+    sheet: str = Field(min_length=1)
+    axis: Literal["text"]
+    row: int = Field(strict=True, ge=1)
+    column: int = Field(strict=True, ge=1)
+    start: int = Field(strict=True, ge=0)
+    end: int = Field(strict=True, ge=1)
+    value: str = Field(min_length=1, max_length=32767)
+    label: str = Field(min_length=1)
+
+
+XlsxReviewAssignment = Annotated[XlsxAssignment | XlsxRangeAssignment | XlsxTextAssignment, Field(discriminator="axis")]
 
 
 class UnmaskRequest(BaseModel):

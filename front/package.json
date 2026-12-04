@@ -19,6 +19,7 @@
     "dependencies": {
         "@heroui/react": "^3.2.8",
         "@heroui/styles": "^3.2.8",
+        "@silurus/ooxml": "0.91.1",
         "docx-preview": "^0.4.1",
         "iconoir-react": "^7.12.2",
         "jszip": "^3.10.2",

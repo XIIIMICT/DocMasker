@@ -1,7 +1,69 @@
 import { readFile } from "node:fs/promises";
+import { fileURLToPath } from "node:url";
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
 import JSZip from "jszip";
+
+async function expectPainted(page: Page, text: string) {
+    await expect(page.locator(".xlsx-review__silurus-viewer")).toHaveAttribute(
+        "aria-busy",
+        "false",
+    );
+    await expect
+        .poll(() =>
+            page
+                .locator(".xlsx-review__silurus-viewer canvas")
+                .evaluateAll((canvases) =>
+                    canvases.flatMap((canvas) => [
+                        ...((canvas as HTMLCanvasElement & { paintedText?: Set<string> })
+                            .paintedText ?? []),
+                    ]),
+                ),
+        )
+        .toContain(text);
+}
+
+function proposal(page: Page, coordinate: string) {
+    return page
+        .locator(".xlsx-review__proposal")
+        .filter({ hasText: new RegExp(`Контакты · ${coordinate}$|Контакты · ${coordinate}\\D`) });
+}
+
+async function assignAxis(page: Page, index: string, label: string) {
+    const picker = page.getByRole("button", { name: "Указать строку или столбец" });
+    if ((await picker.getAttribute("aria-expanded")) !== "true") await picker.click();
+    await page.getByRole("textbox", { name: "Строка или столбец" }).fill(index);
+    await page.getByRole("button", { name: /— назначить тип/ }).click();
+    await page.getByRole("menuitem", { name: label, exact: true }).click();
+}
+
+async function selectFragment(page: Page, selector: string, text: string) {
+    await page.locator(selector).evaluate((element, text) => {
+        const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+        while (walker.nextNode()) {
+            const node = walker.currentNode as Text;
+            const start = node.data.indexOf(text);
+            if (start < 0) continue;
+            const range = document.createRange();
+            range.setStart(node, start);
+            range.setEnd(node, start + text.length);
+            const selection = window.getSelection();
+            selection?.removeAllRanges();
+            selection?.addRange(range);
+            const rect = range.getBoundingClientRect();
+            element.dispatchEvent(
+                new MouseEvent("mouseup", {
+                    bubbles: true,
+                    button: 0,
+                    clientX: rect.x + rect.width / 2,
+                    clientY: rect.y + rect.height / 2,
+                }),
+            );
+            return;
+        }
+        throw new Error("Synthetic selection text missing");
+    }, text);
+}
 
 async function sampleWorkbook(axisExamples = false): Promise<Buffer> {
     const zip = new JSZip();
@@ -22,8 +84,26 @@ async function sampleWorkbook(axisExamples = false): Promise<Buffer> {
         `<?xml version="1.0" encoding="UTF-8"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/></Relationships>`,
     );
     zip.file(
+        "xl/styles.xml",
+        '<?xml version="1.0"?><styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><fonts count="1"><font><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>',
+    );
+    zip.file(
+        "[Content_Types].xml",
+        (await zip.file("[Content_Types].xml")!.async("text")).replace(
+            "</Types>",
+            '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/></Types>',
+        ),
+    );
+    zip.file(
+        "xl/_rels/workbook.xml.rels",
+        (await zip.file("xl/_rels/workbook.xml.rels")!.async("text")).replace(
+            "</Relationships>",
+            '<Relationship Id="rStyles" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>',
+        ),
+    );
+    zip.file(
         "xl/worksheets/sheet1.xml",
-        `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>
+        `<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><cols><col min="1" max="10" width="27" customWidth="1"/></cols><sheetData>
             <row r="1">
                 <c r="A1" t="inlineStr"><is><t>ФИО</t></is></c>
                 <c r="B1" t="inlineStr"><is><t>Номер телефона</t></is></c>
@@ -90,6 +170,26 @@ async function workbookForPrint() {
     return zip.generateAsync({ type: "nodebuffer" });
 }
 
+test.beforeEach(async ({ context }) => {
+    await context.addInitScript(() => {
+        const paint = CanvasRenderingContext2D.prototype.fillText;
+        CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
+            const canvas = this.canvas as HTMLCanvasElement & {
+                paintedText?: Set<string>;
+                paintedPositions?: Map<string, { x: number; y: number }>;
+            };
+            canvas.paintedText ??= new Set();
+            canvas.paintedText.add(text);
+            canvas.paintedPositions ??= new Map();
+            const point = this.getTransform().transformPoint(new DOMPoint(x, y));
+            canvas.paintedPositions.set(text, { x: point.x, y: point.y });
+            if (maxWidth === undefined) paint.call(this, text, x, y);
+            else paint.call(this, text, x, y, maxWidth);
+        };
+    });
+
+});
+
 test("Excel keeps three steps, edits a full name, and restores numeric cells", async ({ page }) => {
     await page.goto("/");
     await page.getByRole("tab", { name: /Excel/ }).click();
@@ -98,12 +198,13 @@ test("Excel keeps three steps, edits a full name, and restores numeric cells", a
         mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         buffer: await sampleWorkbook(),
     });
-    await expect(page.getByRole("heading", { name: "sample.xlsx" })).toBeVisible();
+    await expect(page.locator("header strong", { hasText: "sample.xlsx" })).toBeVisible();
+    await expectPainted(page, "Ким Ян Сан;");
     const step = (number: number) => page.getByRole("tab", { name: `Шаг ${number}`, exact: true });
     async function expectAlignedCards(number: number, stacked = false) {
         const cards = page
             .getByRole("tabpanel", { name: `Шаг ${number}`, exact: true })
-            .locator(":scope > .card, :scope > .xlsx-review__layout > .card");
+            .locator(":scope > .xlsx-review__layout > *");
         const [header, first, last] = await Promise.all([
             page.locator(".xlsx-review > .tabs > .card").boundingBox(),
             cards.first().boundingBox(),
@@ -130,12 +231,12 @@ test("Excel keeps three steps, edits a full name, and restores numeric cells", a
     const acceptRemaining = page.getByRole("button", { name: "Принять все оставшиеся" });
     await expect(acceptRemaining).toBeVisible();
     await expect(acceptRemaining).toBeEnabled();
-    const nameMatch = page.locator("#xlsx-cell-0-A2 .xlsx-review__match");
-    await expect(nameMatch).toHaveText("Ким Ян Сан;");
-    await expect(page.locator("#xlsx-cell-0-B2 .xlsx-review__match")).toHaveText("79001234567");
-    await expect(page.locator("#xlsx-cell-0-C2 .xlsx-review__match")).toHaveText("9001234567");
-    await expect(page.locator("#xlsx-cell-0-D2 .xlsx-review__match")).toHaveText("12345678901");
-    await expect(page.locator("#xlsx-cell-0-E2 .xlsx-review__match")).toHaveCount(0);
+    await expectPainted(page, "Ким Ян Сан;");
+    await expect(proposal(page, "A2")).toContainText("Ким Ян Сан;");
+    await expect(proposal(page, "B2")).toContainText("79001234567");
+    await expect(proposal(page, "C2")).toContainText("9001234567");
+    await expect(proposal(page, "D2")).toContainText("12345678901");
+    await expect(proposal(page, "E2")).toHaveCount(0);
     await expect(page.locator(".xlsx-review__type").filter({ hasText: /^ИНН$/ })).toBeVisible();
     await page.screenshot({ path: "test-results/xlsx-review-desktop.png", fullPage: true });
 
@@ -161,11 +262,11 @@ test("Excel keeps three steps, edits a full name, and restores numeric cells", a
     await expect(editor.locator("mark")).toHaveText("Ким Ян Сан;");
     await editor.getByRole("button", { name: "− символ справа" }).click();
     await editor.getByRole("button", { name: "Сохранить границы" }).click();
-    await expect(nameMatch).toHaveText("Ким Ян Сан");
+    await expect(proposal(page, "A2").locator("strong")).toHaveText("Ким Ян Сан");
     await step(1).click();
     await step(2).click();
     await page.getByRole("tab", { name: "Оригинал с пометками" }).click();
-    await expect(nameMatch).toHaveText("Ким Ян Сан");
+    await expectPainted(page, "Ким Ян Сан;");
 
     await page.getByRole("button", { name: "Принять", exact: true }).click();
     const stack = page.getByRole("button", { name: /Принятые предложения/ });
@@ -174,7 +275,11 @@ test("Excel keeps three steps, edits a full name, and restores numeric cells", a
     await expect(stack).toHaveAttribute("aria-expanded", "false");
     await expect(nameCard).toHaveCount(0);
     await expect(page.locator(".xlsx-review__proposal.is-selected")).toContainText("79001234567");
-    await nameMatch.click();
+    await expect(page.locator(".xlsx-review__silurus-viewer")).toHaveAttribute(
+        "aria-busy",
+        "false",
+    );
+    await page.getByRole("region", { name: /^Spreadsheet viewport/ }).press("ArrowLeft");
     await expect(stack).toHaveAttribute("aria-expanded", "true");
     await expect(nameCard).toHaveClass(/is-selected/);
     await stack.click();
@@ -220,7 +325,7 @@ test("Excel keeps three steps, edits a full name, and restores numeric cells", a
     await expect(stack).toHaveAttribute("aria-expanded", "false");
     await expect(acceptRemaining).toBeDisabled();
     await page.getByRole("tab", { name: "Оригинал с пометками" }).click();
-    await expect(nameMatch).toHaveText("Ким Ян Сан");
+    await expectPainted(page, "Ким Ян Сан;");
     await step(3).click();
     await expect(page.getByRole("button", { name: /Только XLSX/ })).toBeEnabled();
     await page.getByRole("button", { name: /Режим: Маскировка/ }).click();
@@ -288,54 +393,41 @@ test("Excel assigns complete rows and columns and shows the same masks in the pr
     const resultTab = page.getByRole("tab", { name: "Итоговый XLSX" });
     const originalTab = page.getByRole("tab", { name: "Оригинал с пометками" });
     const keysTab = page.getByRole("tab", { name: "Ключи демаскировки" });
-    const phone = page.locator("#xlsx-cell-0-B2");
     await resultTab.click();
-    await expect(phone).toHaveText("[PHONE_1]");
-    await phone.getByRole("button").click();
+    await expectPainted(page, "[PHONE_1]");
+    await proposal(page, "B2").getByRole("button", { expanded: false }).click();
     await page.getByRole("button", { name: "Отклонить" }).click();
     await expect(resultTab).toHaveAttribute("aria-selected", "true");
-    await expect(phone).toHaveText("79001234567");
+    await expectPainted(page, "79001234567");
 
     await originalTab.click();
-    await expect(page.locator("#xlsx-cell-0-G35")).toHaveCount(0);
-    await page.getByRole("button", { name: /Столбец G — назначить тип/ }).click();
-    await page.getByRole("menuitem", { name: "Адреса", exact: true }).click();
+    await assignAxis(page, "G", "Адреса");
     await expect(page.getByText("Столбец G · ячеек с назначенным типом: 2.")).toBeVisible();
-    await expect(page.locator("#xlsx-cell-0-G35 .xlsx-review__match")).toHaveText(
-        "Sample route beta",
-    );
-    await page.getByRole("button", { name: /Строка 35 — назначить тип/ }).click();
-    await page.getByRole("menuitem", { name: "ФИО", exact: true }).click();
+    await expect(proposal(page, "G35")).toContainText("Sample route beta");
+    await assignAxis(page, "35", "ФИО");
     await expect(page.getByText("Строка 35 · ячеек с назначенным типом: 2.")).toBeVisible();
-    await expect(page.locator("#xlsx-cell-0-J35 .xlsx-review__match")).toHaveText(
-        "Sample value gamma",
-    );
+    await expect(proposal(page, "J35")).toContainText("Sample value gamma");
 
-    await page.getByRole("button", { name: /Строка 35 — назначить тип/ }).click();
-    await page.getByRole("menuitem", { name: "Снять назначение", exact: true }).click();
+    await assignAxis(page, "35", "Снять назначение");
     await expect(page.getByText("Строка 35 · назначение снято.")).toBeVisible();
-    await page.getByRole("button", { name: "Указать строку или столбец" }).click();
-    await page.getByRole("textbox", { name: "Строка или столбец" }).fill("35");
-    await page.getByText("Назначить тип", { exact: true }).click();
-    await page.getByRole("menuitem", { name: "ФИО", exact: true }).click();
+    await assignAxis(page, "35", "ФИО");
 
     await keysTab.click();
     const keys = page.locator('pre[aria-label="Ключи демаскировки YAML"]');
     await expect(keys).toContainText("Sample value gamma");
     await expect(keys).not.toContainText("79001234567");
     await resultTab.click();
-    await expect(page.locator("#xlsx-cell-0-G1")).toHaveText("Адрес доставки");
-    await expect(page.locator("#xlsx-cell-0-G2")).toHaveText("[ADDRESS_1]");
-    await expect(page.locator("#xlsx-cell-0-G35")).toHaveText("[PERSON_2]");
-    await expect(page.locator("#xlsx-cell-0-J35")).toHaveText("[PERSON_3]");
+    await expectPainted(page, "[PERSON_2]");
+    await proposal(page, "J35").getByRole("button", { expanded: false }).click();
+    await expectPainted(page, "[PERSON_3]");
 
     for (const coordinate of ["A2", "C2", "D2"]) {
-        await page.locator(`#xlsx-cell-0-${coordinate}`).getByRole("button").click();
+        await proposal(page, coordinate).getByRole("button").first().click();
         await page.getByRole("button", { name: "Принять", exact: true }).click();
     }
     await page.getByRole("button", { name: "Сформировать результат" }).click();
     await expect(resultTab).toHaveAttribute("aria-selected", "true");
-    await expect(page.locator("#xlsx-cell-0-J35")).toHaveText("[PERSON_3]");
+    await expectPainted(page, "[PERSON_1]");
     await keysTab.click();
     const previewKeys = await keys.innerText();
     const saved = page.waitForEvent("download");
@@ -378,7 +470,7 @@ test("Excel prints the visible sheets from the final workbook and prepares an em
     await page.getByRole("button", { name: "Принять все оставшиеся" }).click();
     await expect(print).toBeEnabled();
     await expect(print).toHaveClass(/button--tertiary/);
-    await expect(page.locator("#xlsx-cell-0-J35")).toHaveCount(0);
+    await expectPainted(page, "[PERSON_1]");
 
     await page.getByRole("tab", { name: "Ключи демаскировки" }).click();
     await expect(print).toBeDisabled();
@@ -410,4 +502,113 @@ test("Excel prints the visible sheets from the final workbook and prepares an em
     const worksheet = await workbook.file("xl/worksheets/sheet1.xml")!.async("text");
     expect(worksheet).toContain("[PERSON_1]");
     expect(decodeWorksheetText(worksheet)).not.toContain("Ким Ян Сан");
+});
+
+test("Word selects an undetected fragment inside a table and offers the complete entity catalogue", async ({
+    page,
+}) => {
+    const zip = await JSZip.loadAsync(
+        await readFile(fileURLToPath(new URL("./fixtures/sample.docx", import.meta.url))),
+    );
+    const xml = await zip.file("word/document.xml")!.async("text");
+    zip.file(
+        "word/document.xml",
+        xml.replace(
+            "</w:body>",
+            "<w:tbl><w:tr><w:tc><w:p><w:r><w:t>Регистрационный код: AB-42</w:t></w:r></w:p></w:tc></w:tr></w:tbl></w:body>",
+        ),
+    );
+    await page.goto("/");
+    await page.locator('input[type="file"][accept*=".docx"]').setInputFiles({
+        name: "manual-table.docx",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        buffer: await zip.generateAsync({ type: "nodebuffer" }),
+    });
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await expect(page.locator(".review-card").first()).toBeVisible();
+    await page.getByRole("tab", { name: "Оригинал с пометками" }).click();
+    await expect(page.locator(".docx-viewer__surface")).toContainText("AB-42");
+    await selectFragment(page, ".docx-viewer__surface", "AB-42");
+    const menu = page.getByRole("menu", { name: "Тип чувствительных данных", exact: true });
+    await expect(menu.getByRole("menuitem", { name: "СНИЛС", exact: true })).toBeVisible();
+    await menu.getByRole("menuitem", { name: "Паспорт РФ", exact: true }).click();
+    const card = page.locator(".review-card").filter({ hasText: "AB-42" });
+    await expect(card).toContainText("Паспорт РФ");
+    await card.getByRole("button", { name: "Принять", exact: true }).click();
+    await page.getByRole("tab", { name: "Итоговый DOCX", exact: true }).click();
+    await expect(page.locator(".docx-viewer__surface")).toContainText("[PASSPORT_RU_1]");
+});
+
+test("Excel manually assigns both a word and a selected rectangular area", async ({ page }) => {
+    const zip = await JSZip.loadAsync(await sampleWorkbook(true));
+    const xml = await zip.file("xl/worksheets/sheet1.xml")!.async("text");
+    zip.file(
+        "xl/worksheets/sheet1.xml",
+        xml.replace(
+            '<c r="G2"',
+            '<c r="H2" t="inlineStr"><is><t>MASK-A</t></is></c><c r="I2" t="inlineStr"><is><t>MASK-B</t></is></c><c r="G2"',
+        ),
+    );
+    await page.goto("/");
+    await page.getByRole("tab", { name: /Excel/ }).click();
+    await page.locator('input[type="file"][accept*=".xlsx"]').setInputFiles({
+        name: "manual.xlsx",
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        buffer: await zip.generateAsync({ type: "nodebuffer" }),
+    });
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await expectPainted(page, "Ким Ян Сан;");
+    const viewport = page.getByRole("region", { name: /^Spreadsheet viewport/ });
+    await viewport.press("ArrowRight");
+    await expectPainted(page, "79001234567");
+    // Move from B2 to G2, where the detector has no proposal.
+    for (let i = 0; i < 5; i++) await viewport.press("ArrowRight");
+    const cellText = page.locator('[aria-label="Текст выбранной ячейки"]');
+    await expect(cellText).toHaveText("Sample route alpha");
+    await selectFragment(page, '[aria-label="Текст выбранной ячейки"]', "alpha");
+    await page
+        .getByRole("menu", { name: "Тип чувствительных данных Excel" })
+        .getByRole("menuitem", { name: "СНИЛС", exact: true })
+        .click();
+    await expect(proposal(page, "G2")).toContainText("СНИЛС");
+    await expectPainted(page, "Sample route alpha");
+    await viewport.press("ArrowRight");
+    await expect(cellText).toHaveText("MASK-A");
+    await expectPainted(page, "MASK-B");
+    const points = await page.locator(".xlsx-review__silurus-viewer canvas").evaluate((element) => {
+        const canvas = element as HTMLCanvasElement & {
+            paintedPositions: Map<string, { x: number; y: number }>;
+        };
+        const rect = canvas.getBoundingClientRect();
+        return ["MASK-A", "MASK-B"].map((text) => {
+            const p = canvas.paintedPositions.get(text)!;
+            return {
+                x: rect.x + ((p.x + 3) * rect.width) / canvas.width,
+                y: rect.y + ((p.y - 4) * rect.height) / canvas.height,
+            };
+        });
+    });
+    await page.mouse.move(points[0].x, points[0].y);
+    await page.mouse.down();
+    await page.mouse.move(points[1].x, points[1].y, { steps: 8 });
+    await page.mouse.up();
+    await page.getByRole("button", { name: "Диапазон H2:I2 — назначить тип", exact: true }).click();
+    await expect(page.getByRole("menuitem", { name: "СНИЛС", exact: true })).toBeVisible();
+    await page.getByRole("menuitem", { name: "Паспорт РФ", exact: true }).click();
+    await expect(proposal(page, "H2")).toContainText("Паспорт РФ");
+    await expect(proposal(page, "I2")).toContainText("Паспорт РФ");
+    await page.getByRole("tab", { name: "Итоговый XLSX" }).click();
+    await expectPainted(page, "[PASSPORT_RU_1]");
+    await page.getByRole("button", { name: "Принять все оставшиеся" }).click();
+    const saved = page.waitForEvent("download");
+    await page.getByRole("button", { name: /Только XLSX/ }).click();
+    const exported = await JSZip.loadAsync(await readFile(await (await saved).path()));
+    const result = decodeWorksheetText(
+        await exported.file("xl/worksheets/sheet1.xml")!.async("text"),
+    );
+    expect(result).toContain("Sample route [SNILS_2]");
+    expect(result).toContain("[PASSPORT_RU_1]");
+    expect(result).toContain("[PASSPORT_RU_2]");
+    expect(result).not.toContain("MASK-A");
+    expect(result).not.toContain("MASK-B");
 });

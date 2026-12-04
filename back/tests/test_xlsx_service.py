@@ -13,11 +13,13 @@ from openpyxl.worksheet.table import Table
 from src.main import app
 from src.masking.mapping import parse_keys_yaml, placeholders_from_document, validate_keys_yaml
 from src.masking.rule_based import RuleBasedMasker
-from src.masking.schemas import XlsxAssignment
+from src.masking.schemas import XlsxAssignment, XlsxRangeAssignment, XlsxTextAssignment
 from src.masking.xlsx_service import (
     apply_xlsx_review_in_memory,
+    inspect_xlsx_in_memory,
     preview_xlsx_in_memory,
     review_xlsx_in_memory,
+    review_xlsx_preview_in_memory,
     unmask_xlsx_in_memory,
 )
 
@@ -38,6 +40,89 @@ def _workbook_bytes() -> bytes:
     output = BytesIO()
     workbook.save(output)
     return output.getvalue()
+
+
+def test_explicit_ranges_and_word_selections_preserve_other_matches_and_validate_the_source() -> None:
+    workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.title = "Выбор"
+    value = "Код 🐕 AB-123 и email sample@example.com"
+    sheet["A2"] = value
+    sheet["B2"] = "MASK-ME-A"
+    sheet["B3"] = "MASK-ME-B"
+    sheet["C2"] = "=1+2"
+    sheet["C3"] = 1234567890
+    output = BytesIO()
+    workbook.save(output)
+    source = output.getvalue()
+    masker = RuleBasedMasker()
+    original = review_xlsx_in_memory(source, masker)["proposals"]
+    assert isinstance(original, list)
+    email_id = next(item["id"] for item in original if item["label"] == "email")
+    start = value.index("AB-123")
+    text = XlsxTextAssignment(
+        sheet="Выбор", axis="text", row=2, column=1, start=start, end=start + 6, value=value, label="snils"
+    )
+    rectangle = XlsxRangeAssignment(sheet="Выбор", axis="range", top=2, left=2, bottom=3, right=3, label="passport_ru")
+    canonical = inspect_xlsx_in_memory(source, sheet="Выбор", row=2, column=1)["selected_cell"]
+    assert isinstance(canonical, dict)
+    assert canonical["value"] == value
+    assert inspect_xlsx_in_memory(source, sheet="Выбор", row=2, column=3)["selected_cell"] == {
+        "sheet": "Выбор",
+        "row": 2,
+        "column": 3,
+        "value": "",
+        "editable": False,
+    }
+    proposals = review_xlsx_in_memory(source, masker, [rectangle, text])["proposals"]
+    assert isinstance(proposals, list)
+    assert next(item["id"] for item in proposals if item["label"] == "email") == email_id
+    assert {item["cell"] for item in proposals if item["assigned"]} == {"A2", "B2", "B3", "C3"}
+    decisions = [
+        {"id": item["id"], "decision": "rejected" if item["cell"] == "B3" else "accepted"} for item in proposals
+    ]
+    masked, keys, _ = apply_xlsx_review_in_memory(source, decisions, masker, [rectangle, text])
+    masked_sheet = load_workbook(BytesIO(masked))["Выбор"]
+    assert masked_sheet["A2"].value == "Код 🐕 [SNILS_1] и email [EMAIL_1]"
+    assert masked_sheet["B2"].value == "[PASSPORT_RU_1]"
+    assert masked_sheet["B3"].value == "MASK-ME-B"
+    assert masked_sheet["C2"].value == "=1+2"
+    restored = load_workbook(BytesIO(unmask_xlsx_in_memory(masked, keys.placeholders(), keys_yaml=keys.to_yaml())))
+    assert restored["Выбор"]["A2"].value == value
+    assert restored["Выбор"]["C3"].value == 1234567890
+    with pytest.raises(ValueError, match="Stale or invalid"):
+        review_xlsx_in_memory(source, masker, [text.model_copy(update={"value": "stale"})])
+    with pytest.raises(ValueError, match="Invalid XLSX range"):
+        review_xlsx_in_memory(source, masker, [rectangle.model_copy(update={"right": 4})])
+
+
+@pytest.mark.parametrize("masked", [False, True])
+def test_review_display_copy_preserves_source_and_never_decorates_the_export(masked: bool) -> None:
+    source = _workbook_bytes()
+    masker = RuleBasedMasker()
+    proposals = review_xlsx_in_memory(source, masker)["proposals"]
+    assert isinstance(proposals, list)
+    decisions = [
+        {"id": item["id"], "decision": "rejected" if item["cell"] == "B2" else "pending"} for item in proposals
+    ]
+    preview = load_workbook(BytesIO(review_xlsx_preview_in_memory(source, decisions, masker, masked=masked)))
+    sheet = preview["Контакты"]
+    assert sheet["A2"].value == ("[PERSON_1]" if masked else "Иван Петров")
+    assert sheet["A2"].font.bold is True
+    assert sheet["A2"].border.left.style == "medium"
+    assert sheet["B2"].value == "+7 900 123-45-67"
+    assert sheet["B2"].border.left.style == (None if masked else "medium")
+    assert sheet["C2"].value == "=SUM(1, 2)"
+    assert load_workbook(BytesIO(source))["Контакты"]["A2"].value == "Иван Петров"
+    with pytest.raises(ValueError, match="Invalid XLSX review decisions"):
+        apply_xlsx_review_in_memory(source, decisions, masker)
+    resolved = [{**item, "decision": "accepted" if item["decision"] == "pending" else "rejected"} for item in decisions]
+    exported, _, _ = apply_xlsx_review_in_memory(source, resolved, masker)
+    exported_sheet = load_workbook(BytesIO(exported))["Контакты"]
+    assert exported_sheet["A2"].value == "[PERSON_1]"
+    assert exported_sheet["A2"].border.left.style is None
+    assert exported_sheet["B2"].value == "+7 900 123-45-67"
 
 
 def test_review_previews_real_cells_and_exports_only_accepted_values() -> None:

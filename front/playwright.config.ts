@@ -23,6 +23,11 @@ export default defineConfig({
             testMatch: /(?:health|smoke|mask)\.spec\.ts/,
             use: { ...devices["Desktop Chrome"] },
         },
+        {
+            name: "xlsx-review",
+            testMatch: /xlsx-review\.spec\.ts/,
+            use: { ...devices["Desktop Chrome"] },
+        },
     ],
     // Locally: start the stack first (`just dev`/`just prod`), then
     // E2E_BASE_URL=http://127.0.0.1:5001 bun run test:e2e --project=smoke

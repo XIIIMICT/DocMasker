@@ -1,72 +1,28 @@
 "use client";
 
-import { Button, Dropdown, Input, Label, Spinner, Table, Tabs } from "@heroui/react";
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from "react";
-
-import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
+import { Button, Input, Spinner, Tabs } from "@heroui/react";
+import type { XlsxSelectionState, XlsxViewer } from "@silurus/ooxml/xlsx";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
     axisTitle,
     cellKey,
     columnName,
-    proposalLabel,
-    sameAxis,
     type MaskedPreview,
-    type PreviewCell,
     type PreviewMode,
     type SheetPreview,
     type XlsxAssignment,
     type XlsxAxis,
+    type XlsxTarget,
     type XlsxProposal,
 } from "./xlsx-review-data";
+import {
+    XlsxTargetMenu as AxisMenu,
+    XlsxCellTextSelection,
+    type AssignXlsx,
+} from "./xlsx-selection-actions";
 
-type Assign = (target: XlsxAxis, label: string | null) => void;
-
-function AxisMenu({
-    target,
-    assignments,
-    onAssign,
-    disabled,
-    children,
-}: {
-    target: XlsxAxis;
-    assignments: XlsxAssignment[];
-    onAssign: Assign;
-    disabled: boolean;
-    children: ReactNode;
-}) {
-    const label = axisTitle(target);
-    const current = assignments.find((item) => sameAxis(item, target));
-    return (
-        <Dropdown>
-            <Button
-                size="sm"
-                variant={current ? "secondary" : "ghost"}
-                isDisabled={disabled}
-                aria-label={label + " — назначить тип"}
-            >
-                {children}
-            </Button>
-            <Dropdown.Popover placement="bottom start">
-                <Dropdown.Menu
-                    aria-label={"Тип маскировки · " + label}
-                    onAction={(key) => onAssign(target, key === "clear" ? null : String(key))}
-                >
-                    {LABEL_CATALOGUE.map((item) => (
-                        <Dropdown.Item key={item.id} id={item.id}>
-                            <Label>{item.id === "person" ? "ФИО" : item.title}</Label>
-                        </Dropdown.Item>
-                    ))}
-                    {current ? (
-                        <Dropdown.Item id="clear">
-                            <Label>Снять назначение</Label>
-                        </Dropdown.Item>
-                    ) : null}
-                </Dropdown.Menu>
-            </Dropdown.Popover>
-        </Dropdown>
-    );
-}
+type Assign = AssignXlsx;
 
 function parseAxis(input: string, sheet: SheetPreview): XlsxAxis | null {
     const value = input.trim().toUpperCase();
@@ -84,23 +40,43 @@ function parseAxis(input: string, sheet: SheetPreview): XlsxAxis | null {
 
 function AxisPicker({
     sheet,
+    selectedAxis,
     assignments,
     onAssign,
     busy,
+    onManualInput,
+    menuOpen,
+    onMenuOpenChange,
 }: {
     sheet: SheetPreview;
+    selectedAxis: XlsxTarget | null;
     assignments: XlsxAssignment[];
     onAssign: Assign;
     busy: boolean;
+    onManualInput: () => void;
+    menuOpen: boolean;
+    onMenuOpenChange: (open: boolean) => void;
 }) {
     const [open, setOpen] = useState(false);
     const [value, setValue] = useState("");
-    const target = parseAxis(value, sheet);
+    const target = selectedAxis?.sheet === sheet.name ? selectedAxis : parseAxis(value, sheet);
     return (
         <div className="flex flex-wrap items-center gap-2">
             <Button size="sm" variant="ghost" aria-expanded={open} onPress={() => setOpen(!open)}>
                 Указать строку или столбец
             </Button>
+            {target ? (
+                <AxisMenu
+                    target={target}
+                    assignments={assignments}
+                    onAssign={onAssign}
+                    disabled={busy}
+                    isOpen={menuOpen}
+                    onOpenChange={onMenuOpenChange}
+                >
+                    Выбрать сущность · {axisTitle(target)}
+                </AxisMenu>
+            ) : null}
             {open ? (
                 <>
                     <Input
@@ -108,20 +84,14 @@ function AxisPicker({
                         className="w-28"
                         placeholder="B или 30"
                         value={value}
-                        onChange={(event) => setValue(event.target.value)}
+                        onChange={(event) => {
+                            setValue(event.target.value);
+                            onManualInput();
+                        }}
                     />
-                    {target ? (
-                        <AxisMenu
-                            target={target}
-                            assignments={assignments}
-                            onAssign={onAssign}
-                            disabled={busy}
-                        >
-                            Назначить тип
-                        </AxisMenu>
-                    ) : (
+                    {target ? null : (
                         <p className="text-muted text-xs">
-                            Введите букву столбца или номер строки.
+                            Выберите заголовок строки или столбца в книге либо введите его номер.
                         </p>
                     )}
                 </>
@@ -130,11 +100,22 @@ function AxisPicker({
     );
 }
 
-function cellId(sheetIndex: number, coordinate: string): string {
-    return ["xlsx-cell", sheetIndex, coordinate].join("-");
+type ViewerCallbacks = {
+    interactive: boolean;
+    activeSheet: string;
+    byCell: Map<string, XlsxProposal[]>;
+    selected: XlsxProposal | null;
+    onSheetChange: (sheet: string) => void;
+    onSelect: (proposal: XlsxProposal) => void;
+};
+
+function activeArea(selection: XlsxSelectionState | null) {
+    return selection?.areas[selection.activeAreaIndex] ?? null;
 }
 
 export function XlsxPreviewPane({
+    source,
+    originalFile,
     sheets,
     activeSheet,
     onSheetChange,
@@ -154,6 +135,8 @@ export function XlsxPreviewPane({
     loadError,
     interactive,
 }: {
+    source: Blob | null;
+    originalFile: File;
     sheets: SheetPreview[];
     activeSheet: string;
     onSheetChange: (sheet: string) => void;
@@ -174,98 +157,217 @@ export function XlsxPreviewPane({
     interactive: boolean;
 }) {
     const original = mode === "original";
-    const ready = original || masked !== null;
-    const sheetIndex = sheets.findIndex((item) => item.name === activeSheet);
-    const sheet = sheets[sheetIndex];
-    const selection = selected?.sheet === activeSheet ? selected : null;
-    const selectedRow = selection?.row ?? 1;
-    const selectedColumn = selection?.column ?? 1;
-    const rows = useMemo(() => {
-        const first = Array.from({ length: Math.min(sheet?.row_count ?? 0, 12) }, (_, i) => i + 1);
-        const all = [...new Set([...first, ...(sheet?.cells.map((item) => item.row) ?? [])])].sort(
-            (a, b) => a - b,
-        );
-        return all.length <= 80
-            ? all
-            : all.filter((row) => row <= 12 || Math.abs(row - selectedRow) <= 10);
-    }, [sheet, selectedRow]);
-    const columns = useMemo(() => {
-        const first = Array.from(
-            { length: Math.min(sheet?.column_count ?? 0, 8) },
-            (_, i) => i + 1,
-        );
-        const all = [
-            ...new Set([...first, ...(sheet?.cells.map((item) => item.column) ?? [])]),
-        ].sort((a, b) => a - b);
-        return all.length <= 24
-            ? all
-            : all.filter((column) => column <= 8 || Math.abs(column - selectedColumn) <= 3);
-    }, [sheet, selectedColumn]);
-    const cells = useMemo(
-        () => new Map(sheet?.cells.map((cell) => [cell.coordinate, cell]) ?? []),
-        [sheet],
+    const hostRef = useRef<HTMLDivElement>(null);
+    const viewerRef = useRef<XlsxViewer | null>(null);
+    const [viewerLoading, setViewerLoading] = useState(false);
+    const [viewerError, setViewerError] = useState<string | null>(null);
+    const [readySource, setReadySource] = useState<Blob | null>(null);
+    const [viewerRetry, setViewerRetry] = useState(0);
+    const navigatingRef = useRef(false);
+    const navigationGeneration = useRef(0);
+    const draggingRef = useRef(false);
+    const [selectedAxis, setSelectedAxis] = useState<XlsxTarget | null>(null);
+    const [targetMenuOpen, setTargetMenuOpen] = useState(false);
+    const callbacksRef = useRef<ViewerCallbacks>({
+        interactive: interactive && original,
+        activeSheet,
+        byCell,
+        selected,
+        onSheetChange,
+        onSelect,
+    });
+    callbacksRef.current = {
+        interactive: interactive && original,
+        activeSheet,
+        byCell,
+        selected,
+        onSheetChange,
+        onSelect,
+    };
+
+    const sheet = useMemo(
+        () => sheets.find((item) => item.name === activeSheet) ?? sheets[0],
+        [sheets, activeSheet],
     );
+    const showViewer = mode !== "keys";
+    const hasSheets = sheets.length > 0;
+    const sourceError = loadError ?? viewerError;
 
     useEffect(() => {
-        if (!selection || !ready || mode === "keys") return;
-        document.getElementById(cellId(sheetIndex, selection.cell))?.scrollIntoView({
-            block: "center",
-            inline: "center",
-            behavior: "smooth",
-        });
-    }, [selection, sheetIndex, ready, mode]);
+        const host = hostRef.current;
+        if (!source || !showViewer || !host) return;
+        let cancelled = false;
+        let instance: XlsxViewer | null = null;
+        setViewerLoading(true);
+        setViewerError(null);
+        setReadySource(null);
 
-    function highlightedValue(cell: PreviewCell): ReactNode {
-        const matches = byCell.get(cellKey(activeSheet, cell.coordinate));
-        if (!matches?.length) return cell.value;
-        const characters = Array.from(cell.value);
-        const parts: ReactNode[] = [];
-        let cursor = 0;
-        for (const item of [...matches].sort((a, b) => a.start - b.start)) {
-            if (item.start < cursor || item.end > characters.length) continue;
-            const source = characters.slice(item.start, item.end).join("");
-            const marker = masked?.markers[item.id];
-            parts.push(characters.slice(cursor, item.start).join(""));
-            parts.push(
-                original || marker ? (
-                    <button
-                        key={item.id}
-                        aria-pressed={selected?.id === item.id}
-                        className={
-                            "xlsx-review__match xlsx-review__mark is-" +
-                            item.decision +
-                            (!original && marker ? " is-marker" : "")
+        void import("@silurus/ooxml/xlsx")
+            .then(async ({ XlsxViewer: Viewer }) => {
+                if (cancelled) return;
+                instance = new Viewer(host, {
+                    showZoomSlider: true,
+                    resizable: true,
+                    showScrollbars: true,
+                    selectionColor: "#2563eb",
+                    findHighlightColors: {
+                        match: "rgba(250, 204, 21, 0.38)",
+                        active: "rgba(249, 115, 22, 0.56)",
+                    },
+                    onSheetChange: (index) => {
+                        const name = instance?.sheetNames[index];
+                        if (!cancelled && name && !navigatingRef.current)
+                            callbacksRef.current.onSheetChange(name);
+                    },
+                    onSelectionStateChange: (selection) => {
+                        if (cancelled || navigatingRef.current || !selection) return;
+                        const area = activeArea(selection);
+                        const sheetName = instance?.sheetNames[instance.sheetIndex];
+                        if (!sheetName) return;
+                        if (area?.kind === "rows") {
+                            const target = {
+                                sheet: sheetName,
+                                axis: "row",
+                                index: selection.activeCell.row || area.firstRow,
+                            } as const;
+                            setSelectedAxis(target);
+                            return;
                         }
-                        type="button"
-                        onClick={() => onSelect(item)}
-                        title={proposalLabel(item)}
-                    >
-                        {original ? source : marker}
-                    </button>
-                ) : (
-                    <Fragment key={item.id}>{source}</Fragment>
-                ),
-            );
-            cursor = item.end;
-        }
-        parts.push(characters.slice(cursor).join(""));
-        return parts;
-    }
+                        if (area?.kind === "columns") {
+                            const target = {
+                                sheet: sheetName,
+                                axis: "column",
+                                index: selection.activeCell.col || area.firstColumn,
+                            } as const;
+                            setSelectedAxis(target);
+                            return;
+                        }
+                        if (area?.kind === "cells") {
+                            setSelectedAxis({
+                                sheet: sheetName,
+                                axis: "range",
+                                top: area.top,
+                                left: area.left,
+                                bottom: area.bottom,
+                                right: area.right,
+                            });
+                            if (area.top !== area.bottom || area.left !== area.right) return;
+                        } else setSelectedAxis(null);
+                        const coordinate =
+                            columnName(selection.activeCell.col) + selection.activeCell.row;
+                        const proposals = callbacksRef.current.byCell.get(
+                            cellKey(sheetName, coordinate),
+                        );
+                        const proposal =
+                            proposals?.find(
+                                (item) => item.id === callbacksRef.current.selected?.id,
+                            ) ?? proposals?.[0];
+                        if (
+                            !draggingRef.current &&
+                            proposal &&
+                            proposal.id !== callbacksRef.current.selected?.id
+                        ) {
+                            callbacksRef.current.onSelect(proposal);
+                        }
+                    },
+                    onError: () => {
+                        if (!cancelled) setViewerError("Не удалось отобразить эту книгу Excel.");
+                    },
+                    onContextMenu: (event) => {
+                        if (!callbacksRef.current.interactive) return;
+                        const area = activeArea(instance?.selectionState ?? null);
+                        const sheet = instance?.sheetNames[instance.sheetIndex];
+                        if (!area || !sheet) return;
+                        if (area.kind === "cells")
+                            setSelectedAxis({
+                                sheet,
+                                axis: "range",
+                                top: area.top,
+                                left: area.left,
+                                bottom: area.bottom,
+                                right: area.right,
+                            });
+                        else if (area.kind === "rows")
+                            setSelectedAxis({ sheet, axis: "row", index: area.firstRow });
+                        else if (area.kind === "columns")
+                            setSelectedAxis({ sheet, axis: "column", index: area.firstColumn });
+                        else return;
+                        event.originalEvent.preventDefault();
+                        setTargetMenuOpen(true);
+                    },
+                });
+                viewerRef.current = instance;
+                const bytes = await source.arrayBuffer();
+                if (cancelled) return;
+                navigatingRef.current = true;
+                await instance.load(bytes);
+                if (cancelled) return;
+                const currentSheet = callbacksRef.current.activeSheet;
+                if (currentSheet) {
+                    const index = instance.sheetNames.indexOf(currentSheet);
+                    if (index >= 0) await instance.goToSheet(index);
+                }
+                if (!cancelled) setReadySource(source);
+            })
+            .catch(() => {
+                if (!cancelled) setViewerError("Не удалось отобразить эту книгу Excel.");
+            })
+            .finally(() => {
+                if (!cancelled) {
+                    navigatingRef.current = false;
+                    setViewerLoading(false);
+                }
+            });
 
-    function heading(axis: XlsxAxis["axis"], index: number, text: string) {
-        return original && interactive ? (
-            <AxisMenu
-                target={{ sheet: activeSheet, axis, index }}
-                assignments={assignments}
-                disabled={busy}
-                onAssign={onAssign}
-            >
-                {text}
-            </AxisMenu>
-        ) : (
-            text
-        );
-    }
+        return () => {
+            cancelled = true;
+            instance?.destroy();
+            if (viewerRef.current === instance) viewerRef.current = null;
+        };
+    }, [source, showViewer, hasSheets, viewerRetry]);
+
+    useEffect(() => {
+        const viewer = viewerRef.current;
+        if (!viewer || readySource !== source || !activeSheet) return;
+        const index = viewer.sheetNames.indexOf(activeSheet);
+        if (index >= 0 && viewer.sheetIndex !== index)
+            void viewer
+                .goToSheet(index)
+                .catch(() => setViewerError("Не удалось открыть лист Excel."));
+    }, [activeSheet, readySource, source]);
+
+    useEffect(() => {
+        const viewer = viewerRef.current;
+        if (!viewer || readySource !== source || !selected || mode === "keys") return;
+        const sheetIndex = viewer.sheetNames.indexOf(selected.sheet);
+        if (sheetIndex < 0) return;
+        const text = original ? selected.text : (masked?.markers[selected.id] ?? selected.text);
+        let cancelled = false;
+        const generation = ++navigationGeneration.current;
+        navigatingRef.current = true;
+        void (async () => {
+            viewer.clearFind();
+            const matches = text ? await viewer.findText(text) : [];
+            if (cancelled || generation !== navigationGeneration.current) return;
+            await viewer.goToSheet(sheetIndex);
+            if (cancelled || generation !== navigationGeneration.current) return;
+            const match = matches.find(
+                (item) => item.location.sheet === sheetIndex && item.location.ref === selected.cell,
+            );
+            viewer.setSelection(match?.location.ref ?? selected.cell);
+            await viewer.scrollToCell(match?.location.ref ?? selected.cell, { align: "center" });
+        })()
+            .catch(() => {
+                if (!cancelled) setViewerError("Не удалось перейти к выбранной ячейке.");
+            })
+            .finally(() => {
+                if (!cancelled && generation === navigationGeneration.current)
+                    navigatingRef.current = false;
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [selected, mode, original, masked, source, readySource]);
 
     return (
         <div className="xlsx-review__preview" aria-label="Предпросмотр Excel">
@@ -290,7 +392,7 @@ export function XlsxPreviewPane({
                         </Tabs.Tab>
                         <Tabs.Tab
                             id="keys"
-                            isDisabled={!interactive || !masked?.keys}
+                            isDisabled={!interactive}
                             className="min-w-max whitespace-nowrap"
                         >
                             Ключи демаскировки <Tabs.Indicator />
@@ -299,42 +401,37 @@ export function XlsxPreviewPane({
                 </Tabs.ListContainer>
                 <Tabs.Panel
                     id={mode}
-                    className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-auto"
+                    className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden"
                 >
                     {!sheets.length ? (
-                        loading ? (
+                        loading || viewerLoading ? (
                             <p className="m-auto flex items-center gap-2 text-sm" role="status">
                                 <Spinner size="sm" /> Загружаем предпросмотр книги…
                             </p>
                         ) : (
                             <div className="m-auto flex flex-col items-center gap-2 text-center">
                                 <p role="alert" className="text-danger text-sm">
-                                    {loadError ?? "В книге нет листов для предпросмотра."}
+                                    {sourceError ?? "В книге нет листов для предпросмотра."}
                                 </p>
-                                {loadError ? (
+                                {sourceError ? (
                                     <Button variant="secondary" size="sm" onPress={onRetry}>
                                         Повторить
                                     </Button>
                                 ) : null}
                             </div>
                         )
-                    ) : !ready ? (
-                        previewError ? (
-                            <div className="flex flex-col items-start gap-2">
-                                <p role="alert" className="text-danger text-sm">
-                                    {previewError}
-                                </p>
-                                <Button variant="secondary" size="sm" onPress={onRetry}>
-                                    Повторить
-                                </Button>
-                            </div>
-                        ) : (
-                            <p className="flex items-center gap-2 text-sm" role="status">
-                                <Spinner size="sm" /> Готовим предпросмотр…
-                            </p>
-                        )
-                    ) : mode === "keys" ? (
-                        <>
+                    ) : !showViewer ? (
+                        <div className="flex min-h-0 flex-1 flex-col gap-2 overflow-auto">
+                            {previewError ? (
+                                <div className="flex flex-col items-start gap-2">
+                                    <p className="text-danger text-sm" role="alert">
+                                        {previewError}
+                                    </p>
+                                    <Button variant="secondary" size="sm" onPress={onRetry}>
+                                        Повторить
+                                    </Button>
+                                </div>
+                            ) : null}
                             <p className="text-muted text-sm">Ключи содержат исходные значения.</p>
                             {pending ? (
                                 <p className="text-muted text-sm">
@@ -348,114 +445,127 @@ export function XlsxPreviewPane({
                                 >
                                     {masked.keys}
                                 </pre>
-                            ) : (
-                                <p className="text-sm">Ключей пока нет.</p>
+                            ) : previewError ? null : (
+                                <p className="flex items-center gap-2 text-sm" role="status">
+                                    <Spinner size="sm" /> Готовим ключи демаскировки…
+                                </p>
                             )}
-                        </>
+                        </div>
+                    ) : !source ? (
+                        <div className="m-auto flex flex-col items-center gap-2 text-center">
+                            <p className="text-muted text-sm" role="status">
+                                {previewError ?? "Готовим предпросмотр книги…"}
+                            </p>
+                            {previewError ? (
+                                <Button variant="secondary" size="sm" onPress={onRetry}>
+                                    Повторить
+                                </Button>
+                            ) : (
+                                <Spinner size="sm" />
+                            )}
+                        </div>
                     ) : (
-                        <Tabs
-                            className="flex min-h-0 flex-1 flex-col gap-2"
-                            selectedKey={activeSheet}
-                            onSelectionChange={(key) => onSheetChange(String(key))}
-                        >
-                            <Tabs.ListContainer>
-                                <Tabs.List aria-label="Листы книги">
-                                    {sheets.map((item) => (
-                                        <Tabs.Tab key={item.name} id={item.name}>
-                                            {item.name} <Tabs.Indicator />
-                                        </Tabs.Tab>
-                                    ))}
-                                </Tabs.List>
-                            </Tabs.ListContainer>
-                            {sheet ? (
-                                <Tabs.Panel
-                                    id={sheet.name}
-                                    className="flex min-h-0 min-w-0 flex-1 flex-col gap-2"
-                                >
-                                    {original && interactive ? (
-                                        <>
-                                            <p className="text-muted text-sm">
-                                                Нажмите на букву столбца или номер строки, чтобы
-                                                назначить тип.
-                                            </p>
-                                            <AxisPicker
-                                                key={sheet.name}
-                                                sheet={sheet}
-                                                assignments={assignments}
-                                                busy={busy}
-                                                onAssign={onAssign}
-                                            />
-                                        </>
-                                    ) : pending ? (
-                                        <p className="text-muted text-sm">
-                                            Предложения на проверке показаны замаскированными.
-                                        </p>
-                                    ) : null}
-                                    <Table variant="secondary" className="min-h-0">
-                                        <Table.ScrollContainer className="min-h-0 overflow-auto">
-                                            <Table.Content aria-label={sheet.name}>
-                                                <Table.Header>
-                                                    <Table.Column
-                                                        isRowHeader
-                                                        aria-label="Номер строки"
-                                                    >
-                                                        №
-                                                    </Table.Column>
-                                                    {columns.map((column) => (
-                                                        <Table.Column
-                                                            key={column}
-                                                            id={columnName(column)}
-                                                        >
-                                                            {heading(
-                                                                "column",
-                                                                column,
-                                                                columnName(column),
-                                                            )}
-                                                        </Table.Column>
-                                                    ))}
-                                                </Table.Header>
-                                                <Table.Body renderEmptyState={() => "Лист пуст."}>
-                                                    {rows.map((row, index) => (
-                                                        <Table.Row key={row} id={row}>
-                                                            <Table.Cell>
-                                                                {index > 0 &&
-                                                                row > rows[index - 1] + 1
-                                                                    ? "⋯ "
-                                                                    : ""}
-                                                                {heading("row", row, String(row))}
-                                                            </Table.Cell>
-                                                            {columns.map((column) => {
-                                                                const coordinate =
-                                                                    columnName(column) + row;
-                                                                const cell = cells.get(coordinate);
-                                                                return (
-                                                                    <Table.Cell key={coordinate}>
-                                                                        <div
-                                                                            className="xlsx-review__cell"
-                                                                            id={cellId(
-                                                                                sheetIndex,
-                                                                                coordinate,
-                                                                            )}
-                                                                            title={coordinate}
-                                                                        >
-                                                                            {cell
-                                                                                ? highlightedValue(
-                                                                                      cell,
-                                                                                  )
-                                                                                : null}
-                                                                        </div>
-                                                                    </Table.Cell>
-                                                                );
-                                                            })}
-                                                        </Table.Row>
-                                                    ))}
-                                                </Table.Body>
-                                            </Table.Content>
-                                        </Table.ScrollContainer>
-                                    </Table>
-                                </Tabs.Panel>
+                        <>
+                            {viewerLoading ? (
+                                <p className="flex items-center gap-2 text-sm" role="status">
+                                    <Spinner size="sm" /> Отображаем книгу…
+                                </p>
+                            ) : sourceError ? (
+                                <div className="flex items-center gap-2">
+                                    <p role="alert" className="text-danger text-sm">
+                                        {sourceError}
+                                    </p>
+                                    <Button
+                                        variant="secondary"
+                                        size="sm"
+                                        onPress={() => setViewerRetry((value) => value + 1)}
+                                    >
+                                        Повторить
+                                    </Button>
+                                </div>
                             ) : null}
-                        </Tabs>
+                            {original && interactive && sheet ? (
+                                <>
+                                    <p className="text-muted text-sm">
+                                        Выделите ячейку или диапазон и выберите сущность. Можно
+                                        также назначить тип целой строке или столбцу.
+                                    </p>
+                                    <AxisPicker
+                                        key={sheet.name}
+                                        sheet={sheet}
+                                        selectedAxis={selectedAxis}
+                                        assignments={assignments}
+                                        busy={busy}
+                                        onAssign={onAssign}
+                                        onManualInput={() => setSelectedAxis(null)}
+                                        menuOpen={targetMenuOpen}
+                                        onMenuOpenChange={setTargetMenuOpen}
+                                    />
+                                </>
+                            ) : pending ? (
+                                <p className="text-muted text-sm">
+                                    Предложения на проверке показаны замаскированными.
+                                </p>
+                            ) : null}
+                            <div
+                                ref={hostRef}
+                                className="xlsx-review__silurus-viewer"
+                                aria-busy={
+                                    viewerLoading || (!viewerError && readySource !== source)
+                                }
+                                aria-label={
+                                    mode === "original" ? "Исходная книга" : "Итоговая книга"
+                                }
+                                onKeyDownCapture={() => {
+                                    navigationGeneration.current += 1;
+                                    navigatingRef.current = false;
+                                }}
+                                onPointerDownCapture={() => {
+                                    draggingRef.current = true;
+                                    navigationGeneration.current += 1;
+                                    navigatingRef.current = false;
+                                }}
+                                onPointerUp={() => {
+                                    draggingRef.current = false;
+                                    if (!original || !interactive || busy) return;
+                                    const viewer = viewerRef.current;
+                                    const selection = viewer?.selectionState;
+                                    const area = selection ? activeArea(selection) : null;
+                                    const sheetName = viewer?.sheetNames[viewer.sheetIndex];
+                                    if (sheetName && area?.kind === "cells")
+                                        setSelectedAxis({
+                                            sheet: sheetName,
+                                            axis: "range",
+                                            top: area.top,
+                                            left: area.left,
+                                            bottom: area.bottom,
+                                            right: area.right,
+                                        });
+                                    if (
+                                        sheetName &&
+                                        area?.kind === "cells" &&
+                                        area.top === area.bottom &&
+                                        area.left === area.right
+                                    ) {
+                                        const item = byCell.get(
+                                            cellKey(sheetName, columnName(area.left) + area.top),
+                                        )?.[0];
+                                        if (item && selected?.id !== item.id) onSelect(item);
+                                    }
+                                }}
+                            />
+                            {selectedAxis?.axis === "range" &&
+                            selectedAxis.top === selectedAxis.bottom &&
+                            selectedAxis.left === selectedAxis.right ? (
+                                <XlsxCellTextSelection
+                                    key={`${selectedAxis.sheet}:${selectedAxis.top}:${selectedAxis.left}`}
+                                    file={originalFile}
+                                    target={selectedAxis}
+                                    onAssign={onAssign}
+                                    busy={busy}
+                                />
+                            ) : null}
+                        </>
                     )}
                 </Tabs.Panel>
             </Tabs>

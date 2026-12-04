@@ -49,6 +49,46 @@ test("чекбокс сумм различим на светлой карточ�
     expect(colors.border).not.toBe("rgba(0, 0, 0, 0)");
 });
 
+test("Info сворачивает подсказку в шапку и открывает её повторно", async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await page.clock.install();
+    await page.goto("/");
+
+    const header = page.getByRole("banner");
+    const info = header.getByRole("button", { name: "Info", exact: true });
+    const maskingGuide = page.getByRole("region", { name: "Сценарий маскировки" });
+    const formats = header.getByRole("tablist", { name: "Формат документа" });
+    const editor = page.getByRole("textbox", { name: MASK_DATA });
+    await expect(formats).toBeVisible();
+    await expect(page.getByRole("tablist", { name: "Формат документа" })).toHaveCount(1);
+    await expect(maskingGuide).toBeVisible();
+    await expect(info).toHaveAttribute("aria-expanded", "true");
+    const openTop = (await editor.boundingBox())!.y;
+
+    await page.clock.fastForward(10_000);
+    await expect(info).toHaveAttribute("aria-expanded", "false");
+    await expect(maskingGuide).toBeHidden();
+    await expect.poll(async () => (await editor.boundingBox())!.y).toBeLessThan(openTop);
+
+    await info.hover();
+    await expect(maskingGuide).toBeVisible();
+    await expect.poll(async () => (await editor.boundingBox())!.y).toBeCloseTo(openTop, 0);
+    await page.clock.fastForward(10_000);
+    await expect(maskingGuide).toBeHidden();
+
+    await info.press("Enter");
+    await expect(maskingGuide).toBeVisible();
+    await switchMode(page, "Демаскировка");
+    await expect(page.getByRole("region", { name: "Сценарий демаскировки" })).toBeVisible();
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await expect(info).toBeVisible();
+    await expect(formats.getByRole("tab", { name: /Excel/ })).toBeVisible();
+    expect(await header.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
+        true,
+    );
+});
+
 test("заголовок вкладки следует за режимом", async ({ page }) => {
     await page.goto("/");
     await expect(page).toHaveTitle("Каштанка / Маскировка");
@@ -754,14 +794,23 @@ test("DOCX рецензирование применяет только прин
 
     const cards = page.locator(".review-card");
     await expect(cards.first()).toBeVisible({ timeout: 15000 });
-    await expect(page.locator(".docx-review__phase")).toContainText("ШАГ 2");
-    await expect(page.locator(".docx-review__phase")).toContainText(
-        "Проверка найденных чувствительных данных",
-    );
-    await page.getByRole("button", { name: /Шаг 1/ }).click();
+    const phase = page.locator(".docx-review__phase");
+    await expect(phase).toHaveClass(/card--secondary/);
+    await expect(phase).toHaveCSS("border-top-width", "0px");
+    await expect(phase).toContainText("ШАГ 2");
+    await expect(phase).toContainText("Проверка найденных чувствительных данных");
+    const filter = page.getByRole("button", { name: "Фильтр по типу" });
+    await expect(filter).toHaveClass(/button--tertiary/);
+    await filter.click();
+    await page.getByRole("menuitemradio", { name: "Физлица", exact: true }).click();
+    await expect(cards).toHaveCount(1);
+    await filter.click();
+    await page.getByRole("menuitemradio", { name: "Все типы", exact: true }).click();
+    const step = (number: number) => page.getByRole("tab", { name: `Шаг ${number}`, exact: true });
+    await step(1).click();
     await expect(page.getByRole("heading", { name: "Документ проверен" })).toBeVisible();
     await expect(cards).toHaveCount(0);
-    await page.getByRole("button", { name: /К шагу 2/ }).click();
+    await step(2).click();
     await expect(cards.first()).toBeVisible();
     const decisionColors = await cards
         .first()
@@ -841,7 +890,7 @@ test("DOCX рецензирование применяет только прин
     await expect(
         page.locator(".docx-review__document mark.docx-marker").filter({ hasText: "[PHONE_1]" }),
     ).toBeVisible();
-    await page.getByRole("button", { name: /Шаг 2/ }).click();
+    await step(2).click();
     await expect(page.locator(".docx-review__phase")).toContainText("ШАГ 2");
     const acceptedStack = page.getByRole("button", { name: /Принятые предложения/ });
     await expect(acceptedStack).toBeVisible();
@@ -858,12 +907,89 @@ test("DOCX рецензирование применяет только прин
     await expect(
         page.locator(".docx-review__document mark.docx-marker").filter({ hasText: "[PHONE_1]" }),
     ).toBeVisible();
-    await expect(page.getByRole("button", { name: "Скачать итоговый DOCX" })).toBeEnabled();
+    await step(3).click();
+    const downloadDocument = page.getByRole("button", { name: /Только DOCX/ });
+    await expect(downloadDocument).toHaveClass(/button--tertiary/);
+    await expect(downloadDocument).toBeEnabled();
 
     const downloadPromise = page.waitForEvent("download");
-    await page.getByRole("button", { name: "Скачать итоговый DOCX" }).click();
+    await downloadDocument.click();
     const download = await downloadPromise;
     expect(download.suggestedFilename()).toMatch(/замаскированный\)\.docx$/);
+
+    await page.evaluate(() => {
+        window.print = () => {
+            document.documentElement.dataset.printRequested = "true";
+        };
+        window.open = (url) => {
+            document.documentElement.dataset.mailDraft = String(url);
+            return null;
+        };
+    });
+    await page.getByRole("button", { name: "Печать", exact: true }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-print-requested", "true");
+    const emailDownload = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Подготовить письмо" }).click();
+    expect((await emailDownload).suggestedFilename()).toBe(download.suggestedFilename());
+    await expect(page.locator("html")).toHaveAttribute("data-mail-draft", /^mailto:\?subject=/);
+
+    await page.getByRole("button", { name: "Выбрать другой файл" }).click();
+    const wordInput = page.locator('input[type="file"][accept*=".docx"]');
+    const wordTab = page.getByRole("tab", { name: "Word .docx", exact: true });
+    const excelTab = page.getByRole("tab", { name: "Excel .xlsx", exact: true });
+    await expect(wordTab).toHaveAttribute("aria-selected", "true");
+    await expect(excelTab).toBeVisible();
+    await expect(wordInput).toHaveValue("");
+    await expect(page.getByRole("textbox", { name: MASK_DATA })).toHaveValue("");
+    await expect(page.getByRole("tab", { name: "Ключи демаскировки" })).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Скачать замаскированный файл" })).toBeDisabled();
+    await switchMode(page, "Демаскировка");
+    await expect(page.getByRole("button", { name: "Выбрать документ", exact: true })).toBeVisible();
+    await expect(excelTab).toBeVisible();
+    await switchMode(page, "Маскировка");
+
+    await wordInput.setInputFiles(SAMPLE_DOCX);
+    await expect(page.getByRole("button", { name: "Начать проверку предложений" })).toBeEnabled();
+    await expect(page.getByRole("tab", { name: "Ключи демаскировки" })).toBeDisabled();
+});
+
+test("выбор другого файла закрывает DOCX во время подготовки результата", async ({ page }) => {
+    const releasePreview = Promise.withResolvers<void>();
+    const lateError = "Тестовая ошибка предыдущего документа.";
+    await page.route("**/api/review-docx", (route) => route.fulfill({ json: [] }));
+    await page.route("**/api/apply-review", async (route) => {
+        await releasePreview.promise;
+        await route.fulfill({ status: 500, json: { detail: lateError } });
+    });
+
+    await page.goto("/");
+    const wordInput = page.locator('input[type="file"][accept*=".docx"]');
+    const start = page.getByRole("button", { name: "Начать проверку предложений" });
+    await wordInput.setInputFiles(SAMPLE_DOCX);
+    const previewRequest = page.waitForRequest("**/api/apply-review");
+    const previewResponse = page.waitForResponse("**/api/apply-review");
+    try {
+        await start.click();
+        await previewRequest;
+        await expect(page.getByRole("tab", { name: "Шаг 3", exact: true })).toHaveAttribute(
+            "aria-selected",
+            "true",
+        );
+        await page.getByRole("button", { name: "Выбрать другой файл" }).click();
+        await expect(page.getByRole("tab", { name: "Excel .xlsx" })).toBeVisible();
+        await wordInput.setInputFiles(SAMPLE_DOCX);
+    } finally {
+        releasePreview.resolve();
+    }
+    await (await previewResponse).finished();
+    await page.evaluate(
+        () =>
+            new Promise<void>((resolve) =>
+                requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+            ),
+    );
+    await expect(start).toBeEnabled();
+    await expect(page.getByText(lateError)).toHaveCount(0);
 });
 
 test("принятие ФИО распространяется на все одинаковые вхождения", async ({ page }) => {
@@ -999,7 +1125,7 @@ test("смена типа фрагмента требует ручного по�
     }
     const typeEditor = card.locator(".review-card__type-editor");
     await typeEditor.getByRole("button").first().click();
-    await page.getByRole("option", { name: "Организации" }).click();
+    await page.getByRole("menuitemradio", { name: "Организации" }).click();
     await expect(card).toContainText("Физлица");
     await expect(card).toContainText(containerText);
     await expect.poll(() => lastAppliedLabel).toBe("person");
@@ -1092,18 +1218,19 @@ test("поиск по документу находит варианты рег�
         buffer: source,
     });
     await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page.getByRole("tab", { name: "Шаг 2", exact: true }).click();
     const searchToggle = page.getByRole("button", { name: "Поиск по документу" });
     await expect(searchToggle).toHaveAttribute("aria-expanded", "false");
     await searchToggle.click();
     await expect(searchToggle).toHaveAttribute("aria-expanded", "true");
     await page.getByRole("textbox", { name: "Искать текст по документу" }).fill("каштанов");
     await page.getByRole("button", { name: "Тип найденных совпадений" }).click();
-    await page.getByRole("option", { name: "Организации" }).click();
+    await page.getByRole("menuitemradio", { name: "Организации" }).click();
     await page.getByRole("button", { name: "Найти", exact: true }).click();
     await expect(page.locator(".docx-review-marker")).toHaveCount(2);
     await expect(searchToggle).toHaveAttribute("aria-expanded", "false");
     await expect(page.getByRole("textbox", { name: "Искать текст по документу" })).toHaveCount(0);
-    await page.getByRole("button", { name: "Маскировать все совпадения (2)" }).click();
+    await page.getByRole("button", { name: "Маскировать", exact: true }).click();
     await expect.poll(() => applied.length).toBe(2);
     expect(applied.map(({ label, accepted }) => ({ label, accepted }))).toEqual([
         { label: "organization", accepted: true },

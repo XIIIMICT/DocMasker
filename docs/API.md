@@ -295,6 +295,10 @@ detection. It uses the same bounded preview window as review (first 12 rows and
 8 columns), returns real cell coordinates and values, sets `Cache-Control: no-store`,
 and enforces the upload-size limit. The endpoint exists so the
 operator can inspect the workbook before starting detection.
+With optional `sheet`, `row`, and `column` form fields it instead returns
+`{selected_cell: {sheet, row, column, value, editable}}`. This is the canonical
+cell text for selecting a word, including cells outside the bounded preview;
+formulas, empty cells and other non-editable values return `editable: false`.
 
 `POST /api/review-xlsx` accepts multipart `file` (`.xlsx`) and returns
 `{proposals, sheets}`. Each proposal has an `id`, `sheet`, `cell`, one-based
@@ -304,9 +308,10 @@ as `ИНН`, or null), cell-local `start`/`end`, and initial `decision: "pending
 Each sheet has `name`, `row_count`, `column_count`
 and `cells[]` with real `coordinate`, `row`, `column` and display `value`.
 The preview includes the first 12 rows and 8 columns plus neighboring cells
-around every finding; it is a review-oriented view, not a complete Excel
-renderer. The response contains original cell values and must not be logged or
-cached.
+around every finding; this bounded cell data supports review metadata and
+navigation. The full workbook display is rendered in the browser by
+`@silurus/ooxml/xlsx` from the workbook file, not reconstructed from this JSON.
+The response contains original cell values and must not be logged or cached.
 
 The optional multipart `assignments` field is a JSON array of
 `{sheet, axis, index, label}`. `axis` is `row` or `column`, `index` is one-based
@@ -317,6 +322,19 @@ automatic spans in its cell. Recognized headings, Excel table headings, empty
 cells, formulas, errors, booleans and dates are skipped. Manual assignments
 can also mask supported numeric cells, including decimals. The UI accepts a new
 assignment when the operator selects a type; each cell can still be rejected.
+
+The same array also accepts explicit rectangles
+`{sheet, axis: "range", top, left, bottom, right, label}` (one-based inclusive
+coordinates, at most 10,000 cells) and exact fragments
+`{sheet, axis: "text", row, column, start, end, value, label}`. Text offsets count
+Unicode code points; `value` must equal the canonical cell value returned by
+`/api/preview-xlsx`. The backend validates bounds and source text again for
+review, preview and export. A rectangle assigns eligible populated cells;
+empty cells, recognized headings, formulas and dates remain unchanged. Text
+selections replace overlapping detections and preserve non-overlapping ones.
+Assignments apply in order; a later whole-cell assignment supersedes earlier
+text selections, and a later text selection replaces an overlapping whole-cell
+proposal. The operator deliberately chooses the label; it is never guessed.
 
 `POST /api/apply-xlsx-review` accepts the unchanged original `file` and a
 `decisions` JSON form field: one `{id, decision}` per proposal, where
@@ -338,6 +356,15 @@ to the exact export placeholders. This mode also accepts pending decisions and
 includes them provisionally. Rejected proposals have no marker. The preview
 uses the same masking plan as export and does not create a workbook or make
 pending decisions eligible for download.
+
+`POST /api/preview-xlsx-review` accepts the original `file`, the same complete
+`decisions` array, optional `assignments`, and optional `masked=true`. It
+returns a temporary XLSX copy with affected cells outlined by decision state;
+when `masked=true`, accepted and pending values are provisionally replaced by
+their final placeholders. Rejected values remain unchanged. The copy is only
+for browser display, carries no keys, is never used for download, and is sent
+with `Cache-Control: no-store`. The backend reads and writes this workbook with
+`openpyxl`; the frontend renders it with the `@silurus/ooxml/xlsx` viewer.
 
 Review and `/api/mask-file` examine text on every worksheet, including hidden
 sheets. Case-insensitive column headings such as `ИНН организации`, `Номер
@@ -365,8 +392,9 @@ retain their existing shape. XLSX keys add comments that record the worksheet
 index, cell coordinate and masked value for each accepted number. Unmasking uses
 these annotations to restore the numeric type in the corresponding cells. With
 legacy keys, or when the annotation no longer matches the cell, restoration
-uses the normal text substitution. The preview does not render Excel formatting,
-calculations or charts.
+uses the normal text substitution. The browser viewer renders workbook styles,
+formulas and supported charts from the XLSX package. Formula results are shown
+only when saved in the workbook; it does not recalculate formulas.
 Uploads above `UPLOAD_MAX_MB` return 413; invalid or empty books return 422.
 
 ### `manifest.json` (canonical, `schema_version: 1`)

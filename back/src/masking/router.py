@@ -49,7 +49,7 @@ from .schemas import (
     ReviewProposal,
     UnmaskRequest,
     UnmaskResponse,
-    XlsxAssignment,
+    XlsxReviewAssignment,
 )
 from .service import mask_document, mask_stats, unmask_document
 from .xlsx_service import (
@@ -58,6 +58,7 @@ from .xlsx_service import (
     mask_xlsx_in_memory,
     preview_xlsx_in_memory,
     review_xlsx_in_memory,
+    review_xlsx_preview_in_memory,
     unmask_xlsx_in_memory,
 )
 
@@ -79,10 +80,10 @@ async def labels_endpoint() -> LabelsResponse:
 _DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 _ZIP_CONTENT_TYPE = "application/zip"
 _XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-_XLSX_ASSIGNMENTS = TypeAdapter(list[XlsxAssignment])
+_XLSX_ASSIGNMENTS = TypeAdapter(list[XlsxReviewAssignment])
 
 
-def _parse_xlsx_assignments(raw: str) -> list[XlsxAssignment]:
+def _parse_xlsx_assignments(raw: str) -> list[XlsxReviewAssignment]:
     try:
         return _XLSX_ASSIGNMENTS.validate_json(raw)
     except ValidationError as error:
@@ -125,6 +126,9 @@ async def review_xlsx_endpoint(
 async def preview_xlsx_endpoint(
     response: Response,
     file: Annotated[UploadFile, File(description="XLSX file to preview")],
+    sheet: Annotated[str, Form(description="Optional worksheet of the selected cell")] = "",
+    row: Annotated[int, Form(description="Optional one-based selected row")] = 0,
+    column: Annotated[int, Form(description="Optional one-based selected column")] = 0,
 ) -> dict[str, object]:
     """Return a bounded workbook preview without running the detectors."""
     response.headers["Cache-Control"] = "no-store"
@@ -140,7 +144,7 @@ async def preview_xlsx_endpoint(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Файл Excel превышает допустимый размер."
         )
     try:
-        return await run_cpu(lambda: inspect_xlsx_in_memory(source))
+        return await run_cpu(lambda: inspect_xlsx_in_memory(source, sheet=sheet, row=row, column=column))
     except ExecutorBusyError:
         raise
     except Exception as error:
@@ -215,6 +219,49 @@ async def apply_xlsx_review_endpoint(
     return Response(
         content=archive, media_type=_ZIP_CONTENT_TYPE, headers=_download_headers(f"{base} (замаскированный).zip")
     )
+
+
+@router.post("/preview-xlsx-review")
+async def preview_xlsx_review_endpoint(
+    file: Annotated[UploadFile, File(description="Original XLSX file")],
+    decisions: Annotated[str, Form(description="JSON review decisions")],
+    assignments: Annotated[str, Form(description="JSON row and column assignments")] = "[]",
+    masked: Annotated[bool, Form(description="Show accepted and pending values as masked")] = False,
+) -> Response:
+    """Return a non-exportable workbook copy for the browser's XLSX renderer."""
+    if not file.filename or not file.filename.lower().endswith(".xlsx"):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл должен иметь расширение .xlsx."
+        )
+    try:
+        payload = json.loads(decisions)
+    except (TypeError, ValueError, json.JSONDecodeError) as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Некорректные решения рецензирования."
+        ) from error
+    if not isinstance(payload, list):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Некорректные решения рецензирования."
+        )
+    source = await file.read(get_settings().max_upload_mb * 1024 * 1024 + 1)
+    if not source:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
+    if len(source) > get_settings().max_upload_mb * 1024 * 1024:
+        raise HTTPException(
+            status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Файл Excel превышает допустимый размер."
+        )
+    axis_assignments = _parse_xlsx_assignments(assignments)
+    try:
+        preview = await run_cpu(
+            lambda: review_xlsx_preview_in_memory(source, payload, get_masker(), axis_assignments, masked=masked)
+        )
+    except ExecutorBusyError:
+        raise
+    except Exception as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось подготовить предпросмотр Excel."
+        ) from error
+    return Response(content=preview, media_type=_XLSX_CONTENT_TYPE, headers={"Cache-Control": "no-store"})
 
 
 def _ascii_attachment_name(name: str) -> str:

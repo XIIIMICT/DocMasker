@@ -18,12 +18,13 @@ import {
     cellKey,
     proposalLabel,
     sameAxis,
+    targetContains,
     type Decision,
     type MaskedPreview,
     type PreviewMode,
     type ReviewResponse,
     type XlsxAssignment,
-    type XlsxAxis,
+    type XlsxTarget,
     type XlsxProposal as Proposal,
     type SheetPreview,
 } from "./xlsx-review-data";
@@ -32,6 +33,11 @@ type Step = "1" | "2" | "3";
 type Download = { bundle: MaskedBundle; archive: Blob };
 type ProposalCard = { item: Proposal; number: number };
 type StepJump = { from: number; to: number; id: number };
+type DisplayPreview = {
+    proposals: Proposal[];
+    mode: "original" | "result";
+    workbook: Blob;
+};
 
 const PROPOSAL_PAGE_SIZE = 80;
 
@@ -55,13 +61,19 @@ async function postWorkbook(
     file: File,
     signal: AbortSignal,
     failureMessage: string,
-    options: { decisions?: Proposal[]; assignments?: XlsxAssignment[]; preview?: boolean } = {},
+    options: {
+        decisions?: Proposal[];
+        assignments?: XlsxAssignment[];
+        preview?: boolean;
+        masked?: boolean;
+    } = {},
 ): Promise<Response> {
     const form = new FormData();
     form.append("file", file, file.name);
-    const { decisions, assignments, preview } = options;
+    const { decisions, assignments, preview, masked } = options;
     if (assignments?.length) form.append("assignments", JSON.stringify(assignments));
     if (preview) form.append("preview", "true");
+    if (masked) form.append("masked", "true");
     if (decisions) {
         form.append(
             "decisions",
@@ -95,6 +107,8 @@ export function XlsxReviewWorkspace({
         proposals: Proposal[];
         data: MaskedPreview;
     } | null>(null);
+    const [displayPreview, setDisplayPreview] = useState<DisplayPreview | null>(null);
+    const [displayPreviewError, setDisplayPreviewError] = useState<string | null>(null);
     const [previewError, setPreviewError] = useState<string | null>(null);
     const [previewRetry, setPreviewRetry] = useState(0);
     const [notice, setNotice] = useState<string | null>(null);
@@ -133,6 +147,8 @@ export function XlsxReviewWorkspace({
         setAssignments([]);
         setPreviewMode("original");
         setMaskedPreview(null);
+        setDisplayPreview(null);
+        setDisplayPreviewError(null);
         setPreviewError(null);
         setNotice(null);
         setActiveSheet("");
@@ -181,6 +197,10 @@ export function XlsxReviewWorkspace({
     const selected = proposals.find((item) => item.id === selectedId) ?? null;
     const editing = proposals.find((item) => item.id === editingId) ?? null;
     const currentPreview = maskedPreview?.proposals === proposals ? maskedPreview.data : null;
+    const currentDisplayPreview =
+        displayPreview?.proposals === proposals && displayPreview.mode === previewMode
+            ? displayPreview.workbook
+            : null;
 
     const byCell = useMemo(() => {
         const grouped = new Map<string, Proposal[]>();
@@ -252,6 +272,46 @@ export function XlsxReviewWorkspace({
         previewMode,
         busy,
         currentPreview,
+        previewRetry,
+    ]);
+
+    useEffect(() => {
+        if (!review || step === "1" || previewMode === "keys" || busy || currentDisplayPreview)
+            return;
+        const controller = new AbortController();
+        setDisplayPreviewError(null);
+        const fallback = "Не удалось подготовить отображение книги Excel.";
+        const timer = window.setTimeout(() => {
+            postWorkbook("/api/preview-xlsx-review", file, controller.signal, fallback, {
+                decisions: proposals,
+                assignments,
+                masked: previewMode === "result",
+            })
+                .then((response) => response.blob())
+                .then((workbook) => {
+                    if (!controller.signal.aborted) {
+                        setDisplayPreview({ proposals, mode: previewMode, workbook });
+                    }
+                })
+                .catch((reason: unknown) => {
+                    if (!controller.signal.aborted) {
+                        setDisplayPreviewError(reason instanceof Error ? reason.message : fallback);
+                    }
+                });
+        }, 160);
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [
+        file,
+        review,
+        proposals,
+        assignments,
+        step,
+        previewMode,
+        busy,
+        currentDisplayPreview,
         previewRetry,
     ]);
 
@@ -334,7 +394,7 @@ export function XlsxReviewWorkspace({
         });
     }
 
-    async function assignType(target: XlsxAxis, label: string | null) {
+    async function assignType(target: XlsxTarget, label: string | null) {
         if (busy) return;
         const next = assignments.filter((item) => !sameAxis(item, target));
         if (label) next.push({ ...target, label });
@@ -346,11 +406,7 @@ export function XlsxReviewWorkspace({
             const data = (await response.json()) as ReviewResponse;
             if (signal.aborted) return;
             const hits = data.proposals.filter(
-                (item) =>
-                    item.assigned &&
-                    item.sheet === target.sheet &&
-                    item[target.axis] === target.index &&
-                    item.label === label,
+                (item) => item.assigned && targetContains(target, item) && item.label === label,
             );
             if (label && !hits.length) {
                 setNotice(`${axisTitle(target)} · нет ячеек для маскировки.`);
@@ -365,6 +421,7 @@ export function XlsxReviewWorkspace({
             setAssignments(next);
             setReview(data);
             setProposals(updated);
+            setAcceptedExpanded(hits.length > 0);
             setActiveSheet(target.sheet);
             setSelectedId(
                 hits[0]?.id ?? updated.find((item) => item.sheet === target.sheet)?.id ?? null,
@@ -435,13 +492,15 @@ export function XlsxReviewWorkspace({
 
     const previewPane = review ? (
         <XlsxPreviewPane
+            originalFile={file}
+            source={step === "1" ? file : previewMode === "keys" ? null : currentDisplayPreview}
             sheets={review.sheets}
             activeSheet={activeSheet}
             onSheetChange={setActiveSheet}
             mode={previewMode}
             onMode={setPreviewMode}
             masked={currentPreview}
-            previewError={previewError}
+            previewError={previewMode === "keys" ? previewError : displayPreviewError}
             onRetry={() => setPreviewRetry((value) => value + 1)}
             selected={selected}
             byCell={byCell}
@@ -459,6 +518,8 @@ export function XlsxReviewWorkspace({
         />
     ) : (
         <XlsxPreviewPane
+            originalFile={file}
+            source={file}
             sheets={initialSheets}
             activeSheet={activeSheet || initialSheets[0]?.name || ""}
             onSheetChange={setActiveSheet}
@@ -489,8 +550,8 @@ export function XlsxReviewWorkspace({
                     if (key === "1" || key === "2" || key === "3") goToStep(key);
                 }}
             >
-                    <Card className="xlsx-review__step-card shrink-0">
-                    <Card.Header className="flex flex-row flex-wrap items-center justify-between gap-3">
+                <Card className="xlsx-review__step-card shrink-0">
+                    <Card.Header className="xlsx-review__step-header flex flex-row flex-wrap items-center justify-between gap-3">
                         <div className="xlsx-review__step-control">
                             <Tabs.ListContainer className="xlsx-review__step-track">
                                 <Tabs.List aria-label="Переход между шагами Excel">
