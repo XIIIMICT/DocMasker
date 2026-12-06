@@ -23,6 +23,7 @@ import {
     shrinkWordLeft,
     shrinkWordRight,
 } from "@/features/masking/corrections";
+import { ReviewQualitySummary } from "@/features/masking/review-quality-summary";
 import { ReviewResultActions } from "@/features/masking/review-result-actions";
 import type { DocxReviewProposal, DocxReviewState } from "@/features/masking/types";
 import {
@@ -163,7 +164,7 @@ export function DocxReviewWorkspace({
     onSelect: (id: string) => void;
     onEdit: (id: string) => void;
     onFilter: (filter: string) => void;
-    onDecision: (id: string, decision: "accepted" | "rejected") => void;
+    onDecision: (id: string, decision: "accepted" | "rejected", nextId?: string) => void;
     onRange: (id: string, start: number, end: number) => void;
     onLabelChange: (id: string, label: string) => boolean;
     onMerge: (id: string, otherId: string) => void;
@@ -194,6 +195,7 @@ export function DocxReviewWorkspace({
     const [searchMessage, setSearchMessage] = useState("");
     const [stepJump, setStepJump] = useState<{ from: number; to: number; id: number } | null>(null);
     const previousStep = useRef(1);
+    const explicitPreviewChoice = useRef(false);
     const proposals = review.proposals;
     const selected = proposals.find((item) => item.id === review.selectedId) ?? null;
     const filtered = proposals.filter(
@@ -228,24 +230,34 @@ export function DocxReviewWorkspace({
     function goToStep(step: 1 | 2 | 3) {
         if (step === 3 && pending > 0) return;
         setStepOverride(step);
+        explicitPreviewChoice.current = true;
         setPreviewMode(step === 1 ? "source" : resultFile ? "result" : "source");
     }
 
     function decide(id: string, decision: "accepted" | "rejected") {
         const target = proposals.find((item) => item.id === id);
-        const matchingPending = target
-            ? proposals.filter(
-                  (item) =>
-                      item.label === target.label &&
-                      item.text === target.text &&
-                      item.decision === "pending",
-              ).length
-            : 0;
-        onDecision(id, decision);
-        if (matchingPending >= pending) {
+        if (!target) return;
+        const remainingPending = proposals.filter(
+            (item) =>
+                item.decision === "pending" &&
+                !(item.label === target.label && item.text === target.text),
+        );
+        onDecision(id, decision, remainingPending[0]?.id);
+        if (remainingPending.length === 0) {
             setStepOverride(null);
+            explicitPreviewChoice.current = true;
             setPreviewMode("result");
+            setAcceptedExpanded(false);
+            return;
         }
+
+        // A decision applies to every proposal with the same entity and value.
+        // Keep the accepted stack visible and advance the original-document
+        // selection so its marker is centered and highlighted immediately.
+        explicitPreviewChoice.current = true;
+        setStepOverride(2);
+        setPreviewMode("source");
+        setAcceptedExpanded(false);
     }
 
     function acceptVisible() {
@@ -257,7 +269,7 @@ export function DocxReviewWorkspace({
         }
     }
     useEffect(() => {
-        if (resultFile) setPreviewMode("result");
+        if (resultFile && !explicitPreviewChoice.current) setPreviewMode("result");
     }, [resultFile]);
     useEffect(() => {
         if (showingResult && !resultFile && !busy && !error && review.loaded) onPrepare();
@@ -287,6 +299,7 @@ export function DocxReviewWorkspace({
                 start: item.start,
                 end: item.end,
                 decision: item.decision,
+                dictionaryMatch: item.dictionary_match,
                 selected:
                     searchCandidates.length === 0
                         ? item.id === review.selectedId
@@ -341,11 +354,18 @@ export function DocxReviewWorkspace({
     );
 
     function adjust(item: DocxReviewProposal, range: { start: number; end: number }) {
+        // Range edits are unresolved until the operator explicitly accepts them.
+        // Return to the source pane so provisional masking cannot look accepted.
+        explicitPreviewChoice.current = true;
+        setPreviewMode("source");
+        setAcceptedExpanded(false);
         onRange(item.id, range.start, range.end);
     }
 
     function selectProposal(id: string) {
         if (!proposals.some((item) => item.id === id)) return;
+        explicitPreviewChoice.current = true;
+        setPreviewMode("source");
         if (proposals.some((item) => item.id === id && item.decision === "accepted")) {
             setAcceptedExpanded(true);
         }
@@ -492,6 +512,7 @@ export function DocxReviewWorkspace({
                             selectedKey={previewMode}
                             onSelectionChange={(key) => {
                                 const nextMode = key as "source" | "result" | "keys";
+                                explicitPreviewChoice.current = true;
                                 setPreviewMode(nextMode);
                                 if (nextMode === "result" && !resultFile && !busy) onPrepare();
                             }}
@@ -710,6 +731,7 @@ export function DocxReviewWorkspace({
                                                 {pending
                                                     ? `Осталось решить: ${pending}`
                                                     : "Все решения готовы"}
+                                                {` · По словарю: ${proposals.filter((item) => item.dictionary_match).length}`}
                                             </Card.Description>
                                         </div>
                                         <LabelMenu
@@ -953,6 +975,15 @@ export function DocxReviewWorkspace({
                                                                                   ? "× Отклонено"
                                                                                   : "● На проверке"}
                                                                         </Chip>
+                                                                        {item.dictionary_match ? (
+                                                                            <Chip
+                                                                                size="sm"
+                                                                                variant="soft"
+                                                                                color="accent"
+                                                                            >
+                                                                                По словарю
+                                                                            </Chip>
+                                                                        ) : null}
                                                                         {item.label ===
                                                                             "bank_details" &&
                                                                         item.detail_kind ? (
@@ -1244,6 +1275,9 @@ export function DocxReviewWorkspace({
                                         }
                                         . Подсветка в предпросмотре останется только на экране.
                                     </Card.Description>
+                                    {resultFile ? (
+                                        <ReviewQualitySummary proposals={proposals} />
+                                    ) : null}
                                     <ReviewResultActions
                                         format="DOCX"
                                         ready={resultFile !== null && !busy}
@@ -1274,6 +1308,11 @@ export function DocxReviewWorkspace({
                     >
                         <Popover.Dialog>
                             <Popover.Heading>Добавить «{manualMenu.text}» как…</Popover.Heading>
+                            {busy ? (
+                                <p className="text-muted text-sm" role="status">
+                                    Дождитесь подготовки предпросмотра…
+                                </p>
+                            ) : null}
                             <Menu
                                 aria-label="Тип чувствительных данных"
                                 onAction={async (key) => {
@@ -1285,7 +1324,7 @@ export function DocxReviewWorkspace({
                                 }}
                             >
                                 {LABEL_CATALOGUE.map((label) => (
-                                    <Menu.Item key={label.id} id={label.id}>
+                                    <Menu.Item key={label.id} id={label.id} isDisabled={busy}>
                                         {label.title}
                                     </Menu.Item>
                                 ))}

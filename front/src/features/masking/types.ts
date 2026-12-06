@@ -44,8 +44,12 @@ export interface DocxReviewProposal {
     checksum_valid?: boolean | null;
     context_found?: boolean | null;
     detail_kind?: string | null;
+    dictionary_match?: boolean;
     decision: "pending" | "accepted" | "rejected";
     editing: boolean;
+    /** Local review metadata; never included in backend requests. */
+    origin?: "automatic" | "manual";
+    manuallyCorrected?: boolean;
 }
 
 export interface DocxReviewState {

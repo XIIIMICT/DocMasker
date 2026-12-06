@@ -8,6 +8,7 @@ contracts and durable specs live in `docs/` — link, do not duplicate:
 ## Module map
 
 - `rule_based.py` — the single `RuleBasedMasker`: natasha + phonenumbers + regex providers, span merging, `detect(text, prefilter=False)`, `DETECTOR_ORDER`, thread-local `get_masker`.
+- `warmup.py` — runs a fixed synthetic sample in each executor thread at API/worker startup, so thread-local Natasha instances are ready before document work; it never accepts or logs uploaded content.
 - `detectors.py` — registry binding stable detector id → label → provider *method name* (`getattr` at run time; import-light, avoids circular import).
 - `config.py` — loads/validates/freezes one `MaskingConfig`; `get_config`, `config_digest` (SHA-256 over canonical validated data).
 - `mapping.py` — `MaskKeys` placeholder allocation and keys YAML read/write (`yaml12`).
@@ -25,6 +26,11 @@ contracts and durable specs live in `docs/` — link, do not duplicate:
   Validate their bounds, labels and canonical source text on every request;
   preserve non-overlapping detections and apply assignments in order. See
   `docs/API.md` for the payload and rectangle limit.
+  Preview reuses source/rules-bound detections through the bounded process-local
+  `review_cache.py`; manual assignments reuse the original automatic spans.
+  Export always re-detects from the original workbook. Never use this metadata
+  cache for export validation or store uploaded workbooks in it. Memory/expiry
+  boundaries and measurements live in `docs/PERFORMANCE.md`.
   preview-only pending decisions never produce a downloadable workbook. Keep
   the initial detector-free workbook preview bounded to the first 12 rows and
   8 columns. Keep offsets aligned with the review preview and preserve numeric types
@@ -43,6 +49,7 @@ contracts and durable specs live in `docs/` — link, do not duplicate:
 - Lexicons (`config/masking/lexicons/*.yaml`) plus `always_mask`/`never_mask` exceptions are literal typed YAML loaded into one validated frozen snapshot at startup; no hot reload. Invalid YAML, duplicate/conflicting/unknown entries → `MaskingConfigError` at startup.
 - Private `exceptions.yaml` is gitignored and mounted read-only; only synthetic values go in `exceptions.example.yaml`. Never commit real PII.
 - `never_mask` suppresses only an exact whole detected span (never a larger overlapping one); `always_mask` spans pass the normal overlap policy and key numbering, and no detector/prefilter may suppress them.
+- Review proposals tag same-type spans containing configured `always_mask` values with `dictionary_match`; this flag is informational only and must never alter detection or masking. Keep dictionary contents private; see `docs/API.md` and `docs/MASKING_CONFIGURATION.md`.
 - `config_digest()` feeds `MASKING_CONFIG_DIGEST` in the cache key: any config change invalidates cached results. Never log the digest inputs.
 - `MASK_LABELS` was removed with a loud startup error; setting it fails startup. `profile_id` / `GET /api/profiles` are gone.
 
@@ -71,7 +78,7 @@ contracts and durable specs live in `docs/` — link, do not duplicate:
 
 ## Long text, prefilter, masker lifetime
 
-- `get_masker()` is one masker **per thread** (`threading.local()`): natasha extractors hold mutable yargy state, not proven thread-safe. Each thread pays ~110 MB once — keep `JOBS_CONCURRENCY` conservative. Never build a `RuleBasedMasker` per request (tests do so deliberately).
+- `get_masker()` is one masker **per thread** (`threading.local()`): natasha extractors hold mutable yargy state, not proven thread-safe. Each warmed thread pays ~110–170 MB once — keep `JOBS_CONCURRENCY` conservative. API startup warms `JOBS_CONCURRENCY * 2` CPU threads, and worker startup warms `JOBS_CONCURRENCY` job threads. Never build a `RuleBasedMasker` per request (tests do so deliberately).
 - `windowed.py::iter_windows` yields bounded overlapping windows aligned to structural boundaries, never cutting a token; `_detect_long` spans are re-based to absolute offsets and exact boundary duplicates removed before `_merge_spans`; `checkpoint` runs between windows. Below `min_chars`, a single window preserves the old behavior.
 - `_find_addresses` feeds `AddrExtractor` only sentences with an anchored address marker (abbreviation dots are not sentence ends). `_ADDRESS_MARKER` accepts qualifiers such as `адрес регистрации:` so the explicit context path restores the complete house/apartment span when Natasha splits it. For address-labelled values, truncate both Natasha spans and the explicit line span before a recognized configured legal-form prefix; this keeps a following organization out of `[ADDRESS]`. Also truncate before the next labelled field (`СНИЛС`, `паспорт`, phone, email, ИНН, …) or legal prose (`(далее …`, `с другой стороны`, `вместе именуемые`): a DOCX paragraph has no `\n`, so the explicit-line regex otherwise captures the whole paragraph after `адрес регистрации:`. Whole-document address detection caused the recorded 92.8 s / 7.3 GB baseline — see `docs/PERFORMANCE.md`.
 - OOXML containers call `detect(text, prefilter=True)`: cheap per-detector preconditions skip impossible detectors but can never suppress `always_mask`. `_suspicious_positions` is a bounded `lru_cache(256)`.

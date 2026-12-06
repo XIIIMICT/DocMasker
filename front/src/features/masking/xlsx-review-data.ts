@@ -13,9 +13,13 @@ export type XlsxProposal = TextRange & {
     text: string;
     label: string;
     detail_kind?: string | null;
+    dictionary_match?: boolean;
     decision: Decision;
     assigned: boolean;
     range?: TextRange;
+    /** Local review metadata; never included in backend requests. */
+    origin?: "automatic" | "manual";
+    manuallyCorrected?: boolean;
 };
 
 export type XlsxAxis = { sheet: string; axis: "row" | "column"; index: number };

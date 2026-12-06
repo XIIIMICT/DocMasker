@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.config import Settings, get_settings
+from src.masking.warmup import warm_detector_slot
 
 from . import dependencies
 from .dependencies import artifact_store, job_repository
@@ -278,6 +279,16 @@ class Worker:
 
     def run(self) -> None:
         """Poll loop until SIGTERM; bounded by JOBS_CONCURRENCY."""
+        warm_started = time.perf_counter()
+        barrier = threading.Barrier(self._settings.jobs_concurrency)
+        warmups = [self._pool.submit(warm_detector_slot, barrier) for _ in range(self._settings.jobs_concurrency)]
+        for warmup in warmups:
+            warmup.result()
+        LOGGER.info(
+            "worker detector warmed (threads=%d, duration_ms=%d)",
+            len(warmups),
+            round((time.perf_counter() - warm_started) * 1000),
+        )
         LOGGER.info("worker %s started (concurrency=%d)", self._worker_id[:8], self._settings.jobs_concurrency)
         next_sweep = time.monotonic() + min(self._settings.jobs_ttl_seconds, 60.0)
         while not self._stop.is_set():

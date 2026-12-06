@@ -20,7 +20,7 @@ this file in the same change (see "Documentation discipline").
 
 There are no host-run recipes for the servers (`just back` / `just front` are commented out in the `justfile`). If needed, run the backend manually with Granian: `uv run --directory back granian --interface asgi --reload --reload-ignore-dirs logs src.main:app --port 8001`. For host-run installs the `justfile` exports `UV_SYSTEM_CERTS=1` and `NODE_OPTIONS=--use-system-ca` so corporate CAs are trusted.
 
-Ports come from the root `.env` (`BACKEND_PORT`=8001, `FRONT_PORT`=5001); they are mandatory and fail loudly if unset. The backend starts instantly — the masker is deterministic, there is no model to download and no cache volume.
+Ports come from the root `.env` (`BACKEND_PORT`=8001, `FRONT_PORT`=5001); they are mandatory and fail loudly if unset. There is no model download or persistent cache volume. Before listening, API startup initializes and exercises each thread-local detector in the bounded CPU pool with a fixed synthetic sample; the worker does the same for its job threads.
 
 CI prerequisites (once, in GitHub repo settings): push the repo, create the `main` and `dev` branches remotely (push triggers fire only for `main`/`dev` — pushes to other branches run no CI), make `dev` the default branch, and set **`CI required`** as the required status check for the protected branches. A job *named* `CI required` is not a required check by itself — branch rulesets live in GitHub repository settings. CodeQL additionally needs code scanning enabled (see "CI" below).
 

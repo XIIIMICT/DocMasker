@@ -69,9 +69,10 @@ is **not** a trust boundary — the backend enforces everything.
 
 ## `GET /health`
 
-Liveness probe used by the Docker healthcheck. `{"status": "ok"}`, always 200 —
-the masker is deterministic, there is no model to load or warm up. Carries
-`X-Request-ID`.
+Liveness probe used by the Docker healthcheck. `{"status": "ok"}`, always 200
+after application startup. Before listening, the API constructs and warms one
+thread-local detector in each bounded CPU-pool thread using a fixed synthetic
+sample. Carries `X-Request-ID`.
 
 ## `GET /ready` (Phase 6, §10)
 
@@ -93,6 +94,30 @@ Coarse counters only, never PII/keys/job ids/cache keys:
 A PostgreSQL outage degrades to `active_jobs: null` instead of a 500; a cache
 outage yields zeroed cache counters. Full metrics/latency/structured logs remain
 deferred (TODO stage 6).
+
+## Internal Telegram approval bridge
+
+These FastAPI endpoints are called only by the Next.js server over the private
+Compose network. They require `X-DocMasker-Auth-Bridge`; there is no public
+browser proxy for them.
+
+- `POST /api/auth/access` accepts `telegram_id` and returns `status` (`pending`,
+  `approved` or `rejected`), an opaque `request_id`, and `notify`. The first
+  request creates a pending account; subsequent OIDC logins reuse the state.
+- `POST /api/auth/decision` accepts `request_id`, `action` (`approve` or
+  `reject`) and the callback sender's `admin_id`. The backend checks the admin
+  ID against `TELEGRAM_ADMIN_ID` before changing the account state.
+
+The bridge secret and Bot API token are server-only. Never expose these
+endpoints or secrets to client JavaScript.
+
+With the explicit private-deployment flag `AUTH_ACCESS_MODE=temporary`, the
+Next.js-only `POST /api/auth/temporary` admits an anonymous test visitor. It
+requires `Origin` to equal `AUTH_APP_ORIGIN`, sets a signed HttpOnly SameSite=Lax
+cookie and returns 303 to that public origin. It performs no Telegram call,
+identity lookup or approval request. Outside temporary mode it returns 404;
+foreign origins receive 403. Restoring Telegram mode invalidates temporary
+visitor cookies. Logout always returns to the configured public welcome URL.
 
 ## Proxy timeout policy (canonical: `front/src/shared/api/timeouts.ts`)
 
@@ -250,6 +275,11 @@ expired jobs use the normal safe job status contract. Bank-detail proposals
 expose `detail_kind` (`БИК`, `КПП`, `Счёт`, `Карта` or `ИНН`) and only match a
 number with its corresponding nearby label; the subtype is informational and
 does not represent a confidence score.
+Review proposals also include `dictionary_match`: `true` when the detected span
+contains a configured `always_mask` literal of the same type. The UI uses this
+boolean for a separate highlight and an aggregate per-document count. It is not
+a confidence score and does not change masking decisions; configured values
+remain private and are never returned by the API.
 
 ### `POST /api/review-selection`
 
@@ -305,8 +335,14 @@ formulas, empty cells and other non-editable values return `editable: false`.
 `row` and `column`, a boolean `assigned`, original `value`, detected `text`,
 `label`, `detail_kind` (the bank detail subtype such
 as `ИНН`, or null), cell-local `start`/`end`, and initial `decision: "pending"`.
+Each proposal also includes `dictionary_match`, a boolean indicating a
+same-type match against the private `always_mask` dictionary.
 Each sheet has `name`, `row_count`, `column_count`
 and `cells[]` with real `coordinate`, `row`, `column` and display `value`.
+The UI treats identical original text with the same label as one review
+decision across every worksheet, including hidden sheets. Accept/reject applies
+to the whole group, and accepted cards collapse into the existing stack. It
+shows the occurrence count; different text values or labels stay separate.
 The preview includes the first 12 rows and 8 columns plus neighboring cells
 around every finding; this bounded cell data supports review metadata and
 navigation. The full workbook display is rendered in the browser by
@@ -365,6 +401,16 @@ their final placeholders. Rejected values remain unchanged. The copy is only
 for browser display, carries no keys, is never used for download, and is sent
 with `Cache-Control: no-store`. The backend reads and writes this workbook with
 `openpyxl`; the frontend renders it with the `@silurus/ooxml/xlsx` viewer.
+
+Optional `decorate=false` omits preview-only cell borders (default `true` keeps
+existing clients compatible). The current UI draws exact status outlines with
+the viewer's public cell-geometry API, keeps the original workbook loaded, and
+requests a masked copy only when effective replacements change. Accepting a
+pending proposal does not change its provisional replacement. Keys metadata is
+requested separately only when opening the keys tab. Preview detections may be
+reused from a bounded, process-local cache tied to the exact upload, rule
+configuration, enabled labels and assignments; all decision validation still
+runs. Final export always re-detects and revalidates the unchanged source.
 
 Review and `/api/mask-file` examine text on every worksheet, including hidden
 sheets. Case-insensitive column headings such as `ИНН организации`, `Номер
@@ -460,8 +506,9 @@ Response 202 (`JobAccepted`):
 
 Inputs are spooled to the private `jobs-data` volume under the opaque id; only
 metadata goes into PostgreSQL (authoritative job state). No PII/keys in DB rows, logs or headers. Bounded
-queue (`JOBS_MAX_ACTIVE`) → 429. Opaque ids are the IDOR guard in this
-single-tenant/private deployment (no auth — see `TODO.md`).
+queue (`JOBS_MAX_ACTIVE`) → 429. Opaque ids are bearer capabilities within the
+single-tenant app; the Telegram-authenticated front door does not add per-user
+ownership checks (`docs/SECURITY.md` §1).
 
 ### `GET /api/jobs/{id}`
 

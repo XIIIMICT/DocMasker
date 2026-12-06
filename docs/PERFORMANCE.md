@@ -139,6 +139,64 @@ The ~4.6–7.5× speedup and flat ~144 MB RSS come from three changes:
 Baseline entity counts differ because stage 2 fixed the cross-paragraph
 dedupe undercount; the wall-time comparison is still valid (same input shapes).
 
+## Interactive Excel review (2026-12-04)
+
+Reproduce with `uv run --directory back python -m benchmarks.xlsx_review --rows 1000`.
+This uses synthetic rows, the real detector and `openpyxl`, with one warm
+masker; no network calls or real documents. The uncached mode disables only
+the metadata cache to reproduce repeated detection before this optimization.
+
+| 1,000 rows / 2,000 proposals, local macOS Python 3.15 | Time |
+|---|---:|
+| Initial detection | 10,010 ms |
+| Repeated masked preview without detection reuse | 10,336 ms |
+| Same preview with source-bound detection reuse | 32 ms |
+| Assign a new column type using original automatic detections | 26 ms |
+
+Local HTTP measurements on 100 rows / 200 proposals: masked preview 1.413 s
+before → 0.013 s after; marker/key metadata 1.410 s → 0.014 s. These numbers
+exclude browser painting, WAN upload time and final export; they are not a
+guarantee for every workbook. Final export deliberately re-detects and can take
+longer than preview.
+
+The process-local cache holds up to eight serialized proposal snapshots and
+8 MiB total, expiring after five minutes on the next cache access. Keys are
+process-random HMACs bound to source bytes, rules, enabled labels and ordered
+manual assignments. It stores no workbook, filename or exported artifact and
+never logs its keys or values. New manual assignments reuse the cached original
+automatic spans; decision/overlap validation still runs, and final export
+bypasses the cache entirely.
+
+The browser no longer requests an original workbook copy on each decision.
+It paints review borders from the viewer's exact cell geometry and navigates
+directly to sheet/cell coordinates instead of running whole-workbook searches.
+The result preview cache ignores pending → accepted transitions because their
+provisional replacements are identical. Rejection, edited ranges and changed
+assignments request one masked workbook; marker/YAML metadata loads only for
+the keys tab. DOCX likewise keeps its existing provisional result when a
+pending fragment is accepted. Browser regression tests assert that acceptance
+does not reload the canvas or issue a preview request, while rejection updates
+actual displayed values.
+
+## Detector startup warm-up
+
+API startup initializes the detector in each bounded CPU-pool thread before
+the server starts accepting requests. The worker does the same for its job
+threads. Each thread runs a fixed synthetic sample through the detector, so
+the warm-up never reads or logs uploaded content. A barrier makes the
+executor start every configured worker thread rather than repeatedly using
+one thread. Startup logs record only thread count and elapsed milliseconds.
+
+This moves Natasha construction and first-use setup off the first document
+request; it does not skip document detection or make a large workbook scan
+instant. In one local synthetic run (100 rows / 200 proposals, review cache
+disabled), startup warmed four API threads in 168 ms. A cold first review took
+693 ms and a review on a warmed thread took 587 ms. These single-run timings
+are environment-specific. API and worker together hold one 110–170 MB
+thread-local detector per configured pool thread (six at the default
+concurrency), so startup RSS increases by roughly 660 MB–1 GB; check host
+memory before increasing `JOBS_CONCURRENCY`.
+
 ## Remaining hotspots (deferred, see `TODO.md`)
 
 - **F-02** — **closed in Phase 7** (windowing + candidate-limited

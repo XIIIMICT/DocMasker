@@ -17,7 +17,14 @@ front ── BACKEND_INTERNAL_URL ──► back (FastAPI/Granian, :8001)
                                      └── POST /api/unmask-file → masked .docx + keys → ZIP (restored .docx + manifest)
 ```
 
-The browser talks only to the front origin; the front proxies `/api/mask` to the back server-side, so there is **no CORS for the browser** (CORS is configured on the back only for direct dev access, e.g. curl). The backend starts instantly — there is no model to load.
+The browser talks only to the front origin; the front proxies `/api/mask` to the back server-side, so there is **no CORS for the browser** (CORS is configured on the back only for direct dev access, e.g. curl). Before listening, API startup warms each thread-local detector in the bounded CPU pool. This uses a fixed synthetic sample and shifts a small part of detector initialization from the first request to startup.
+
+DOCX and XLSX review keep proposal origin (`automatic` or `manual`) and an
+operator-correction flag only in frontend state. Step 3 displays per-document
+counts for automatic findings, manual corrections/additions and decisions,
+with an optional entity-label breakdown. These are workflow counts, not
+precision/recall or confidence estimates. The UI metadata is excluded from API
+payloads, and the summary does not send or persist source text or entity values.
 
 ## Services and compose profiles
 
@@ -105,7 +112,14 @@ from the network directly.
 
 Mandatory:
 - `BACKEND_PORT` (8001), `FRONT_PORT` (5001) — single sources for ports; `BACKEND_HOST`/`BACKEND_HOST_DEV` (`back`/`back-dev`) name the services in the compose networks.
-- `AUTH_APP_ORIGIN` — the app host used to derive CORS origins (inherited from the ReportCollector convention); in DocMasker the browser hits only the front origin, so it is mostly a placeholder.
+- `AUTH_APP_ORIGIN` — canonical public app origin. Telegram OIDC uses it to bind the callback URI and sign session issuer claims. Use the HTTPS origin in production.
+- `TELEGRAM_BOT_TOKEN` — bot API secret used server-side for Login Widget signature verification, admin notifications and approval callbacks.
+- `TELEGRAM_BOT_USERNAME` — public username of the bot used by the Telegram Login Widget.
+- `TELEGRAM_ADMIN_ID` — numeric Telegram ID authorized to approve/reject; must match the callback sender ID.
+- `TELEGRAM_WEBHOOK_SECRET` — secret-token header Telegram must include on bot webhook requests.
+- `AUTH_BRIDGE_SECRET` — shared private secret between Next.js and FastAPI for approval-state calls.
+- `AUTH_SESSION_SECRET` — random signing key of at least 32 characters for the eight-hour session cookie.
+- The `auth_accounts` table stores only Telegram numeric IDs and approval state. First login waits for admin approval; later logins are allowed automatically.
 
 Masking:
 There is no env-var label override: `MASK_LABELS` was removed with the
@@ -118,6 +132,7 @@ see `docs/MASKING_CONFIGURATION.md` and `GET /api/labels`.
 Deterministic, rule-based: `natasha` (morphology/rules) + `phonenumbers` + regular expressions. No model, no PyTorch, no network at runtime.
 
 - `rule_based.py` — `RuleBasedMasker`, the core. Runs detectors in a fixed order (**emails → links → phones → SNILS → Russian passports → persons → addresses → organisations**), merges all spans into one non-overlapping set (start asc, length desc, score desc, detector order — see `_merge_spans`) and rewrites the text once, back-to-front, so offsets stay valid. All curated vocabulary and `always_mask`/`never_mask` exceptions come from the immutable config snapshot, not from Python literals. Currency amounts remain opt-in for review.
+- Review proposals carry a `dictionary_match` flag for same-type spans matching configured `always_mask` values. It is used only for reviewer highlighting and counts; it does not imply confidence or alter detector decisions.
 - `config.py` (`masking/config.py`) — typed loader for `back/config/masking/`: one immutable, startup-validated snapshot (`labels.yaml` + lexicons + private `exceptions.yaml`). Its non-reversible digest is part of the cache key. Invalid YAML / duplicate / conflicting / unknown values fail startup; `python -m src.masking.validate_config` validates without the app. The legacy `Профиль` keys marker is ignored on read (§5.2).
 - `detectors.py` — the detector registry: a stable id + reported label + the `RuleBasedMasker._find_*` provider it invokes. Adding a label = one provider method + one registry entry.
   - *Emails* — a regex covering subdomains and `+`/`.` local parts.
@@ -126,7 +141,7 @@ Deterministic, rule-based: `natasha` (morphology/rules) + `phonenumbers` + regul
   - *Persons* — `natasha.NamesExtractor`; a match is kept only when the fact has **both** a given name and a surname/patronymic **and** both tokens are plausible proper names (natasha's dictionary carries a `Name`/`Surn`/`Patr` grammeme and the token is capitalised). That drops the extractor's two-word false positives such as `из Сторон` or `Оператор ЭДО`. A FIO relaxes the surname guard (rare surnames like `Поповцев`/`Старухин` are not in natasha's dictionary, including the two-part `Старухин Александр`), and a role-prefixed FIO is recovered from the original text (`Секретарь Т.Ф. Гилязов` → masks `Т.Ф. Гилязов`), because natasha attaches the role as the surname and splits the span; see `back/AGENTS.md` landmine 4.
   - *Addresses* — `natasha.AddrExtractor` yields one match per component; adjacent components are glued into a single `[ADDRESS]` span. A span is kept only if it carries an address keyword (`г.`, `ул.`, …) or mixes letters with digits — a digit-only run (`270023`) is **not** an address. Because Natasha can split house/apartment parts, the explicit context marker accepts labels such as `адрес регистрации:` and restores the entire value through the house/flat. A value introduced by `адрес:` is extended to its sentence boundary, except it is truncated before a recognized legal-form prefix; the organization detector then masks that organization separately. A period after a known address abbreviation like `г.` is not treated as a sentence boundary.
   - *Organisations* — no `OrganisationsExtractor` exists in natasha 1.6, so they are matched in two ways. Abbreviated legal forms (`ООО`, `АО`, `ПАО`, `ИП`, …) are a regex: prefix + optional punctuation + the following name, quoted with any of `"" «» „“ “” ‘’ '' <>` (the quotes are part of the mask) or a capitalised word chain. Case-insensitivity applies to the legal prefix only; the capitalised-name pattern stays case-sensitive so lower-case prose after an all-caps brand does not get swallowed. Spelled-out legal forms (`Акционерное общество`, `Общество с ограниченной ответственностью`, `Публичное/Закрытое/Открытое акционерное общество`, `Индивидуальный предприниматель`, `Унитарное предприятие`) are matched **lemma-wise**: natasha lemmatises each word of the form once (`_ORG_FULL_FORMS`) and a text token counts when its lemma is equal or close enough (`_ORG_LEMMA_RATIO`), so **any grammatical case** (`Акционерным обществом`, `Общества с ограниченной ответственностью`) and small typos (`акциноерным`) match without a hand-written case table. A trailing name (quoted, quotes included) is absorbed; the form alone is masked when there is no name. A second regex covers `организация/компания/… <Name>`.
-  - `get_masker()` builds the single process-wide masker (`cache`) — the natasha extractors load an in-memory morphological dictionary (`MorphVocab`) and are expensive to construct. There is one configuration; `RuleBasedMasker.for_labels(...)` is a test-only label subset.
+  - `get_masker()` caches a masker per thread because Natasha extractors keep mutable parser state. API startup warms every bounded CPU-executor thread; worker startup warms every job thread with a fixed synthetic sample. Each thread loads an in-memory morphological dictionary (`MorphVocab`), so startup memory scales with pool size. There is one configuration; `RuleBasedMasker.for_labels(...)` is a test-only label subset.
 - `service.py` — thin orchestration: `mask_document` runs the masker over a `MaskRequest`; `mask_text` performs the back-to-front `[LABEL_N]` rewrite (numbers are assigned left-to-right first, so they follow document order).
 - `mapping.py` — `MaskKeys`, the demasking keys. Every masked entity becomes a numbered placeholder `[LABEL_N]` and its original value is recorded. **The numbering is per label, in document order**, and entities are keyed by their exact text: the same string repeated (a phone mentioned twice) reuses one placeholder and yields **one** key, while different wordings (`АО «Росхим»` vs `Акционерного общества «Росхим»`) stay separate keys — only then is the original case form restored exactly. `format_keys_yaml_with_marker` writes a single legacy `Профиль` marker ahead of the Russian sections; `parse_keys_yaml`/`validate_keys_yaml` read both that shape and the legacy envelope-less one. Version/profile-version keys are not written or read - the pre-prod v2 envelope was retired. Section titles resolve against the canonical `labels.yaml` catalogue, so restoring never needs a producing profile. `placeholders_from_document` reverses a parsed keys file into a placeholder→value map for restoring.
 - `schemas.py` — `MaskRequest{text}`, `MaskResponse{text, stats, keys}`, `MaskStats{total, occurrences_by_label, unique_by_label}` (aggregates only — raw entity values/offsets never leave the API), `LabelsResponse` (the `GET /api/labels` payload), `UnmaskRequest{text, keys}`, `UnmaskResponse{text}`. `keys` is the demasking YAML (empty string when nothing was masked).
@@ -149,7 +164,9 @@ Deterministic, rule-based: `natasha` (morphology/rules) + `phonenumbers` + regul
   rewrites approved spans with the existing YAML key allocator and records
   numeric type information in XLSX keys comments. Temporary review copies are
   also generated with `openpyxl`; see `docs/API.md` for scope and preview
-  details.
+  details. Preview requests reuse source-bound automatic detections from a
+  bounded process-local metadata cache; exports always run source validation
+  and detection again. See `docs/PERFORMANCE.md` for cache limits and benchmarks.
 - `jobs/` — durable job execution (ADR-0002 / PostgreSQL substrate ADR-0003): `models.py` (status/phase), `schema.py` (SQLAlchemy `jobs` table + allowed transitions), `repository.py` (pooled sync SQLAlchemy 2 + psycopg 3: staging/enqueue, `FOR UPDATE SKIP LOCKED` claim with a fresh `uuid4()` fencing token, leases/heartbeat, bounded queue → 429, retry/TTL/cancel), `migrations/` (Alembic `0001_jobs`), `storage.py` (atomic id-scoped artifact spool), `routing.py` (threshold + shared enqueue), `api.py` (`/api/jobs` contract), `dependencies.py` (process-wide repo/store). Integration tests require a real PostgreSQL (`TEST_DATABASE_URL`).
 
 The canonical catalogue reports `person, phone, email, link, organization, address, amount, snils, passport_ru, bank_details` with Russian section titles (in keys-file order): `Физлица, Номера телефонов, Email, Ссылки, Организации, Адреса, Суммы, СНИЛС, Паспорт РФ, Банковские реквизиты`. The frontend consumes a generated TypeScript copy (`front/scripts/gen-labels.mjs`, CI checks freshness); there is no `profile_id` and no profile selector.
@@ -166,7 +183,7 @@ Full request/response schemas, headers, status codes and the job contract —
 - `POST /unmask-file` — multipart fields `file` (masked .docx or .xlsx) and `keys` (YAML as a form field) → a **flat ZIP** holding the restored file and `manifest.json` (with `statistics.unused_keys` — PII never rides in headers). DOCX uploads use OPC/ZIP validation; XLSX uses the synchronous workbook path.
 
 Both file operations use the **same archive builder and manifest serializer** in sync and job paths (§7); text jobs return the exact canonical `MaskResponse` / `UnmaskResponse` in `result.json`.
-- `GET /health` — liveness probe used by the Docker healthcheck; always `ok` (no warm-up).
+- `GET /health` — liveness probe used by the Docker healthcheck; `ok` after startup has warmed each thread-local API detector.
 - `GET /ready` — readiness probe (Phase 6): verifies PostgreSQL; `503` with a
   sanitized Russian reason when the store is unavailable.
 - `GET /metrics` — coarse safe counters (`active_jobs`, cache hits/misses/…),
@@ -195,10 +212,44 @@ result TextArea. No traceback/path/DB message/PII/keys ever leaves the API.
 
 ## Front (`front/src/`)
 
-- `app/page.tsx` — thin server component: reads `SUPPORT_MAIL` and renders the client `MaskerPage` (`app/masker-page.tsx`). Client component with two top-level modes («Маскировка» / «Демаскировка»). The switcher lives **inside the brand** (`shared/ui/brand.tsx`): the app name followed by a ghost button showing the active mode, opening a hover `Dropdown.Menu` (mirroring ReportCollector's project switcher). The theme switcher and the contact button sit at the header's right edge. Two panes below. Every mode owns its own state slice (`Record<AppMode, ModeState>`), so switching modes swaps the visible draft without losing either one. Since stage 5 the client logic is decomposed: `app/masker-page.tsx` is only a thin view, state/handlers live in `features/masking/use-masker-workflow.ts`, panes in `shared/ui/panes.tsx`, pure API adapters in `shared/api/mask-helpers.ts`, types/constants in `features/masking/types.ts`.
+- `app/page.tsx` — thin server component: reads `SUPPORT_MAIL` and renders the client `MaskerPage` (`app/masker-page.tsx`). Client component with two top-level modes («Маскировка» / «Демаскировка»). The switcher lives **inside the brand** (`shared/ui/brand.tsx`): the brand is followed by a clearly labeled «Режим: …» dropdown button; the menu opens on hover or press and contains the two radio-style mode choices. Outside DOCX review, `shared/ui/workflow-guide.tsx` explains the files each mode consumes and produces: masking offers separate downloads for the masked artifact and YAML recovery keys, plus a ZIP containing both. Demasking takes both files and returns a restored artifact. DOCX review puts final DOCX, recovery keys, ZIP, print, and email-draft actions together in step 3; its header keeps the file name, review status, and mode/theme controls. The theme switcher and the contact button sit at the header's right edge. Two panes below. Every mode owns its own state slice (`Record<AppMode, ModeState>`), so switching modes swaps the visible draft without losing either one. Since stage 5 the client logic is decomposed: `app/masker-page.tsx` is only a thin view, state/handlers live in `features/masking/use-masker-workflow.ts`, panes in `shared/ui/panes.tsx`, pure API adapters in `shared/api/mask-helpers.ts`, types/constants in `features/masking/types.ts`.
+- `proxy.ts` is the Next.js authentication gate. It allows the public health endpoint, `/login` and `/login/alternative`, Telegram OIDC start/callback, logout and the secret-checked Telegram webhook; all other pages and `/api/*` endpoints require a valid signed session cookie. `auth/telegram/` performs the OIDC redirect, code exchange, callback and first-login approval request; `shared/auth/telegram.ts` validates the Telegram ID token and signs the short-lived session. Both login pages use the same Telegram login flow; `/login/alternative` presents the neon Kashtanka artwork.
+- The upload screen shows a segmented Word (`.docx`) / Excel (`.xlsx`) picker next to the header's «Info» control in both modes, with a document icon and a spreadsheet icon alongside the format names.
+- «Выбрать другой файл» in Word and Excel review clears the masking session, including its preview, decisions and keys. It returns to the upload screen with both document formats and the mode switcher available.
+- Word and Excel share the step 3 controls for file, key and ZIP downloads, printing, and preparing a mail draft. The mail action downloads the masked document for manual attachment. On the final Excel tab, the browser prints visible sheets, rows and columns as paginated tables from the generated XLSX, including cells beyond the review preview. Formula cells use any saved results present in that workbook.
+- The card with the Excel filename and step controls shares its outer edges with the content on every step. The preview and action cards sit in aligned columns on desktop and stack at the same width on narrow screens.
+- The Silurus Excel viewer stays mounted while it loads the workbook; sheet
+  metadata and source bytes can arrive independently. Selection/navigation is
+  applied only after that source finishes loading. Original bytes stay loaded
+  while review status changes; exact cell geometry drives screen-only outlines
+  in both views. Known cell coordinates navigate directly without workbook-wide
+  text searches. Masked preview copies refresh only when replacement contents
+  change, so accepting a pending proposal reuses the same file. Keys metadata
+  loads only on its own tab. Both review and result steps retain outlines, while file downloads and
+  printing use the clean export. The keys tab can load its data directly from
+  the marked-source view. On phones the step header grows to contain its reset
+  action, and the workbook panel retains visible sheet and zoom controls.
+- In the marked Excel source, selecting cells exposes a catalogue picker for
+  one cell or a rectangular range. Right-click opens the same picker. A single
+  cell also has a selectable text panel below the canvas, whose canonical text
+  comes from `openpyxl` via the backend. Selecting a substring opens the same
+  entity menu as DOCX. These assignments retain worksheet/cell coordinates and
+  Unicode text offsets and are revalidated for previews and downloads.
+- In DOCX and XLSX review, deciding a proposal resolves every matching
+  `(entity type, text)` occurrence. The accepted group remains visible in its
+  stack; if pending proposals remain, the first pending proposal is selected
+  and centered in the currently selected preview. Keep an explicitly selected
+  result preview open after a decision; the marked-source tab centers and
+  highlights the source proposal. When none remain, the workspace advances to
+  the result preview.
+- DOCX's initial background result respects an explicit source-tab selection.
+  A manual type menu opened during preparation stays visible, explains the
+  wait, and enables its choices after preparation finishes; it never drops a
+  chosen entity because of an in-flight preview.
+- The upload screen displays the mode guide below the header for ten seconds. When the guide collapses, its «Info» button remains next to the mode selector and the editor uses the reclaimed space. Hovering over or activating «Info» reopens the current guide for another ten seconds.
 
-  - *Masking mode.* Left pane holds either the input `TextArea` or (when a `.docx` is selected) a live `DocxViewer` render, with a full-width `ButtonGroup` («Выбрать файл» — tertiary — / «Замаскировать») underneath. A `.txt` file is read client-side and its contents become the input text (it is *not* shown as a file); a `.docx` dropped or picked opens the document preview. The right pane's label row has two `Tabs` («Результат маскировки» / «Ключи демаскировки») plus the stats trigger on the right; the tabs are sized to their content so the stats stay on the same row. The result tab shows the masked `TextArea` (text) or `DocxViewer` (file); the keys tab shows the demasking YAML read-only. Both tabs and the `ButtonGroup` under the pane («Скачать результат маскировки» / «Скачать ключи демаскировки») are **always visible**, disabled until the artifact exists. Masking nothing shows `Маскировка не выполнена: в тексте не нашлось чувствительной информации.` — removing the input (clearing the text or the file) resets the result, so the notice goes away too.
-  - *Demasking mode.* The left pane gets its own two tabs — «Данные для демаскировки» (the same text/`.docx` input) and «Ключи демаскировки» (a YAML `TextArea`, pasted or loaded as a `.yaml` file). Both modes render **separate components** (`MaskInputPane` / `DemaskInputPane`), so no input element, preview or text area is shared between them. Three buttons are always present — «Выбрать файл данных», «Выбрать файл ключей» and «Демаскировать» — enabled by completeness: picking a data file switches to the data tab, picking a keys file switches to the keys tab, and «Демаскировать» needs both the data and valid keys. The keys are validated **on the client on every edit** (`validateKeysYaml`): while non-empty and malformed the `TextArea` gets `aria-invalid`/`[data-invalid="true"]`, an inline reason shows under it, and the request is never sent. A stats tooltip (mirroring masking) sits next to the tabs. The right pane (`UnmaskResultPane`) mirrors masking: a `.docx` was demasked → a `DocxViewer` preview; text → a read-only `TextArea`; plus a «Скачать файл» button (always present, disabled until there is something to save).
+  - *Masking mode.* Left pane holds either the input `TextArea` or (when a `.docx` is selected) a live `DocxViewer` render, with a full-width `ButtonGroup` («Выбрать файл» — tertiary — / «Замаскировать») underneath. A `.txt` file is read client-side and its contents become the input text (it is *not* shown as a file); a `.docx` dropped or picked opens the document preview. The right pane's label row has two `Tabs` («Результат маскировки» / «Ключи демаскировки») plus the stats trigger on the right; the tabs are sized to their content so the stats stay on the same row. The result tab shows the masked `TextArea` (text) or `DocxViewer` (file); the keys tab shows the demasking YAML read-only. Both tabs and the `ButtonGroup` under the pane («Скачать замаскированный файл» / «Скачать ключи восстановления (.yaml)») are **always visible**, disabled until the artifact exists. Masking nothing shows `Маскировка не выполнена: в тексте не нашлось чувствительной информации.` — removing the input (clearing the text or the file) resets the result, so the notice goes away too.
+  - *Demasking mode.* The left pane gets its own two tabs — «Данные для демаскировки» (the same text/`.docx` input) and «Ключи демаскировки» (a YAML `TextArea`, pasted or loaded as a `.yaml` file). Both modes render **separate components** (`MaskInputPane` / `DemaskInputPane`), so no input element, preview or text area is shared between them. Three buttons are always present — «Выбрать документ», «Выбрать ключи YAML» and «Восстановить данные» — enabled by completeness: picking a data file switches to the data tab, picking a keys file switches to the keys tab, and «Восстановить данные» needs both the data and valid keys. The keys are validated **on the client on every edit** (`validateKeysYaml`): while non-empty and malformed the `TextArea` gets `aria-invalid`/`[data-invalid="true"]`, an inline reason shows under it, and the request is never sent. A stats tooltip (mirroring masking) sits next to the tabs. The right pane (`UnmaskResultPane`) mirrors masking: a `.docx` was demasked → a `DocxViewer` preview; text → a read-only `TextArea`; plus a «Скачать файл» button (always present, disabled until there is something to save).
 
   - Stats: the shared `shared/mask-stats.ts` builds a `MaskStats{total, byLabel, uniqueByLabel, unused}` and renders both the short result-label (`totalText` → `N фрагментов`) and the `Tooltip` body (`statsBreakdown`). On **demasking** the same shape is used, plus a trailing `Не применено N:` block. Text mode derives it live from the input; **file mode reads it from the validated `manifest.json`** (`statsFromManifest` — never from headers or by parsing key placeholders). When the total is `0` there is no trigger and no tooltip.
 - `shared/hooks/use-synced-scroll.ts` — `useSyncedScroll` pairs the input/result surfaces (both text areas in text mode, both DOCX surfaces in file mode) and mirrors their **relative** scroll position (`relativeScrollTop` maps `scrollTop / scrollableRange`, since masked output is shorter). The two `DocxViewer`s are paired via their `surfaceRef`.
@@ -253,8 +304,9 @@ or «Каштанка / Демаскировка».
 `just prod` builds the prod-profile images and starts `dm-back` + `dm-worker` +
 `dm-front` (the worker is mandatory — large jobs need the shared `jobs-data`
 volume). The front publishes `FRONT_PORT`, the back publishes `BACKEND_PORT` to
-loopback only (`127.0.0.1`). The backend starts instantly — there is no model
-download and no persistent cache volume. The base image is Alpine
+loopback only (`127.0.0.1`). The backend has no model download or persistent
+warm-up volume; API and worker startup construct their thread-local detectors
+in memory. The base image is Alpine
 (`python:3.15-alpine`), matching the project convention, because dropping
 PyTorch removed the glibc/musl constraint.
 

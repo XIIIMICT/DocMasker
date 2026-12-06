@@ -10,6 +10,17 @@ const SAMPLE_DOCX = fileURLToPath(new URL("./fixtures/sample.docx", import.meta.
 /** The same fixture already masked: `Контакты: [PERSON_1], тел [PHONE_1].` */
 const SAMPLE_MASKED_DOCX = fileURLToPath(new URL("./fixtures/sample-masked.docx", import.meta.url));
 
+test.beforeEach(async ({ context }) => {
+    if (process.env.AUTH_ACCESS_MODE !== "temporary") return;
+    const origin = process.env.AUTH_APP_ORIGIN;
+    if (!origin) throw new Error("AUTH_APP_ORIGIN is required for temporary local browser checks");
+    const response = await context.request.post("/api/auth/temporary", {
+        headers: { Origin: origin },
+        maxRedirects: 0,
+    });
+    expect(response.status()).toBe(303);
+});
+
 /** Switch the app mode through the brand dropdown (opens on hover). */
 async function switchMode(page: Page, name: string): Promise<void> {
     await page.getByRole("button", { name: /Режим:/ }).hover();
@@ -1000,9 +1011,18 @@ test("принятие ФИО распространяется на все од�
         { length: 2 },
         () => "<w:p><w:r><w:t>Иван Петров подписал документ.</w:t></w:r></w:p>",
     ).join("");
+    const filler = Array.from(
+        { length: 50 },
+        () => "<w:p><w:r><w:t>Дополнительные условия договора.</w:t></w:r></w:p>",
+    ).join("");
     archive.file(
         "word/document.xml",
-        documentXml.replace("</w:body>", `${repeatedParagraphs}</w:body>`),
+        documentXml
+            .replace("Контакты: Иван Петров, тел +7 900 123-45-67.", "Контакты: Иван Петров.")
+            .replace(
+                "</w:body>",
+                `${repeatedParagraphs}${filler}<w:p><w:r><w:t>Телефон: +7 901 555-12-34.</w:t></w:r></w:p></w:body>`,
+            ),
     );
 
     await page.goto("/");
@@ -1022,6 +1042,32 @@ test("принятие ФИО распространяется на все од�
     await expect(
         page.locator(".review-card--pending").filter({ hasText: "Иван Петров" }),
     ).toHaveCount(0);
+    const nextPending = page.locator(".review-card--pending").first();
+    await expect(nextPending).toHaveClass(/is-selected/);
+    await expect(nextPending).toContainText("+7 901 555-12-34");
+    await expect(page.getByRole("tab", { name: "Оригинал с пометками" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+    const selectedMarker = page.locator(
+        ".docx-viewer__surface mark.docx-review-marker.is-selected",
+    );
+    await expect(selectedMarker).toContainText("+7 901 555-12-34");
+    await expect
+        .poll(() =>
+            page.locator(".docx-viewer__surface").evaluate((surface, marker) => {
+                const selected = surface.querySelector<HTMLElement>(marker);
+                if (!selected) return Number.POSITIVE_INFINITY;
+                const surfaceRect = surface.getBoundingClientRect();
+                const markerRect = selected.getBoundingClientRect();
+                return Math.abs(
+                    markerRect.top +
+                        markerRect.height / 2 -
+                        (surfaceRect.top + surface.clientTop + surface.clientHeight / 2),
+                );
+            }, "mark.docx-review-marker.is-selected"),
+        )
+        .toBeLessThan(90);
     await page.getByRole("tab", { name: "Итоговый DOCX", exact: true }).click();
     await expect(page.locator(".docx-review__document")).toContainText("[PERSON_", {
         timeout: 10000,
@@ -1282,11 +1328,18 @@ test("изменённые границы ФИО синхронизируютс�
 });
 
 test("переключатель итогового DOCX остаётся доступен после решения", async ({ page }) => {
+    const previewRequests: string[] = [];
+    page.on("request", (request) => {
+        if (new URL(request.url()).pathname === "/api/apply-review")
+            previewRequests.push(request.url());
+    });
     await page.goto("/");
     await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
     await page.getByRole("button", { name: "Начать проверку предложений" }).click();
     const first = page.locator(".review-card--pending").first();
     await expect(first).toBeVisible({ timeout: 15000 });
+    await expect(page.locator(".docx-review__document")).toContainText("[PHONE_1]");
+    const requestsBefore = previewRequests.length;
     await first.getByRole("button", { name: "Принять" }).click();
 
     const resultToggle = page.getByRole("tab", { name: "Итоговый DOCX", exact: true });
@@ -1295,6 +1348,8 @@ test("переключатель итогового DOCX остаётся дос
     await expect(page.locator(".docx-review__document")).toContainText("[PHONE_1]", {
         timeout: 15000,
     });
+    await page.waitForTimeout(350);
+    expect(previewRequests).toHaveLength(requestsBefore);
 });
 
 test("большой DOCX проходит рецензирование и экспорт через очередь заданий", async ({ page }) => {

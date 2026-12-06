@@ -116,6 +116,17 @@ def test_roskhim_force_mask_still_works() -> None:
     assert masker.mask("Росхимом") == "[ORGANIZATION]"
 
 
+def test_always_mask_matches_are_tagged_without_marking_other_entities() -> None:
+    masker = RuleBasedMasker()
+    known = masker.detect("АО «Росхим»")
+    assert len(known) == 1
+    assert known[0].dictionary_match is True
+    assert known[0].label == "organization"
+
+    ordinary = masker.detect("ООО «Ромашка»")
+    assert all(not item.dictionary_match for item in ordinary)
+
+
 def test_never_mask_person_exception() -> None:
     masker = RuleBasedMasker()
     assert masker.mask("Иван Иванов") == "Иван Иванов"

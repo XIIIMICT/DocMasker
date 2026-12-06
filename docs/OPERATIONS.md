@@ -44,6 +44,53 @@ runs. `POSTGRES_PASSWORD` is read from the same components in both places.
   `justfile`-exported `UV_SYSTEM_CERTS` / `NODE_OPTIONS` for corporate CAs
   (`docs/WORKFLOW.md`).
 
+## 1.1 Telegram sign-in and first-login approval
+
+Telegram sign-in is configured only for an HTTPS production origin:
+
+1. In BotFather, use `/setdomain` for the bot and enter the bare domain
+   `<host>` (for example `kashtanka.kudanado.men`). No Telegram Client ID or
+   Client Secret is required.
+2. Set `TELEGRAM_ADMIN_ID` to the administrator's numeric Telegram ID. The
+   admin must open the bot and send `/start` once so Telegram permits the bot
+   to send private approval messages.
+3. To receive a second notification by email, set `ADMIN_NOTIFICATION_EMAIL`,
+   `SMTP_HOST`, `SMTP_PORT`, and `SMTP_FROM` in the root `.env`. If the server
+   requires SMTP authentication, also set `SMTP_USER` and `SMTP_PASSWORD`.
+   Port 465 uses implicit TLS; other ports require STARTTLS. The email contains
+   the Telegram username/ID and tells the administrator to make the decision
+   using the bot's approval buttons. Without SMTP settings, Telegram approval
+   continues and the login page indicates that email notification is not set up.
+4. Set a new Bot API token, random `TELEGRAM_WEBHOOK_SECRET`, shared
+   `AUTH_BRIDGE_SECRET`, and random `AUTH_SESSION_SECRET`. Never place these in
+   a browser variable or paste them into source control/chat.
+5. Register `https://<host>/api/auth/telegram/webhook` with the bot's
+   `setWebhook` method, passing the exact `TELEGRAM_WEBHOOK_SECRET` as
+   `secret_token` and limiting `allowed_updates` to `callback_query`.
+6. Run `just migrate` before app startup to create `auth_accounts`. The first
+   Widget login remains pending until the admin approves/rejects the inline bot
+   prompt; after approval the user signs in again. Approved IDs persist in
+   PostgreSQL.
+
+The reverse proxy must suppress access logging for the OIDC callback path so
+short-lived authorization codes and state values are not written to logs.
+
+### Temporary public test entry
+
+The private deployment can explicitly set `AUTH_ACCESS_MODE=temporary` on the
+frontend. The existing welcome page keeps its artwork and test-data notice but
+shows one «Войти» button, without Telegram, identity collection or approval.
+This is open test access, not user authentication. Clicking the same-origin
+form creates an anonymous HttpOnly visitor cookie and redirects to the public
+`AUTH_APP_ORIGIN`; logout clears it and returns to the welcome page.
+
+Keep the existing HTTPS origin and session secret, bot configuration and
+approval database intact. Recreate only the frontend with
+`AUTH_ACCESS_MODE=telegram` (or remove the override) to restore the existing
+Telegram screen. Temporary visitor cookies immediately stop being accepted;
+approved Telegram accounts remain available. Do not modify shared Nginx
+listeners or downgrade working TLS to enable this mode.
+
 ## 2. Migrations and schema
 
 - `just migrate` — `uv run --directory back alembic upgrade head`; applies
@@ -116,8 +163,10 @@ never a blind `rm` (`docs/IMPLEMENTATION_BASELINE.md`, ADR-0003). Today
 
 ## 4. Probes and metrics
 
-- **`GET /health` — liveness.** Always `200 {"status":"ok"}`; there is no model
-  to load or warm up. This is what the Compose healthchecks actually call
+- **`GET /health` — liveness.** Always `200 {"status":"ok"}` after the API has
+  completed detector warm-up. Startup constructs and exercises the thread-local
+  detector in every bounded CPU-pool thread with a fixed synthetic sample. This
+  is what the Compose healthchecks actually call
   (`compose.yaml`: `dm-back` and `dm-front`; `infra/compose.db.yaml`: PostgreSQL
   and Valkey). Front liveness is the Next route `/api/health`
   (`front/e2e/health.spec.ts`).

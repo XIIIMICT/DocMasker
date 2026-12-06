@@ -232,6 +232,7 @@ class Entity:
     checksum_valid: bool | None = None
     context_found: bool | None = None
     detail_kind: str | None = None
+    dictionary_match: bool = False
 
 
 class Span(Protocol):
@@ -630,6 +631,19 @@ class RuleBasedMasker:
             for match in pattern.finditer(text):
                 yield Entity(label, match.group(0), match.start(), match.end())
 
+    def _mark_dictionary_matches(self, entities: list[Entity]) -> list[Entity]:
+        """Tag spans containing a configured always-mask literal of the same type."""
+        marked: list[Entity] = []
+        for entity in entities:
+            pattern = self._always_patterns.get(entity.label)
+            has_dictionary_match = pattern is not None and pattern.search(entity.text) is not None
+            marked.append(
+                replace(entity, dictionary_match=True)
+                if has_dictionary_match and not entity.dictionary_match
+                else entity
+            )
+        return marked
+
     # -- public API -----------------------------------------------------------
 
     def _detect_window(self, text: str, allowed: frozenset[str] | None = None) -> list[Entity]:
@@ -698,7 +712,7 @@ class RuleBasedMasker:
             if include_amounts
             else []
         )
-        return _merge_spans([*kept, *self._find_always_masked(text), *optional])
+        return self._mark_dictionary_matches(_merge_spans([*kept, *self._find_always_masked(text), *optional]))
 
     def detect_field(self, text: str, label: str, *, value_start: int = 0) -> list[Entity] | None:
         """Use the declared type for a full name or a whole identifier field."""
@@ -728,7 +742,7 @@ class RuleBasedMasker:
         start = value_start + len(raw_value) - len(raw_value.lstrip())
         entity = replace(match, start=start, end=start + len(value))
         kept = [] if _suppressed(entity, self._never_patterns) else [entity]
-        return _merge_spans([*kept, *self._find_always_masked(text)])
+        return self._mark_dictionary_matches(_merge_spans([*kept, *self._find_always_masked(text)]))
 
     def mask(self, text: str, entities: list[Entity] | None = None) -> str:
         if entities is None:

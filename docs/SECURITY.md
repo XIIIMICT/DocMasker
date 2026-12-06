@@ -7,26 +7,60 @@ cache/artifact security and input-threat assumptions. Hot-path rules live in
 `docs/API.md`. Deferred hardening is tracked in `TODO.md`. Operational
 procedures (backup, probes, runbooks) live in `docs/OPERATIONS.md`.
 
-## 1. Deployment boundary: private, single-tenant, no application auth
+## 1. Deployment boundary: Telegram-authenticated, single-tenant service
 
-- **No authentication, authorization, tenants, SSO, user accounts or
-  user-level quotas are implemented.** This is an explicit maintainer decision
-  (Implementation Brief §0.11 and §11; `TODO.md`, "Blocked / external — Auth"). The service is
-  intended for a trusted, private deployment only. Do not describe it as
-  authenticated, multi-tenant or safe to expose to the public Internet.
-- **The reverse proxy / network perimeter is the trust boundary.** A concrete
-  reverse-proxy, TLS and auth example is still deferred (`TODO.md`, stage 6);
-  the repository does not ship one. Whoever can reach the front origin can use
-  the service and read any job result.
-- **Job IDs are bearer capabilities, not authentication.** A `uuid4` job id
-  grants access to that job's status and result by design (Brief §3.11;
-  `docs/API.md` §Durable jobs). There is no per-user ownership check — the
-  opaque id is the IDOR guard in this single-tenant deployment, not a credential.
-  The worker logs opaque ids for correlation, so operational logs must stay
-  access-controlled; the brief recommends avoiding ids in public logs where
-  practical. The browser keeps only the active id in
-  `sessionStorage["docmasker.activeJob"]`, never input data or keys
-  (`front/AGENTS.md` §Job Cancel/resume).
+The maintainer may explicitly select `AUTH_ACCESS_MODE=temporary` for a public
+functional test. In this mode the welcome button admits anonymous visitors
+without Telegram or administrator approval. It collects no identity; the
+signed HttpOnly cookie records test entry only. Existing artwork and the
+outside-corporate-network/synthetic-data notice remain visible. The login page
+also states that documents are sent to the DocMasker server for processing,
+large jobs are staged in the private jobs volume until the TTL sweep, and
+results may remain in the private result-cache spool. Document files are not
+sent to external processing services. Restoring the
+default Telegram mode invalidates temporary visitor cookies and restores the
+existing approval flow. The temporary POST is disabled outside that mode and
+requires the configured same origin. Working HTTPS remains enabled. See
+`docs/OPERATIONS.md` for the reversible switch.
+
+- The Next.js front door supports Telegram OpenID Connect. It validates the
+  authorization-code flow with PKCE, state and nonce, verifies the ID token
+  signature against Telegram's JWKS and checks issuer, audience and expiry.
+  A new Telegram ID receives no session until the configured administrator
+  approves its first-login request in the private bot chat. Approved numeric
+  IDs persist in `auth_accounts`; there is no open registration or email/SMS
+  login dependency. If SMTP is configured, the same approval notification is
+  also emailed to `ADMIN_NOTIFICATION_EMAIL`; email is a notification channel,
+  not an authentication factor.
+- The front door issues an eight-hour JWT in an `HttpOnly`, `Secure` (HTTPS),
+  `SameSite=Lax`, host-only cookie. The session is signed with
+  `AUTH_SESSION_SECRET`; it is not stored in browser local storage. `proxy.ts`
+  protects application pages and every `/api/*` route except the public health
+  check, OIDC start/callback, logout and bot webhook endpoints. The same verifier is used by the
+  login page and request proxy.
+- The Telegram webhook is public so Telegram can deliver approval-button
+  callbacks. It checks Telegram's secret-token header, and both front and
+  backend verify the callback's numeric sender ID against `TELEGRAM_ADMIN_ID`.
+  Private frontend/backend auth calls also require `AUTH_BRIDGE_SECRET`. The
+  Bot API token and OIDC client secret stay server-side and are never returned
+  to the browser.
+- First-login email notices contain only the Telegram username and numeric ID;
+  they contain no document data. SMTP credentials stay server-side in the
+  deployment environment and are passed only to the frontend notification
+  process. The approval decision remains in the Telegram bot.
+- This is **authentication, not multi-tenant authorization**. Job IDs remain
+  bearer capabilities inside the application (`docs/API.md` §Durable jobs),
+  and there is no per-user ownership check. Every approved Telegram ID can
+  access any job/result. Approve only trusted operators; do not use this setup
+  for unrelated users or tenant isolation.
+- The backend publishes only on loopback and is reachable through the front
+  BFF; PostgreSQL and Valkey remain on private Compose networks. TLS and the
+  host reverse-proxy remain deployment responsibilities. The OAuth callback
+  contains short-lived authorization parameters in its URL; the reverse proxy
+  must not record query strings for `/auth/telegram/callback`.
+- Job IDs are opaque `uuid4` bearer capabilities, not user credentials. The
+  browser keeps only the active id in `sessionStorage["docmasker.activeJob"]`,
+  never input data or keys (`front/AGENTS.md` §Job Cancel/resume).
 - **Network layout:** the browser calls only its own origin; Next.js proxies
   `/api/*` server-side to `BACKEND_INTERNAL_URL` (`docs/API.md`, `front/AGENTS.md`).
   In prod the backend publishes only on loopback
@@ -38,8 +72,8 @@ procedures (backup, probes, runbooks) live in `docs/OPERATIONS.md`.
 - Backend CORS is enabled only to allow direct dev access (curl/tools); there
   is no browser CORS hop (`docs/API.md`, `back/src/main.py`).
 - **Out of scope by decision:** user-editable profiles/regex execution, OCR,
-  clustering/Kubernetes, and an ML-based detector (Brief §0). Adding auth or
-  multi-tenancy is a separate design decision, not a configuration tweak.
+  clustering/Kubernetes, per-user job ownership, user-level quotas and
+  multi-tenancy (Brief §0).
 
 ## 2. PII handling
 
@@ -51,11 +85,19 @@ carry placeholders, aggregates and hashes only.
 |---|---|---|
 | API responses | `stats` is aggregate-only; raw values and offsets never leave JSON. No semantic `X-Masked-*` / `X-Unused-Keys` headers; statistics live in `manifest.json` | `docs/API.md`; `back/src/masking/schemas.py`; `back/src/masking/ooxml/manifest.py` |
 | Error bodies | `{code, detail, request_id}` + `X-Request-ID`. `detail` is a fixed Russian phrase; never a traceback, path, DB message, submitted value or keys text | `back/src/errors.py`; `docs/API.md` §Stable error contract; `test_errors.py::test_every_error_has_code_detail_request_id_and_header`, `::test_request_validation_error_does_not_echo_submitted_pii` |
-| PostgreSQL rows | Opaque artifact ids and a safe `error_code` only — no document text, keys, entity values, filenames or raw exception text | ADR-0003 §Schema; `back/src/jobs/schema.py`; `test_jobs_store.py::test_no_pii_columns_in_schema` |
+| PostgreSQL rows | Job rows contain opaque artifact ids and a safe `error_code`; `auth_accounts` contains only a Telegram numeric ID, approval state and opaque request UUID. No document text, keys, entity values, usernames, filenames or raw exception text | ADR-0003 §Schema; `back/src/jobs/schema.py` |
 | Logs | The app logs exception **types**, not exception messages; startup logs a label count and a short config digest. Opaque ids/codes may appear in diagnostics, never input text | `back/src/errors.py`; `back/src/main.py`; `back/src/jobs/worker.py` |
 | `/metrics` | Coarse counters (`active_jobs`, cache hits/misses/writes/failures/evictions) — no ids, keys, inputs or key names | `back/src/main.py`; `docs/API.md` §`GET /metrics`; `test_readiness.py::test_metrics_are_coarse_and_db_outage_degrades` |
 | Valkey key names | HMAC-SHA256 over a canonical fingerprint; no raw source hashes or PII in the key string | `back/src/jobs/cache.py::build_cache_key`; `test_cache.py::test_key_does_not_leak_source_hash` |
 | Test data | Synthetic fixtures only; no real PII is committed | `test_ooxml.py` ("No real PII is used"), `back/config/masking/exceptions.example.yaml` ("Synthetic examples only") |
+
+Excel review keeps at most eight serialized detection snapshots (8 MiB total)
+in backend process memory. Keys use a process-random HMAC over the source,
+rules, enabled labels and assignments; values contain sensitive review text,
+never uploaded workbook bytes. Entries expire after five minutes and are
+removed on the next cache access, capacity eviction or process exit. Nothing
+is written to disk, Valkey, logs or metrics. Final export bypasses this cache
+and revalidates the original workbook. See `docs/PERFORMANCE.md`.
 
 Result responses use `Cache-Control: no-store` (explicitly verified for
 `/api/jobs/{id}/result` by `test_jobs_api.py::test_result_serves_zip_with_no_store`);

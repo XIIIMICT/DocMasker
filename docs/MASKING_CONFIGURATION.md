@@ -145,6 +145,10 @@ never_mask:
   numbering.
 - A normalized value present in both `always_mask` and `never_mask` fails
   startup. `Росхим` force-mask behavior is preserved from the old hardcode.
+- Review proposals expose a boolean `dictionary_match` when a detected span
+  contains a same-type `always_mask` value. The UI uses it for a separate
+  highlight and count; it is not a confidence score. Configured values remain
+  private and are never returned by the API.
 
 ## Recipes
 

@@ -2,13 +2,17 @@
 
 from __future__ import annotations
 
+import hashlib
+import hmac
+import json
 import re
+import secrets
 from collections import defaultdict
 from copy import copy
 from dataclasses import dataclass
 from io import BytesIO
 from math import isfinite
-from typing import TYPE_CHECKING, TypedDict
+from typing import TYPE_CHECKING, TypedDict, cast
 
 from openpyxl import load_workbook
 from openpyxl.styles import Side
@@ -16,6 +20,7 @@ from openpyxl.utils.cell import range_boundaries
 
 from .config import get_config
 from .mapping import MaskKeys
+from .review_cache import ReviewCache
 from .rule_based import BANK_DETAILS, PERSON, PHONE, SNILS, Entity
 from .schemas import MaskedEntity, XlsxAssignment, XlsxRangeAssignment
 from .service import mask_text, unmask_text
@@ -70,6 +75,8 @@ _REVIEW_BORDER_COLORS = {
     "pending": "D97706",
     "rejected": "DC2626",
 }
+_REVIEW_CACHE = ReviewCache()
+_REVIEW_CACHE_KEY = secrets.token_bytes(32)
 
 
 class XlsxProposal(TypedDict):
@@ -84,6 +91,7 @@ class XlsxProposal(TypedDict):
     text: str
     label: str
     detail_kind: str | None
+    dictionary_match: bool
     start: int
     end: int
     decision: str
@@ -275,9 +283,16 @@ def _manual_value(cell: Cell, *, allow_heading: bool = False) -> str:
 
 
 def _proposals(
-    workbook: Workbook, masker: RuleBasedMasker, assignments: Sequence[XlsxReviewAssignment] = ()
+    workbook: Workbook,
+    masker: RuleBasedMasker,
+    assignments: Sequence[XlsxReviewAssignment] = (),
+    *,
+    baseline: list[XlsxProposal] | None = None,
 ) -> list[XlsxProposal]:
     proposals: list[XlsxProposal] = []
+    base_cells: dict[tuple[str, str], list[XlsxProposal]] = defaultdict(list)
+    for item in baseline or []:
+        base_cells[(item["sheet"], item["cell"])].append(item)
     targets = _assignments_by_sheet(workbook, assignments)
     for worksheet in workbook.worksheets:
         column_labels: dict[int, str] = {}
@@ -321,8 +336,22 @@ def _proposals(
                     value = manual
                     start = len(manual) - len(manual.lstrip())
                     matches = [Entity(manual_label, manual.strip(), start, len(manual.rstrip()))]
-                else:
+                elif baseline is None:
                     value, matches = _cell_matches(cell, label, masker)
+                else:
+                    originals = base_cells.get((worksheet.title, cell.coordinate), [])
+                    value = originals[0]["value"] if originals else ""
+                    matches = [
+                        Entity(
+                            item["label"],
+                            item["text"],
+                            item["start"],
+                            item["end"],
+                            detail_kind=item["detail_kind"],
+                            dictionary_match=bool(item.get("dictionary_match", False)),
+                        )
+                        for item in originals
+                    ]
                 original_indices = {id(entity): index for index, entity in enumerate(matches)}
                 selected_entities: list[Entity] = []
                 for order, selected in target.texts.get((row_number, column), []):
@@ -356,6 +385,7 @@ def _proposals(
                             "text": entity.text,
                             "label": entity.label,
                             "detail_kind": entity.detail_kind,
+                            "dictionary_match": entity.dictionary_match,
                             "start": entity.start,
                             "end": entity.end,
                             "decision": "pending",
@@ -426,7 +456,7 @@ def review_xlsx_in_memory(
 ) -> dict[str, object]:
     """Return actual worksheet cells plus deterministic proposals, without edits."""
     workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
-    proposals = _proposals(workbook, masker, assignments)
+    proposals = _review_proposals(source, workbook, masker, assignments)
     by_sheet: dict[str, list[XlsxProposal]] = defaultdict(list)
     for proposal in proposals:
         by_sheet[proposal["sheet"]].append(proposal)
@@ -440,6 +470,26 @@ def review_xlsx_in_memory(
         for worksheet in workbook.worksheets
     ]
     return {"proposals": proposals, "sheets": sheets}
+
+
+def _review_proposals(
+    source: bytes, workbook: Workbook, masker: RuleBasedMasker, assignments: Sequence[XlsxReviewAssignment]
+) -> list[XlsxProposal]:
+    """Reuse only detections bound to exact source bytes, rules and assignments."""
+    fingerprint = hmac.new(_REVIEW_CACHE_KEY, source, hashlib.sha256)
+    fingerprint.update(repr((masker.config, masker.labels)).encode())
+    base_fingerprint = fingerprint.copy()
+    base_fingerprint.update(b"[]")
+    fingerprint.update(json.dumps([item.model_dump() for item in assignments], sort_keys=True).encode())
+    key = fingerprint.digest()
+    cached = _REVIEW_CACHE.get(key)
+    if cached is not None:
+        return cast("list[XlsxProposal]", json.loads(cached))
+    base = _REVIEW_CACHE.get(base_fingerprint.digest()) if assignments else None
+    baseline = cast("list[XlsxProposal]", json.loads(base)) if base is not None else None
+    proposals = _proposals(workbook, masker, assignments, baseline=baseline)
+    _REVIEW_CACHE.put(key, json.dumps(proposals, ensure_ascii=False).encode())
+    return proposals
 
 
 def _edited_proposal(proposal: XlsxProposal, raw_range: object) -> XlsxProposal:
@@ -463,8 +513,9 @@ def _resolve_review(
     *,
     preview: bool = False,
     include_rejected: bool = False,
+    known_proposals: list[XlsxProposal] | None = None,
 ) -> list[XlsxProposal]:
-    proposals = _proposals(workbook, masker, assignments)
+    proposals = _proposals(workbook, masker, assignments) if known_proposals is None else known_proposals
     known = {item["id"]: item for item in proposals}
     resolved: dict[str, XlsxProposal] = {}
     choices = {"accepted", "rejected", "pending"} if preview else {"accepted", "rejected"}
@@ -515,7 +566,14 @@ def preview_xlsx_in_memory(
 ) -> dict[str, object]:
     """Return the exact export placeholders and keys, provisionally applying pending decisions."""
     workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
-    masked = _resolve_review(workbook, decisions, masker, assignments, preview=True)
+    masked = _resolve_review(
+        workbook,
+        decisions,
+        masker,
+        assignments,
+        preview=True,
+        known_proposals=_review_proposals(source, workbook, masker, assignments),
+    )
     plan = _mask_plan(workbook, masked)
     return {"markers": plan.markers, "keys": plan.keys.to_yaml()}
 
@@ -527,6 +585,7 @@ def review_xlsx_preview_in_memory(
     assignments: Sequence[XlsxReviewAssignment] = (),
     *,
     masked: bool = False,
+    decorate: bool = True,
 ) -> bytes:
     """Return a display-only workbook with review state marked on affected cells."""
     workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
@@ -537,6 +596,7 @@ def review_xlsx_preview_in_memory(
         assignments,
         preview=True,
         include_rejected=not masked,
+        known_proposals=_review_proposals(source, workbook, masker, assignments),
     )
 
     if masked:
@@ -545,7 +605,7 @@ def review_xlsx_preview_in_memory(
             cell = workbook[sheet_name][coordinate]
             cell.value = value
             cell.data_type = "s"
-    for proposal in resolved:
+    for proposal in resolved if decorate else []:
         cell = workbook[proposal["sheet"]][proposal["cell"]]
         color = _REVIEW_BORDER_COLORS.get(proposal["decision"], "D97706")
         border = copy(cell.border)

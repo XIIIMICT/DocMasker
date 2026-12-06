@@ -3,6 +3,7 @@
 import json
 import zipfile
 from io import BytesIO
+from unittest.mock import Mock
 
 import pytest
 from httpx2 import ASGITransport, AsyncClient
@@ -11,7 +12,9 @@ from openpyxl.styles import Font
 from openpyxl.worksheet.table import Table
 
 from src.main import app
+from src.masking import xlsx_service
 from src.masking.mapping import parse_keys_yaml, placeholders_from_document, validate_keys_yaml
+from src.masking.review_cache import ReviewCache
 from src.masking.rule_based import RuleBasedMasker
 from src.masking.schemas import XlsxAssignment, XlsxRangeAssignment, XlsxTextAssignment
 from src.masking.xlsx_service import (
@@ -40,6 +43,55 @@ def _workbook_bytes() -> bytes:
     output = BytesIO()
     workbook.save(output)
     return output.getvalue()
+
+
+def test_review_marks_configured_dictionary_matches_in_workbook() -> None:
+    workbook = Workbook()
+    sheet = workbook.active
+    assert sheet is not None
+    sheet.title = "Организации"
+    sheet["A1"] = "АО «Росхим»"
+    output = BytesIO()
+    workbook.save(output)
+
+    review = review_xlsx_in_memory(output.getvalue(), RuleBasedMasker())
+    proposals = review["proposals"]
+    assert isinstance(proposals, list)
+    dictionary_hits = [item for item in proposals if item["dictionary_match"]]
+    assert len(dictionary_hits) == 1
+    assert "Росхим" in dictionary_hits[0]["text"]
+
+
+def test_preview_reuses_detections_but_export_revalidates_source_and_decisions(monkeypatch) -> None:
+    source = _workbook_bytes()
+    masker = RuleBasedMasker()
+    monkeypatch.setattr(xlsx_service, "_REVIEW_CACHE", ReviewCache())
+    original = xlsx_service._proposals
+    count = Mock(wraps=original)
+    monkeypatch.setattr(xlsx_service, "_proposals", count)
+    review = review_xlsx_in_memory(source, masker)
+    proposals = review["proposals"]
+    assert isinstance(proposals, list)
+    decisions = [{"id": item["id"], "decision": "pending"} for item in proposals]
+    preview_xlsx_in_memory(source, decisions, masker)
+    plain = review_xlsx_preview_in_memory(source, decisions, masker, masked=True, decorate=False)
+    assert load_workbook(BytesIO(plain))["Контакты"]["A2"].border.left.style is None
+    assert count.call_count == 1
+    with pytest.raises(ValueError, match="Invalid XLSX review decisions"):
+        preview_xlsx_in_memory(source, [{"id": "forged", "decision": "pending"}], masker)
+    proposals[0]["text"] = "mutated client response"
+    again = review_xlsx_in_memory(source, masker)["proposals"]
+    assert isinstance(again, list)
+    assert again[0]["text"] != proposals[0]["text"]
+    assignments = [XlsxAssignment(sheet="Контакты", axis="column", index=1, label="address")]
+    detect = Mock(wraps=xlsx_service._cell_matches)
+    monkeypatch.setattr(xlsx_service, "_cell_matches", detect)
+    review_xlsx_in_memory(source, masker, assignments)
+    assert count.call_count == 2
+    assert detect.call_count == 0
+    apply_xlsx_review_in_memory(source, [{**item, "decision": "accepted"} for item in decisions], masker)
+    assert count.call_count == 3
+    assert detect.call_count > 0
 
 
 def test_explicit_ranges_and_word_selections_preserve_other_matches_and_validate_the_source() -> None:

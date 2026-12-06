@@ -2,6 +2,7 @@ import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 
 import { expect, test, type Page } from "@playwright/test";
+import { SignJWT } from "jose";
 import JSZip from "jszip";
 
 async function expectPainted(page: Page, text: string) {
@@ -187,7 +188,164 @@ test.beforeEach(async ({ context }) => {
             else paint.call(this, text, x, y, maxWidth);
         };
     });
+    const origin = process.env.AUTH_APP_ORIGIN;
+    const secret = process.env.AUTH_SESSION_SECRET;
+    if (process.env.AUTH_ACCESS_MODE === "temporary" && origin) {
+        const response = await context.request.post("/api/auth/temporary", {
+            headers: { Origin: origin },
+            maxRedirects: 0,
+        });
+        expect(response.status()).toBe(303);
+        return;
+    }
+    if (!origin || !secret)
+        throw new Error("Local authentication settings are required for this test");
+    const token = await new SignJWT({ provider: "telegram" })
+        .setProtectedHeader({ alg: "HS256", typ: "JWT" })
+        .setIssuer(new URL(origin).origin)
+        .setAudience("docmasker")
+        .setSubject("9999999999")
+        .setIssuedAt()
+        .setExpirationTime("15m")
+        .sign(new TextEncoder().encode(secret));
+    await context.addCookies([
+        {
+            name: "docmasker_session",
+            value: token,
+            url: process.env.E2E_BASE_URL ?? "http://127.0.0.1:5001",
+            httpOnly: true,
+            sameSite: "Lax",
+        },
+    ]);
+});
 
+test("Excel acceptance keeps the loaded preview and rejection updates its actual values", async ({
+    page,
+}) => {
+    const previewRequests: string[] = [];
+    page.on("request", (request) => {
+        if (/\/api\/(preview-xlsx-review|apply-xlsx-review)$/.test(new URL(request.url()).pathname))
+            previewRequests.push(request.url());
+    });
+    await page.goto("/");
+    await page.getByRole("tab", { name: /Excel/ }).click();
+    await page.locator('input[type="file"][accept*=".xlsx"]').setInputFiles({
+        name: "sample.xlsx",
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        buffer: await sampleWorkbook(),
+    });
+    await expectPainted(page, "Ким Ян Сан;");
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await expect(proposal(page, "A2")).toBeVisible();
+    await expect(page.locator('[data-review-cell="A2"]')).toBeVisible();
+    await expect(page.locator('[data-review-cell="A2"]')).toHaveCSS("border-top-width", "2px");
+    const original = await page
+        .locator(".xlsx-review__silurus-viewer canvas")
+        .first()
+        .elementHandle();
+    await proposal(page, "A2").getByRole("button", { name: "Принять", exact: true }).click();
+    await expect(page.locator('[data-review-cell="A2"]')).toHaveAttribute(
+        "data-review-decision",
+        "accepted",
+    );
+    expect(await original!.evaluate((node) => node.isConnected)).toBe(true);
+    await page.getByRole("tab", { name: "Итоговый XLSX", exact: true }).click();
+    await expectPainted(page, "[PERSON_1]");
+    expect(previewRequests).toHaveLength(1);
+    await proposal(page, "B2").getByRole("button", { name: "Принять", exact: true }).click();
+    await expect(page.locator('[data-review-cell="B2"]')).toHaveAttribute(
+        "data-review-decision",
+        "accepted",
+    );
+    // Allow the old 160 ms request debounce to elapse before asserting no reload.
+    await page.waitForTimeout(350);
+    expect(previewRequests).toHaveLength(1);
+    await expectPainted(page, "[PERSON_1]");
+    await proposal(page, "C2").getByRole("button", { name: "Отклонить", exact: true }).click();
+    await expectPainted(page, "9001234567");
+    expect(previewRequests).toHaveLength(2);
+});
+
+test("Excel accepts identical names on every sheet as one decision and collapses them into the stack", async ({
+    page,
+}) => {
+    const zip = await JSZip.loadAsync(await workbookForPrint());
+    zip.file(
+        "xl/worksheets/sheet1.xml",
+        '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>' +
+            '<row r="1"><c r="A1" t="inlineStr"><is><t>ФИО</t></is></c></row>' +
+            '<row r="2"><c r="A2" t="inlineStr"><is><t>Ким Ян Сан;</t></is></c></row>' +
+            '<row r="3"><c r="A3" t="inlineStr"><is><t>Ким Ян Сан;</t></is></c></row></sheetData></worksheet>',
+    );
+    const fillerRows = Array.from(
+        { length: 57 },
+        (_value, index) =>
+            `<row r="${index + 3}"><c r="C${index + 3}" t="inlineStr"><is><t>Служебная строка</t></is></c></row>`,
+    ).join("");
+    for (const index of [2, 3]) {
+        const sheetData =
+            index === 2
+                ? '<row r="1"><c r="A1" t="inlineStr"><is><t>ФИО</t></is></c><c r="B1" t="inlineStr"><is><t>Номер телефона</t></is></c></row>' +
+                  '<row r="2"><c r="A2" t="inlineStr"><is><t>Ким Ян Сан;</t></is></c></row>' +
+                  fillerRows +
+                  '<row r="60"><c r="B60" t="n"><v>79015551234</v></c></row>'
+                : '<row r="1"><c r="A1" t="inlineStr"><is><t>ФИО</t></is></c></row>' +
+                  '<row r="2"><c r="A2" t="inlineStr"><is><t>Ким Ян Сан;</t></is></c></row>';
+        zip.file(
+            `xl/worksheets/sheet${index}.xml`,
+            `<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main"><sheetData>${sheetData}</sheetData></worksheet>`,
+        );
+    }
+    await page.goto("/");
+    await page.getByRole("tab", { name: /Excel/ }).click();
+    await page.locator('input[type="file"][accept*=".xlsx"]').setInputFiles({
+        name: "repeated.xlsx",
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        buffer: await zip.generateAsync({ type: "nodebuffer" }),
+    });
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    const name = proposal(page, "A2");
+    await expect(name).toContainText("Совпадений в книге: 4");
+    await name.getByRole("button", { name: "Принять", exact: true }).click();
+    await expect(
+        page.locator(".xlsx-review__proposal").filter({ hasText: "Ким Ян Сан;" }),
+    ).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Принятые предложения/ })).toContainText("4");
+    const nextPending = page.locator(".xlsx-review__proposal.is-selected");
+    await expect(nextPending).toContainText("79015551234");
+    await expect(nextPending).toContainText("B60");
+    await expect(page.locator(".xlsx-review__silurus-viewer")).toHaveAttribute(
+        "aria-busy",
+        "false",
+    );
+    await expect
+        .poll(() =>
+            page.locator(".xlsx-review__silurus-viewer canvas").evaluateAll((canvases) => {
+                let distance = Number.POSITIVE_INFINITY;
+                for (const element of canvases) {
+                    const canvas = element as HTMLCanvasElement & {
+                        paintedPositions?: Map<string, { x: number; y: number }>;
+                    };
+                    const row = canvas.paintedPositions?.get("60");
+                    if (row) distance = Math.min(distance, Math.abs(row.y - canvas.height / 2));
+                }
+                return distance;
+            }),
+        )
+        .toBeLessThan(40);
+    await page.getByRole("button", { name: "Принять все оставшиеся" }).click();
+    const document = page.getByRole("button", { name: /^Только XLSX/ });
+    await expect(document).toBeEnabled();
+    const [download] = await Promise.all([page.waitForEvent("download"), document.click()]);
+    const output = await JSZip.loadAsync(await readFile((await download.path())!));
+    const first = decodeWorksheetText(await output.file("xl/worksheets/sheet1.xml")!.async("text"));
+    expect(first.match(/\[PERSON_1\]/g)).toHaveLength(2);
+    for (const index of [2, 3])
+        expect(
+            decodeWorksheetText(
+                await output.file(`xl/worksheets/sheet${index}.xml`)!.async("text"),
+            ),
+        ).toContain("[PERSON_1]");
 });
 
 test("Excel keeps three steps, edits a full name, and restores numeric cells", async ({ page }) => {
@@ -425,8 +583,10 @@ test("Excel assigns complete rows and columns and shows the same masks in the pr
         await proposal(page, coordinate).getByRole("button").first().click();
         await page.getByRole("button", { name: "Принять", exact: true }).click();
     }
-    await page.getByRole("button", { name: "Сформировать результат" }).click();
+    // The final decision advances directly to step 3; prepare the downloadable bundle.
     await expect(resultTab).toHaveAttribute("aria-selected", "true");
+    await page.getByRole("button", { name: "Повторить формирование" }).click();
+    await expect(page.getByRole("button", { name: /XLSX \+ ключи в ZIP/ })).toBeEnabled();
     await expectPainted(page, "[PERSON_1]");
     await keysTab.click();
     const previewKeys = await keys.innerText();
@@ -507,6 +667,10 @@ test("Excel prints the visible sheets from the final workbook and prepares an em
 test("Word selects an undetected fragment inside a table and offers the complete entity catalogue", async ({
     page,
 }) => {
+    await page.route("**/api/apply-review", async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 700));
+        await route.continue();
+    });
     const zip = await JSZip.loadAsync(
         await readFile(fileURLToPath(new URL("./fixtures/sample.docx", import.meta.url))),
     );

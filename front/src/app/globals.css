@@ -1,5 +1,311 @@
 @import "tailwindcss";
 
+.auth-screen {
+    position: relative;
+    display: grid;
+    min-height: 100vh;
+    place-items: center;
+    padding: 2rem 1rem;
+    isolation: isolate;
+    background: var(--background) url("/auth-night.jpg") center / cover no-repeat;
+}
+
+.auth-screen--day {
+    background-image: url("/auth-day.jpg");
+}
+
+.auth-screen::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: color-mix(in oklch, var(--background) 48%, transparent);
+    content: "";
+}
+
+.auth-card {
+    display: flex;
+    width: min(100%, 27rem);
+    flex-direction: column;
+    align-items: center;
+    gap: 0.85rem;
+    padding: 2.25rem 2rem;
+    border: 1px solid var(--border);
+    border-radius: 1.65rem;
+    background: var(--surface);
+    box-shadow: 0 24px 70px color-mix(in oklch, var(--foreground) 12%, transparent);
+    text-align: center;
+}
+
+.auth-card__dog {
+    width: min(100%, 16rem);
+    aspect-ratio: 1;
+    border: 0.35rem solid #fff;
+    border-radius: 50%;
+    box-shadow: 0 10px 30px rgb(92 54 33 / 17%);
+    object-fit: contain;
+}
+
+.auth-card__eyebrow {
+    margin: 0.5rem 0 0;
+    color: var(--accent);
+    font-size: 0.8rem;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+}
+
+.auth-card h1 {
+    margin: 0;
+    color: var(--foreground);
+    font-size: 2rem;
+    font-weight: 800;
+    letter-spacing: -0.035em;
+}
+
+.auth-card__description,
+.auth-card__note {
+    margin: 0;
+    color: var(--muted);
+    line-height: 1.55;
+}
+
+.auth-card__telegram {
+    display: inline-flex;
+    width: 100%;
+    min-height: 0;
+    align-items: center;
+    justify-content: center;
+    gap: 0.65rem;
+    margin-top: 0.5rem;
+    background: transparent;
+    color: inherit;
+    text-decoration: none;
+    transition:
+        background 140ms ease,
+        transform 140ms ease;
+}
+
+.auth-card__telegram:hover {
+    transform: translateY(-1px);
+    background: transparent;
+}
+
+.auth-card__telegram:focus-visible,
+.auth-signout:focus-visible {
+    outline: 3px solid color-mix(in oklch, var(--accent) 45%, transparent);
+    outline-offset: 2px;
+}
+
+.auth-card__telegram svg {
+    width: 1.25rem;
+    height: 1.25rem;
+}
+
+.auth-card__error {
+    width: 100%;
+    margin: 0;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid var(--danger-border);
+    border-radius: 0.75rem;
+    background: var(--danger-subtle);
+    color: var(--danger);
+    font-size: 0.9rem;
+}
+
+.auth-card__note {
+    margin-top: 0.25rem;
+    font-size: 0.8rem;
+}
+
+.auth-card__test-notice {
+    width: 100%;
+    margin: 0;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid color-mix(in oklch, var(--warning) 35%, var(--border));
+    border-radius: var(--radius);
+    background: color-mix(in oklch, var(--warning) 12%, var(--surface));
+    color: var(--foreground);
+    font-size: 0.86rem;
+    line-height: 1.5;
+}
+
+.auth-signout {
+    padding: 0.45rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 999px;
+    background: var(--surface);
+    color: var(--foreground);
+    font: inherit;
+    font-size: 0.82rem;
+    cursor: pointer;
+}
+
+.auth-signout:hover {
+    border-color: var(--accent);
+    color: var(--accent);
+}
+
+.auth-neon-screen {
+    position: relative;
+    display: grid;
+    min-height: 100vh;
+    min-height: 100svh;
+    align-items: end;
+    padding: clamp(1rem, 3vw, 2.5rem);
+    isolation: isolate;
+    background: #100818 url("/auth-neon-kashtanka.png") center 38% / cover no-repeat;
+}
+
+.auth-neon-screen::before {
+    position: absolute;
+    z-index: -1;
+    inset: 0;
+    background: linear-gradient(
+        180deg,
+        rgb(10 5 18 / 3%) 0%,
+        rgb(10 5 18 / 4%) 42%,
+        rgb(13 6 24 / 50%) 64%,
+        rgb(13 6 24 / 94%) 100%
+    );
+    content: "";
+}
+
+.auth-neon-panel {
+    display: grid;
+    width: min(100%, 76rem);
+    grid-template-columns: minmax(0, 1.2fr) minmax(18rem, 0.8fr);
+    align-items: center;
+    gap: clamp(1.25rem, 3vw, 3rem);
+    margin-inline: auto;
+    padding: clamp(1.25rem, 3vw, 2.2rem);
+    border: 1px solid rgb(244 200 255 / 27%);
+    border-radius: 1.5rem;
+    background: linear-gradient(125deg, rgb(20 9 38 / 94%), rgb(37 11 51 / 90%));
+    box-shadow:
+        0 24px 80px rgb(5 2 12 / 48%),
+        0 0 42px rgb(215 24 245 / 16%);
+    color: #fff;
+    backdrop-filter: blur(18px);
+}
+
+.auth-neon-panel__copy,
+.auth-neon-panel__actions {
+    display: flex;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.8rem;
+}
+
+.auth-neon-panel__eyebrow {
+    margin: 0;
+    color: #ff71e8;
+    font-size: 0.75rem;
+    font-weight: 750;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+}
+
+.auth-neon-panel h1 {
+    margin: 0;
+    color: #fff;
+    font-size: clamp(1.55rem, 2.7vw, 2.25rem);
+    font-weight: 800;
+    letter-spacing: -0.035em;
+}
+
+.auth-neon-panel__description,
+.auth-neon-panel__note {
+    margin: 0;
+    color: rgb(255 255 255 / 78%);
+    line-height: 1.5;
+}
+
+.auth-neon-panel__notice {
+    margin: 0;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid rgb(255 186 78 / 38%);
+    border-radius: 0.75rem;
+    background: rgb(72 38 40 / 54%);
+    color: #fff0d8;
+    font-size: 0.87rem;
+    line-height: 1.5;
+}
+
+.auth-neon-panel__telegram {
+    display: flex;
+    min-height: 3.25rem;
+    align-items: center;
+    justify-content: center;
+    border: 1px solid rgb(255 255 255 / 24%);
+    border-radius: 0.9rem;
+    background: linear-gradient(105deg, #7a35ed, #e02ac8 58%, #fb704d);
+    box-shadow: 0 8px 26px rgb(205 32 220 / 25%);
+    transition:
+        transform 140ms ease,
+        filter 140ms ease;
+}
+
+.auth-neon-panel__telegram:hover {
+    filter: brightness(1.08);
+    transform: translateY(-1px);
+}
+
+.auth-neon-panel__telegram:focus-visible {
+    outline: 3px solid #ffd45b;
+    outline-offset: 3px;
+}
+
+.auth-neon-panel__telegram iframe {
+    max-width: 100%;
+}
+
+.auth-neon-panel__note {
+    font-size: 0.82rem;
+    text-align: center;
+}
+
+.auth-neon-panel__error {
+    margin: 0;
+    padding: 0.75rem 0.9rem;
+    border: 1px solid rgb(255 129 156 / 46%);
+    border-radius: 0.75rem;
+    background: rgb(104 25 48 / 62%);
+    color: #ffe2e8;
+    font-size: 0.88rem;
+}
+
+@media (width < 44rem) {
+    .auth-neon-screen {
+        align-items: end;
+        padding: 0.75rem;
+        background-size: auto 58svh;
+        background-position: top center;
+        background-color: #100818;
+    }
+
+    .auth-neon-screen::before {
+        background: linear-gradient(
+            180deg,
+            rgb(16 8 24 / 0%) 0%,
+            rgb(16 8 24 / 0%) 38%,
+            rgb(16 8 24 / 74%) 53%,
+            #100818 68%
+        );
+    }
+
+    .auth-neon-panel {
+        grid-template-columns: minmax(0, 1fr);
+        gap: 1rem;
+        padding: 1.15rem;
+        border-radius: 1.1rem;
+    }
+
+    .auth-neon-panel__copy,
+    .auth-neon-panel__actions {
+        gap: 0.65rem;
+    }
+}
+
 @import "@heroui/styles";
 
 @theme {
@@ -664,6 +970,13 @@ html {
     min-height: 0;
 }
 
+.xlsx-review__highlights {
+    position: absolute;
+    overflow: hidden;
+    pointer-events: none;
+    z-index: 2;
+}
+
 .xlsx-review__silurus-viewer {
     --ooxml-xlsx-chrome-background: var(--surface-secondary);
     --ooxml-xlsx-chrome-surface: var(--surface);
@@ -1299,17 +1612,31 @@ html {
 }
 
 .docx-review-marker--pending {
-    background: color-mix(in oklch, var(--warning) 24%, var(--surface));
+    /* The DOCX canvas is a white page in every app theme. Mix with paper, not
+       the dark-mode UI surface, or accepted text becomes unreadable at night. */
+    background: color-mix(in oklch, var(--warning) 24%, white);
 }
 
 .docx-review-marker--accepted {
-    background: color-mix(in oklch, var(--success) 24%, var(--surface));
+    background: color-mix(in oklch, var(--success) 24%, white);
 }
 
 .docx-review-marker--rejected {
-    background: color-mix(in oklch, var(--danger) 20%, var(--surface));
+    background: color-mix(in oklch, var(--danger) 18%, white);
     color: var(--danger);
     text-decoration: line-through;
+}
+
+.docx-review-marker.is-dictionary {
+    text-decoration-line: underline;
+    text-decoration-style: dashed;
+    text-decoration-color: var(--accent);
+    text-decoration-thickness: 2px;
+    text-underline-offset: 0.14em;
+}
+
+.docx-review-marker--rejected.is-dictionary {
+    text-decoration-line: line-through underline;
 }
 
 .docx-review-marker.is-selected {
@@ -2030,5 +2357,101 @@ textarea.result-area--error {
     .theme-tabs .tabs__tab {
         min-width: 1.9rem;
         padding: 0.3rem;
+    }
+}
+.review-quality {
+    gap: 0;
+    min-width: 0;
+    width: 100%;
+}
+
+.review-quality__header {
+    gap: 0.15rem;
+}
+
+.review-quality__header .card__description {
+    font-variant-numeric: tabular-nums;
+}
+
+.review-quality__content {
+    display: flex;
+    flex-direction: column;
+    gap: 0.8rem;
+}
+
+.review-quality__chart {
+    display: grid;
+    gap: 0.55rem;
+}
+
+.review-quality__meter {
+    gap: 0.28rem;
+}
+
+.review-quality__meter-heading {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    color: var(--foreground);
+    font-size: 0.78rem;
+}
+
+.review-quality__meter-output {
+    color: var(--foreground);
+    font-variant-numeric: tabular-nums;
+    font-weight: 700;
+}
+
+.review-quality__decisions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.review-quality__summary.button {
+    min-height: 2.25rem;
+    width: 100%;
+    justify-content: space-between;
+}
+
+.review-quality__breakdown {
+    padding-top: 0.4rem;
+}
+
+.review-quality__table-wrap {
+    max-width: 100%;
+    overflow-x: auto;
+}
+
+.review-quality__table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.72rem;
+    text-align: left;
+}
+
+.review-quality__table th,
+.review-quality__table td {
+    border-bottom: 1px solid var(--border);
+    padding: 0.38rem 0.4rem;
+    white-space: nowrap;
+}
+
+.review-quality__table thead th {
+    color: var(--muted);
+    font-weight: 600;
+}
+
+.review-quality__note {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.68rem;
+    line-height: 1.4;
+}
+
+@media (max-width: 640px) {
+    .review-quality__meter-heading {
+        font-size: 0.73rem;
     }
 }

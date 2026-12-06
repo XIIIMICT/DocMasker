@@ -19,7 +19,7 @@ Manifest ranges in `package.json` are not the installed versions — always read
 | react / react-dom                  | `19.3.1` (pinned)     | 19.3.1          |
 | @heroui/react                      | `^3.2.8`              | **3.2.8**       |
 | @heroui/styles                     | `^3.2.8`              | 3.2.8           |
-| @silurus/ooxml                      | `0.91.1`              | 0.91.1          |
+| @silurus/ooxml                     | `0.91.1`              | 0.91.1          |
 | docx-preview                       | `^0.4.1`              | 0.4.1           |
 | jszip                              | `^3.10.2`             | 3.10.2          |
 | undici                             | `^8.13.1`             | 8.13.1          |
@@ -78,6 +78,22 @@ Rules:
   reintroduce a reset-on-switch. The mode switcher is a hover dropdown inside
   the brand (`shared/ui/brand.tsx` + `shared/ui/hover-dropdown.tsx`,
   `menuitemradio` items), not `Tabs`.
+- `proxy.ts` is the authentication gate for every page and BFF API route.
+  Telegram OIDC handlers live under `app/auth/telegram/`; keep state, nonce and
+  PKCE verification server-side in `shared/auth/telegram.ts`. The login cookie
+  is HttpOnly and must never be read by client code. `/api/health`, OIDC
+  start/callback, logout and the bot webhook are public; the webhook must verify
+  Telegram's secret-token header and admin numeric ID. First logins remain
+  pending until admin approval; do not exempt document or job routes from the
+  gate.
+  `AUTH_ACCESS_MODE=temporary` explicitly replaces Telegram with the same
+  welcome artwork and a public test-entry button. The temporary POST requires
+  the configured origin and issues only an anonymous HttpOnly visitor cookie.
+  Keep Telegram as the default; switching modes invalidates the other provider's
+  cookies. Preserve the existing Telegram code and approvals for restoration.
+  First-login approval notifications are sent to the configured Telegram admin
+  and, when SMTP is configured, the admin email. Keep SMTP secrets server-only;
+  never include document content in these notifications or logs.
 - `app/masker-page.tsx` — thin view (header + editor grid + hidden file inputs);
   it calls `features/masking/use-masker-workflow.ts` for all state/handlers and
   renders `shared/ui/panes.tsx`; it owns no business logic. Keep the Word/Excel
@@ -110,7 +126,7 @@ Rules:
   the masked document and its demasking keys.
 - `features/masking/xlsx-review-workspace.tsx` — Excel review gets metadata and
   proposals from `/api/preview-xlsx` and `/api/review-xlsx`; workbook parsing,
-  masking, temporary preview copies and export stay on the backend using
+  masking, result preview copies and export stay on the backend using
   `openpyxl`. `xlsx-preview-pane.tsx` renders those workbook bytes in the
   client-only `@silurus/ooxml/xlsx` viewer. Load it dynamically in an effect,
   keep its host mounted while loading, and start only after sheet metadata
@@ -129,14 +145,37 @@ Rules:
   selection in a text panel below the canvas; the native canvas itself selects
   cells, not substrings. Keep Unicode offsets and structural coordinates in
   `assignments`; never infer text positions from canvas geometry. Pointer drags
-  and keyboard navigation cancel stale programmatic centering. The server preview copy marks
-  proposal status on cells and is never the downloadable artifact. The three
+  and keyboard navigation cancel stale programmatic centering. Original bytes
+  stay loaded while decisions change. Paint status using the viewer's exact
+  `getCellViewportRect` geometry, refreshed from `onViewportChange`; never call
+  full-workbook `findText` to navigate to a known cell. Result copies request
+  `decorate=false`; both views use local screen-only cell outlines. Cache result
+  bytes by effective replacements: pending and accepted are equivalent, while
+  rejection, boundaries, type and assignments invalidate them. Fetch marker/YAML
+  metadata only for the keys tab, not alongside every result workbook. The three
   stages use HeroUI Tabs and keep the review draft mounted across mode changes.
   The outer step panels use zero padding to share the file and navigation
   card's edges. `xlsx-preview-pane.tsx` uses HeroUI tabs for marked source, the
   result, and keys. Send structural assignments to the backend and preserve
   decisions for unaffected IDs. A card selects and centers its cell. Show the
   supplied `detail_kind` for a known subtype such as ИНН.
+  Identical text and type share one accept/reject decision across all sheets,
+  including hidden sheets. Show the occurrence count and collapse the whole
+  accepted group into the existing stack. After an individual decision, keep
+  that stack visible and advance to the next pending proposal, centered in the
+  currently selected preview. Do not reset a selected result preview after an
+  individual decision; in the marked source, keep the proposal highlight. When
+  none remain, show the result preview. Keep different text/type pairs separate.
+  Step 3 shows a document-local processing summary for DOCX and XLSX: system
+  findings, manual corrections/additions, decision totals and a collapsible
+  label breakdown. These are workflow counts, not detector accuracy or
+  confidence. Keep origin/correction flags in client state; never send them to
+  the backend.
+  `dictionary_match` is backend metadata for same-type private `always_mask`
+  matches. Use it for an explicit chip, a distinct source highlight and a
+  document-local counter on steps 2 and 3; never expose dictionary values or
+  treat this flag as confidence. Global exception changes remain administrator
+  configuration, not an operator review action.
   `xlsx-range-editor.tsx` moves the boundaries by word or Unicode code point
   inside the original cell; saving returns the proposal to pending. Invalidate
   the generated bundle when assignments, decisions or boundaries change.
@@ -410,9 +449,13 @@ Prepare an initial preview automatically after proposal detection, provisionally
 masking all pending proposals. Keep download disabled while any proposal is
 pending. A three-tab preview switch shows the marked source, generated DOCX, or
 the YAML demasking keys; warn that the keys contain originals. Invalidate the
-generated result whenever a decision or range changes. If the result preview is
+generated result whenever effective replacements change; accepting a pending
+span preserves the identical provisional DOCX and keys. If the result preview is
 selected, rebuild it automatically and keep that preview selected while it
-refreshes. Manual text selections use the context menu and
+refreshes. An initial automatic result must not override an explicit source-tab
+choice while its request finishes. While preview preparation is busy, keep
+manual entity choices disabled with a visible waiting status rather than
+closing the menu and silently ignoring the choice. Manual text selections use the context menu and
 `/api/review-selection`; only exact
 unique paragraph matches may become proposals. Download only after all
 decisions are resolved and the user selects the explicit download action.

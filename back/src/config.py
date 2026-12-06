@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=5, validation_alias="DB_POOL_SIZE")
     db_max_overflow: int = Field(default=5, validation_alias="DB_MAX_OVERFLOW")
     db_connect_timeout_seconds: float = Field(default=5.0, validation_alias="DB_CONNECT_TIMEOUT_SECONDS")
+    #: Shared only between the Next.js BFF and backend for private auth calls.
+    auth_bridge_secret: str = Field(default="", validation_alias="AUTH_BRIDGE_SECRET")
+    telegram_admin_id: str = Field(default="", validation_alias="TELEGRAM_ADMIN_ID")
     #: Private artifact spool (shared volume, single-host boundary).
     jobs_dir: str = Field(default="/app/jobs", validation_alias="JOBS_DIR")
     #: Infrastructure settings (Valkey is a disposable cache index, Phase 3).

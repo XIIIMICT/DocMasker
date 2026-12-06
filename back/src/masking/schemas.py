@@ -80,6 +80,9 @@ class ReviewProposal(BaseModel):
         default=None, description="Passport context words found within 60 characters; null for other labels."
     )
     detail_kind: str | None = Field(default=None, description="Bank detail subtype, such as БИК or ИНН.")
+    dictionary_match: bool = Field(
+        default=False, description="The span matches a configured always-mask dictionary rule."
+    )
 
 
 class ReviewDecision(BaseModel):

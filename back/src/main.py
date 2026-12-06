@@ -13,7 +13,7 @@ from .config import get_settings
 from .errors import install_error_handlers
 from .jobs.dependencies import job_repository, result_cache
 from .masking.config import get_config
-from .masking.executor import run_blocking
+from .masking.executor import run_blocking, warm_cpu_executor
 
 settings = get_settings()
 LOGGER = logging.getLogger("docmasker.application")
@@ -22,12 +22,15 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
-    """Load the immutable masking config snapshot (fail fast on invalid data)."""
+    """Load config and warm thread-local detectors before serving requests."""
     config = get_config()
+    warm_threads, warm_duration_ms = await warm_cpu_executor()
     LOGGER.info(
-        "DocMasker starting (masking labels=%d, config digest=%s).",
+        "DocMasker starting (masking labels=%d, config digest=%s, detector_threads=%d, detector_warmup_ms=%d).",
         len(config.labels.entries),
         config.digest[:12],
+        warm_threads,
+        warm_duration_ms,
     )
     yield
     LOGGER.info("DocMasker stopped.")

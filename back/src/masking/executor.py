@@ -19,10 +19,12 @@ its operations in worker threads by design.
 import asyncio
 import logging
 import threading
+import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 
 from src.config import Settings, get_settings
+from src.masking.warmup import warm_detector_slot
 
 LOGGER = logging.getLogger("docmasker.executor")
 
@@ -113,6 +115,25 @@ async def run_cpu[T](fn: Callable[..., T], *args: object, **kwargs: object) -> T
         return await loop.run_in_executor(executor, lambda: fn(*args, **kwargs))
     finally:
         semaphore.release()
+
+
+async def warm_cpu_executor() -> tuple[int, int]:
+    """
+    Warm every bounded CPU-pool thread before the API accepts requests.
+
+    Natasha instances are thread-local and mutable, so warming the ASGI thread
+    would not warm the executor used by detection. The barrier ensures the
+    executor starts each worker thread instead of reusing one thread serially.
+    """
+    settings = get_settings()
+    loop = asyncio.get_running_loop()
+    executor, _semaphore = _ensure(settings, loop)
+    workers = max(1, settings.jobs_concurrency * 2)
+    barrier = threading.Barrier(workers)
+    started = time.perf_counter()
+    await asyncio.gather(*(loop.run_in_executor(executor, warm_detector_slot, barrier) for _ in range(workers)))
+    elapsed_ms = round((time.perf_counter() - started) * 1000)
+    return workers, elapsed_ms
 
 
 async def run_blocking[T](fn: Callable[..., T], *args: object, **kwargs: object) -> T:

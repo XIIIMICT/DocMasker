@@ -465,7 +465,13 @@ export function useMaskerWorkflow() {
         }
         if (kind === "xlsx") {
             resetResult();
-            update({ input: "", textBaseName: null, selectedFile: file, docxReview: null, error: null });
+            update({
+                input: "",
+                textBaseName: null,
+                selectedFile: file,
+                docxReview: null,
+                error: null,
+            });
             return;
         }
         resetResult();
@@ -539,17 +545,30 @@ export function useMaskerWorkflow() {
                 try {
                     const formData = new FormData();
                     formData.append("file", selectedFile, selectedFile.name);
-                    const response = await fetch("/api/mask-file", { method: "POST", body: formData });
+                    const response = await fetch("/api/mask-file", {
+                        method: "POST",
+                        body: formData,
+                    });
                     if (!response.ok) throw new Error(await readErrorDetail(response));
                     const bundle = await unpackMaskArchive(await response.blob());
                     const keysYaml = await bundle.keys.text();
                     update({
-                        maskedFile: { result: bundle.result, resultName: bundle.resultName, keys: bundle.keys, keysName: bundle.keysName },
+                        maskedFile: {
+                            result: bundle.result,
+                            resultName: bundle.resultName,
+                            keys: bundle.keys,
+                            keysName: bundle.keysName,
+                        },
                         keys: keysYaml,
                         stats: statsFromManifest(bundle.manifest),
                     });
                 } catch (requestError) {
-                    update({ error: requestError instanceof Error ? requestError.message : "Не удалось выполнить маскирование Excel." });
+                    update({
+                        error:
+                            requestError instanceof Error
+                                ? requestError.message
+                                : "Не удалось выполнить маскирование Excel.",
+                    });
                 } finally {
                     finish();
                 }
@@ -585,6 +604,8 @@ export function useMaskerWorkflow() {
                 ...item,
                 decision: "pending",
                 editing: false,
+                origin: "automatic",
+                manuallyCorrected: false,
             }));
             update(
                 {
@@ -616,10 +637,32 @@ export function useMaskerWorkflow() {
 
     function updateReviewProposals(
         transform: (items: DocxReviewProposal[]) => DocxReviewProposal[],
+        selectedId?: string | null,
     ) {
         if (!docxReview) return;
+        const previousById = new Map(docxReview.proposals.map((item) => [item.id, item]));
+        const proposals = transform(docxReview.proposals).map((item) => {
+            const previous = previousById.get(item.id);
+            if (!previous) return item;
+            const changed =
+                item.label !== previous.label ||
+                item.text !== previous.text ||
+                item.start !== previous.start ||
+                item.end !== previous.end;
+            return {
+                ...item,
+                origin: previous.origin ?? "automatic",
+                manuallyCorrected:
+                    previous.manuallyCorrected ||
+                    (changed && (previous.origin ?? "automatic") === "automatic"),
+            };
+        });
         update({
-            docxReview: { ...docxReview, proposals: transform(docxReview.proposals) },
+            docxReview: {
+                ...docxReview,
+                selectedId: selectedId ?? docxReview.selectedId,
+                proposals,
+            },
             maskedFile: null,
             keys: "",
             stats: null,
@@ -655,15 +698,20 @@ export function useMaskerWorkflow() {
         });
     }
 
-    function onReviewDecision(id: string, decision: "accepted" | "rejected") {
+    function onReviewDecision(id: string, decision: "accepted" | "rejected", nextId?: string) {
         const target = docxReview?.proposals.find((item) => item.id === id);
         if (!target) return;
-        updateReviewProposals((items) =>
-            items.map((item) =>
-                item.label === target.label && item.text === target.text
-                    ? { ...item, decision }
-                    : item,
-            ),
+        updateReviewProposals(
+            (items) =>
+                items.map((item) => ({
+                    ...item,
+                    decision:
+                        item.label === target.label && item.text === target.text
+                            ? decision
+                            : item.decision,
+                    editing: false,
+                })),
+            nextId,
         );
     }
 
@@ -800,6 +848,9 @@ export function useMaskerWorkflow() {
                                   text,
                                   decision: "pending" as const,
                                   editing: item.id === id,
+                                  manuallyCorrected:
+                                      (item.origin ?? "automatic") === "automatic" ||
+                                      item.manuallyCorrected,
                               }
                             : item;
                     }),
@@ -841,6 +892,8 @@ export function useMaskerWorkflow() {
                 ...candidate,
                 decision: "pending",
                 editing: false,
+                origin: "manual",
+                manuallyCorrected: false,
             };
             update(
                 {
@@ -887,7 +940,17 @@ export function useMaskerWorkflow() {
                 editing: false,
             };
             if (existingIndex >= 0) {
-                proposals[existingIndex] = acceptedProposal;
+                const existing = proposals[existingIndex];
+                proposals[existingIndex] = {
+                    ...acceptedProposal,
+                    origin: existing.origin ?? "automatic",
+                    manuallyCorrected:
+                        existing.manuallyCorrected ||
+                        label !== existing.label ||
+                        candidate.text !== existing.text ||
+                        candidate.start !== existing.start ||
+                        candidate.end !== existing.end,
+                };
                 added += 1;
                 continue;
             }
@@ -902,7 +965,7 @@ export function useMaskerWorkflow() {
                 conflicts += 1;
                 continue;
             }
-            proposals.push(acceptedProposal);
+            proposals.push({ ...acceptedProposal, origin: "manual", manuallyCorrected: false });
             added += 1;
         }
         if (!added) return { added, conflicts };

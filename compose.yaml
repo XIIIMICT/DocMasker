@@ -34,6 +34,12 @@ services:
         required: true
     environment:
       <<: *db-env
+      ADMIN_NOTIFICATION_EMAIL: ""
+      SMTP_HOST: ""
+      SMTP_PORT: ""
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""
+      SMTP_FROM: ""
       BACKEND_CORS_ORIGINS: '${BACKEND_CORS_ORIGINS:-["http://localhost:5001","http://127.0.0.1:5001","${AUTH_APP_ORIGIN:?}"]}'
       CACHE_ENABLED: ${CACHE_ENABLED:-true}
       CACHE_KEY_SECRET: ${CACHE_KEY_SECRET:?}
@@ -75,6 +81,12 @@ services:
     command: ["python", "-m", "src.jobs.worker"]
     environment:
       <<: *db-env
+      ADMIN_NOTIFICATION_EMAIL: ""
+      SMTP_HOST: ""
+      SMTP_PORT: ""
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""
+      SMTP_FROM: ""
     volumes:
       - jobs-data:/app/jobs
       # Private runtime exceptions: mounted read-only, never baked into the image.
@@ -97,6 +109,12 @@ services:
     command: ["python", "-m", "src.jobs.worker"]
     environment:
       <<: *db-env
+      ADMIN_NOTIFICATION_EMAIL: ""
+      SMTP_HOST: ""
+      SMTP_PORT: ""
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""
+      SMTP_FROM: ""
     volumes:
       - jobs-data:/app/jobs
       # Private runtime exceptions: mounted read-only, never baked into the image.

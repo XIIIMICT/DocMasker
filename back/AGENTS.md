@@ -27,6 +27,11 @@ Module map: `src/main.py` (app + `/health` `/ready` `/metrics` + error handlers)
 `src/errors.py`, `src/config.py`, `src/api.py`, `src/uploads.py`, then the two
 area trees above. Tests: `back/tests/` (see `docs/TESTING.md`).
 
+`src/auth/` contains the private Telegram approval endpoints and PostgreSQL
+auth repository. These routes require the server-only `AUTH_BRIDGE_SECRET`;
+`auth_accounts` stores Telegram numeric IDs and approval state only. Never log
+bot tokens, OIDC credentials, webhook payloads, Telegram IDs or usernames.
+
 ## Backend-wide landmines
 
 1. **`setuptools<81` is a hard runtime pin.** `natasha`→`pymorphy2` imports
@@ -40,8 +45,10 @@ area trees above. Tests: `back/tests/` (see `docs/TESTING.md`).
    `run_cpu` (bounded CPU pool, `JOBS_CONCURRENCY * 2` slots, overflow → 429)
    and `run_blocking` (separate bounded IO pool, `DB_POOL_SIZE +
    DB_MAX_OVERFLOW` slots). One semaphore must not stand in for all resource
-   limits. Never call maskers, `job_repository()` DB methods, ZIP/XML parsing
-   or large hashing directly in `async def`.
+   limits. API startup warms each CPU-pool detector thread before serving;
+   worker startup warms each job-pool thread. Never call maskers,
+   `job_repository()` DB methods, ZIP/XML parsing or large hashing directly in
+   `async def`.
 4. **One error envelope everywhere** (`src/errors.py`): `{code, detail,
    request_id}` + `X-Request-ID`. `code` stable/machine-readable, `detail`
    Russian. No traceback, path, DB message, PII, keys or submitted values ever

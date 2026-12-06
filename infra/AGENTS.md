@@ -42,6 +42,9 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   (loopback-only; the browser must go through the front proxy).
   `BACKEND_INTERNAL_URL` is derived from the compose service name +
   `BACKEND_PORT`; the browser calls only its own origin (no CORS).
+- SMTP notification settings are needed only by `front`; Compose explicitly
+  blanks `ADMIN_NOTIFICATION_EMAIL` and `SMTP_*` in backend and worker
+  containers. Keep SMTP credentials out of browser variables and APIs.
 - PostgreSQL host/port are split exactly like ReportCollector: `.env` keeps
   `POSTGRES_HOST=localhost` + `POSTGRES_PORT=15433` for **host-side** scripts
   (`just seed`, migrations, local backend), while compose overrides

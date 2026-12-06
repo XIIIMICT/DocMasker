@@ -9,6 +9,7 @@ import { unpackMaskArchive, type MaskedBundle } from "@/shared/api/mask-archive"
 import { AcceptedProposalsToggle } from "./accepted-proposals-toggle";
 import type { TextRange } from "./corrections";
 import { openReviewEmail } from "./review-email";
+import { ReviewQualitySummary } from "./review-quality-summary";
 import { ReviewResultActions } from "./review-result-actions";
 import { XlsxPreviewPane } from "./xlsx-preview-pane";
 import { printXlsx } from "./xlsx-print";
@@ -34,8 +35,8 @@ type Download = { bundle: MaskedBundle; archive: Blob };
 type ProposalCard = { item: Proposal; number: number };
 type StepJump = { from: number; to: number; id: number };
 type DisplayPreview = {
-    proposals: Proposal[];
-    mode: "original" | "result";
+    file: File;
+    version: string;
     workbook: Blob;
 };
 
@@ -66,14 +67,16 @@ async function postWorkbook(
         assignments?: XlsxAssignment[];
         preview?: boolean;
         masked?: boolean;
+        decorate?: boolean;
     } = {},
 ): Promise<Response> {
     const form = new FormData();
     form.append("file", file, file.name);
-    const { decisions, assignments, preview, masked } = options;
+    const { decisions, assignments, preview, masked, decorate } = options;
     if (assignments?.length) form.append("assignments", JSON.stringify(assignments));
     if (preview) form.append("preview", "true");
     if (masked) form.append("masked", "true");
+    if (decorate === false) form.append("decorate", "false");
     if (decisions) {
         form.append(
             "decisions",
@@ -104,7 +107,8 @@ export function XlsxReviewWorkspace({
     const [assignments, setAssignments] = useState<XlsxAssignment[]>([]);
     const [previewMode, setPreviewMode] = useState<PreviewMode>("original");
     const [maskedPreview, setMaskedPreview] = useState<{
-        proposals: Proposal[];
+        file: File;
+        version: string;
         data: MaskedPreview;
     } | null>(null);
     const [displayPreview, setDisplayPreview] = useState<DisplayPreview | null>(null);
@@ -196,9 +200,21 @@ export function XlsxReviewWorkspace({
 
     const selected = proposals.find((item) => item.id === selectedId) ?? null;
     const editing = proposals.find((item) => item.id === editingId) ?? null;
-    const currentPreview = maskedPreview?.proposals === proposals ? maskedPreview.data : null;
+    // Accepted and pending spans have identical provisional replacements.
+    const previewVersion = useMemo(
+        () =>
+            JSON.stringify([
+                assignments,
+                proposals.map(({ id, decision, range }) => [id, decision === "rejected", range]),
+            ]),
+        [assignments, proposals],
+    );
+    const currentPreview =
+        maskedPreview?.file === file && maskedPreview.version === previewVersion
+            ? maskedPreview.data
+            : null;
     const currentDisplayPreview =
-        displayPreview?.proposals === proposals && displayPreview.mode === previewMode
+        displayPreview?.file === file && displayPreview.version === previewVersion
             ? displayPreview.workbook
             : null;
 
@@ -222,6 +238,14 @@ export function XlsxReviewWorkspace({
         return groups;
     }, [proposals]);
     const pending = proposalGroups.pending.length;
+    const occurrenceCounts = useMemo(() => {
+        const counts = new Map<string, number>();
+        for (const item of proposals) {
+            const key = JSON.stringify([item.label, item.text]);
+            counts.set(key, (counts.get(key) ?? 0) + 1);
+        }
+        return counts;
+    }, [proposals]);
     const accepted = proposalGroups.accepted.length;
     const remaining = [...proposalGroups.pending, ...proposalGroups.rejected];
     const shownAccepted = acceptedExpanded ? proposalGroups.accepted.slice(0, cardLimit) : [];
@@ -239,7 +263,7 @@ export function XlsxReviewWorkspace({
     }
 
     useEffect(() => {
-        if (!review || step === "1" || previewMode === "original" || busy || currentPreview) return;
+        if (!review || step === "1" || previewMode !== "keys" || busy || currentPreview) return;
         const controller = new AbortController();
         setPreviewError(null);
         const fallback = "Не удалось подготовить предпросмотр Excel.";
@@ -251,7 +275,8 @@ export function XlsxReviewWorkspace({
             })
                 .then((response) => response.json() as Promise<MaskedPreview>)
                 .then((data) => {
-                    if (!controller.signal.aborted) setMaskedPreview({ proposals, data });
+                    if (!controller.signal.aborted)
+                        setMaskedPreview({ file, version: previewVersion, data });
                 })
                 .catch((reason: unknown) => {
                     if (!controller.signal.aborted) {
@@ -263,20 +288,10 @@ export function XlsxReviewWorkspace({
             window.clearTimeout(timer);
             controller.abort();
         };
-    }, [
-        file,
-        review,
-        proposals,
-        assignments,
-        step,
-        previewMode,
-        busy,
-        currentPreview,
-        previewRetry,
-    ]);
+    }, [file, review, previewVersion, step, previewMode, busy, currentPreview, previewRetry]);
 
     useEffect(() => {
-        if (!review || step === "1" || previewMode === "keys" || busy || currentDisplayPreview)
+        if (!review || step === "1" || previewMode !== "result" || busy || currentDisplayPreview)
             return;
         const controller = new AbortController();
         setDisplayPreviewError(null);
@@ -285,12 +300,13 @@ export function XlsxReviewWorkspace({
             postWorkbook("/api/preview-xlsx-review", file, controller.signal, fallback, {
                 decisions: proposals,
                 assignments,
-                masked: previewMode === "result",
+                masked: true,
+                decorate: false,
             })
                 .then((response) => response.blob())
                 .then((workbook) => {
                     if (!controller.signal.aborted) {
-                        setDisplayPreview({ proposals, mode: previewMode, workbook });
+                        setDisplayPreview({ file, version: previewVersion, workbook });
                     }
                 })
                 .catch((reason: unknown) => {
@@ -306,8 +322,7 @@ export function XlsxReviewWorkspace({
     }, [
         file,
         review,
-        proposals,
-        assignments,
+        previewVersion,
         step,
         previewMode,
         busy,
@@ -332,13 +347,26 @@ export function XlsxReviewWorkspace({
     function decide(item: Proposal, decision: Exclude<Decision, "pending">) {
         if (busy) return;
         const updated = proposals.map((proposal) =>
-            proposal.id === item.id ? { ...proposal, decision } : proposal,
+            proposal.label === item.label && proposal.text === item.text
+                ? { ...proposal, decision }
+                : proposal,
         );
+        const nextPending = updated.find((proposal) => proposal.decision === "pending");
         setProposals(updated);
         setDownload(null);
         setAcceptedExpanded(false);
+        setEditingId(null);
         proposalList.current?.scrollTo({ top: 0 });
-        select(updated.find((proposal) => proposal.decision === "pending") ?? item);
+        if (nextPending) {
+            // Preserve the reviewer's chosen preview tab. The next proposal is
+            // still selected and centered in whichever workbook view is open.
+            setStep("2");
+            select(nextPending);
+        } else {
+            setPreviewMode("result");
+            setStep("3");
+            select(item);
+        }
     }
 
     function saveRange(item: Proposal, range: TextRange) {
@@ -346,13 +374,25 @@ export function XlsxReviewWorkspace({
         setProposals(
             proposals.map((proposal) =>
                 proposal.id === item.id
-                    ? { ...proposal, ...range, range, text, decision: "pending" }
+                    ? {
+                          ...proposal,
+                          ...range,
+                          range,
+                          text,
+                          decision: "pending",
+                          manuallyCorrected:
+                              (proposal.origin ?? "automatic") === "automatic" ||
+                              proposal.manuallyCorrected,
+                      }
                     : proposal,
             ),
         );
         setDownload(null);
         setEditingId(null);
         setAcceptedExpanded(false);
+        // Keep an edited proposal visibly unresolved; the result preview shows
+        // provisional replacements even before the operator accepts them.
+        setPreviewMode("original");
         select(item);
     }
 
@@ -387,7 +427,13 @@ export function XlsxReviewWorkspace({
             const data = (await response.json()) as ReviewResponse;
             if (signal.aborted) return;
             setReview(data);
-            setProposals(data.proposals);
+            setProposals(
+                data.proposals.map((item) => ({
+                    ...item,
+                    origin: "automatic",
+                    manuallyCorrected: false,
+                })),
+            );
             setSelectedId(data.proposals[0]?.id ?? null);
             setActiveSheet(data.proposals[0]?.sheet ?? data.sheets[0]?.name ?? "");
             setStep("2");
@@ -413,11 +459,35 @@ export function XlsxReviewWorkspace({
                 return;
             }
             const previous = new Map(proposals.map((item) => [item.id, item]));
-            const updated = data.proposals.map(
-                (item): Proposal =>
+            const updated = data.proposals.map((item): Proposal => {
+                const old =
                     previous.get(item.id) ??
-                    (item.assigned ? { ...item, decision: "accepted" } : item),
-            );
+                    proposals.find(
+                        (proposal) =>
+                            proposal.sheet === item.sheet &&
+                            proposal.cell === item.cell &&
+                            proposal.start === item.start &&
+                            proposal.end === item.end &&
+                            proposal.text === item.text,
+                    );
+                if (!old) {
+                    return {
+                        ...item,
+                        decision: item.assigned ? "accepted" : item.decision,
+                        origin: item.assigned ? "manual" : "automatic",
+                        manuallyCorrected: false,
+                    };
+                }
+                const changed = item.label !== old.label || item.text !== old.text;
+                return {
+                    ...item,
+                    decision: old.decision,
+                    origin: old.origin ?? "automatic",
+                    manuallyCorrected:
+                        old.manuallyCorrected ||
+                        (changed && (old.origin ?? "automatic") === "automatic"),
+                };
+            });
             setAssignments(next);
             setReview(data);
             setProposals(updated);
@@ -493,7 +563,13 @@ export function XlsxReviewWorkspace({
     const previewPane = review ? (
         <XlsxPreviewPane
             originalFile={file}
-            source={step === "1" ? file : previewMode === "keys" ? null : currentDisplayPreview}
+            source={
+                step === "1" || previewMode === "original"
+                    ? file
+                    : previewMode === "keys"
+                      ? null
+                      : currentDisplayPreview
+            }
             sheets={review.sheets}
             activeSheet={activeSheet}
             onSheetChange={setActiveSheet}
@@ -697,7 +773,9 @@ export function XlsxReviewWorkspace({
                                         Проверка найденных чувствительных данных
                                     </Card.Title>
                                     <Card.Description>
-                                        Найдено: {proposals.length} · Осталось проверить: {pending}
+                                        Найдено: {proposals.length} · Осталось проверить: {pending}{" "}
+                                        · По словарю:{" "}
+                                        {proposals.filter((item) => item.dictionary_match).length}
                                     </Card.Description>
                                 </Card.Header>
                                 {accepted > 0 ? (
@@ -747,6 +825,20 @@ export function XlsxReviewWorkspace({
                                                         <small className="text-muted block">
                                                             {item.sheet} · {item.cell}
                                                         </small>
+                                                        {(occurrenceCounts.get(
+                                                            JSON.stringify([item.label, item.text]),
+                                                        ) ?? 0) > 1 ? (
+                                                            <small className="text-muted block">
+                                                                Совпадений в книге:{" "}
+                                                                {occurrenceCounts.get(
+                                                                    JSON.stringify([
+                                                                        item.label,
+                                                                        item.text,
+                                                                    ]),
+                                                                )}{" "}
+                                                                · решение применяется ко всем
+                                                            </small>
+                                                        ) : null}
                                                     </span>
                                                 </Button>
                                                 <div className="flex flex-wrap gap-2">
@@ -758,6 +850,15 @@ export function XlsxReviewWorkspace({
                                                     >
                                                         {proposalLabel(item)}
                                                     </Chip>
+                                                    {item.dictionary_match ? (
+                                                        <Chip
+                                                            size="sm"
+                                                            color="accent"
+                                                            variant="soft"
+                                                        >
+                                                            По словарю
+                                                        </Chip>
+                                                    ) : null}
                                                     <Chip
                                                         size="sm"
                                                         color={status.color}
@@ -857,6 +958,7 @@ export function XlsxReviewWorkspace({
                                 ) : null}
                             </Card.Header>
                             <Card.Content className="flex flex-col gap-3">
+                                {download ? <ReviewQualitySummary proposals={proposals} /> : null}
                                 {busy ? (
                                     <p className="flex items-center gap-2 text-sm" role="status">
                                         <Spinner size="sm" />

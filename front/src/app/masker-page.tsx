@@ -128,6 +128,11 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                 <SupportButton supportMail={supportMail} variant="tertiary" />
                             ) : null}
                             <ThemeSwitcher />
+                            <form action="/api/auth/logout" method="post">
+                                <button className="auth-signout" type="submit">
+                                    Выйти
+                                </button>
+                            </form>
                         </div>
                     </header>
                 )}

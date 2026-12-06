@@ -15,6 +15,7 @@ export interface DocxReviewHighlight {
     end: number;
     decision: "pending" | "accepted" | "rejected";
     selected: boolean;
+    dictionaryMatch?: boolean;
 }
 
 export type DocxReviewNavigationTarget = Pick<
@@ -329,7 +330,7 @@ export function applyReviewHighlights(root: HTMLElement, items: DocxReviewHighli
             range.setStart(startNode, startOffset);
             range.setEnd(endNode, endOffset);
             const mark = document.createElement("mark");
-            mark.className = `docx-review-marker docx-review-marker--${item.decision}${item.selected ? " is-selected" : ""}`;
+            mark.className = `docx-review-marker docx-review-marker--${item.decision}${item.selected ? " is-selected" : ""}${item.dictionaryMatch ? " is-dictionary" : ""}`;
             mark.dataset.docxReviewId = item.id;
             mark.append(range.extractContents());
             range.insertNode(mark);

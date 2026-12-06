@@ -2,9 +2,10 @@
 SQLAlchemy schema for the PostgreSQL job store (ADR-0003, Phase 1).
 
 One `MetaData` is shared by Alembic (`migrations/env.py`) and the repository,
-so the migration and the ORM/Core queries cannot drift. Columns carry no PII,
-keys YAML, entity values, raw exception text or user filenames — those live in
-private staged artifacts keyed by the opaque job id.
+so the migration and the ORM/Core queries cannot drift. The jobs table carries
+no PII, keys YAML, entity values, raw exception text or user filenames — those
+live in private staged artifacts keyed by opaque job ids. A separate auth
+table stores only numeric Telegram IDs and approval state.
 """
 
 import sqlalchemy as sa
@@ -73,4 +74,19 @@ jobs: Table = sa.Table(
     sa.Index("ix_jobs_queue", "status", "created_at"),
     sa.Index("ix_jobs_lease", "status", "lease_until"),
     sa.Index("ix_jobs_expiry", "result_expires_at"),
+)
+
+# Authentication state contains Telegram numeric identifiers only. Document
+# contents, Telegram names and login tokens are never stored in this table.
+auth_accounts: Table = sa.Table(
+    "auth_accounts",
+    metadata,
+    sa.Column("telegram_id", sa.Text(), primary_key=True),
+    sa.Column("status", sa.Text(), nullable=False),
+    sa.Column("request_id", sa.Uuid(), nullable=False, unique=True),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("updated_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("notified_at", sa.DateTime(timezone=True)),
+    sa.CheckConstraint("status IN ('pending','approved','rejected')", name="ck_auth_accounts_status"),
+    sa.Index("ix_auth_accounts_request", "request_id"),
 )

@@ -1,0 +1,132 @@
+import { Button } from "@heroui/react";
+import { cookies } from "next/headers";
+import { redirect } from "next/navigation";
+
+import { temporaryAccessEnabled } from "@/shared/auth/access-mode";
+import { sessionCookieName, verifySessionToken } from "@/shared/auth/telegram";
+
+import { AuthScreen } from "./auth-screen";
+import { TelegramWidget } from "./telegram-widget";
+
+const botUsername = process.env.TELEGRAM_BOT_USERNAME ?? "okashtanka_bot";
+const dataHandlingNotice = (
+    <>
+        <strong>ОБРАБОТКА ДАННЫХ:</strong> файлы передаются на сервер Каштанки и временно хранятся
+        во внутреннем хранилище, чтобы выполнить задание и выдать результат. Они удаляются
+        автоматически по истечении срока хранения и не отправляются внешним сервисам для обработки.
+        Используйте только вымышленные данные.
+    </>
+);
+
+const errors: Record<string, string> = {
+    setup: "Вход пока не настроен. Обратитесь к администратору.",
+    telegram: "Не удалось подтвердить аккаунт Telegram или он не разрешён для входа.",
+    pending: "Запрос отправлен администратору. После одобрения войдите через Telegram ещё раз.",
+    pending_email:
+        "Запрос отправлен администратору в Telegram. Email-уведомление не отправлено: настройте SMTP.",
+    rejected: "Запрос на вход отклонён. Если это ошибка, обратитесь к администратору.",
+    notification: "Не удалось отправить запрос администратору. Попробуйте войти позже.",
+};
+
+export async function LoginScreen({
+    variant,
+    searchParams,
+}: {
+    variant: "classic" | "neon";
+    searchParams: Promise<{ error?: string }>;
+}) {
+    const token = (await cookies()).get(sessionCookieName())?.value;
+    if (token && (await verifySessionToken(token))) redirect("/");
+    const { error } = await searchParams;
+    const temporary = temporaryAccessEnabled();
+    const message = error ? (temporary ? errors.setup : (errors[error] ?? errors.telegram)) : null;
+    const enter = (
+        <form action="/api/auth/temporary" method="post" className="w-full">
+            <Button type="submit" variant="primary" fullWidth className="w-full">
+                Войти
+            </Button>
+        </form>
+    );
+
+    if (variant === "neon") {
+        return (
+            <main className="auth-neon-screen">
+                <section className="auth-neon-panel" aria-labelledby="auth-neon-title">
+                    <div className="auth-neon-panel__copy">
+                        <p className="auth-neon-panel__eyebrow">Маскировщик документов</p>
+                        <h1 id="auth-neon-title">Вход в «Каштанку»</h1>
+                        <p className="auth-neon-panel__description">
+                            {temporary
+                                ? "Проверяйте и обезличивайте документы в тестовой версии приложения."
+                                : "Войдите через Telegram, чтобы проверять и обезличивать документы."}
+                        </p>
+                        <p className="auth-neon-panel__notice" role="note">
+                            <strong>ТЕСТОВЫЙ РЕСУРС.</strong> Сервис находится вне корпоративной
+                            сети. Загружайте только документы с абстрактными, вымышленными данными.
+                            <br />
+                            {dataHandlingNotice}
+                        </p>
+                    </div>
+                    <div className="auth-neon-panel__actions">
+                        {message ? (
+                            <p className="auth-neon-panel__error" role="alert">
+                                {message}
+                            </p>
+                        ) : null}
+                        {temporary ? (
+                            enter
+                        ) : (
+                            <TelegramWidget
+                                botUsername={botUsername}
+                                className="auth-neon-panel__telegram"
+                            />
+                        )}
+                        {!temporary ? (
+                            <p className="auth-neon-panel__note">
+                                При первом входе нужно одобрение администратора в Telegram.
+                            </p>
+                        ) : null}
+                    </div>
+                </section>
+            </main>
+        );
+    }
+
+    return (
+        <AuthScreen>
+            <section className="auth-card" aria-labelledby="auth-title">
+                <img
+                    className="auth-card__dog"
+                    src="/kashtanka-auth.jpg"
+                    alt="Каштанка среди документов"
+                />
+                <p className="auth-card__eyebrow">Маскировка документов</p>
+                <h1 id="auth-title">«Каштанка»</h1>
+                <p className="auth-card__description">
+                    {temporary
+                        ? "Проверяйте и обезличивайте документы в тестовой версии приложения."
+                        : "Войдите через Telegram, чтобы работать с документами и файлами маскировки."}
+                </p>
+                <p className="auth-card__test-notice" role="note">
+                    <strong>ТЕСТОВЫЙ РЕСУРС:</strong> сервис находится вне корпоративной сети.
+                    Приложение предназначено для проверки функциональности. Используйте только
+                    абстрактные (вымышленные) данные. Загружая документы, вы действуете на свой
+                    страх и риск.
+                    <br />
+                    {dataHandlingNotice}
+                </p>
+                {message ? (
+                    <p className="auth-card__error" role="alert">
+                        {message}
+                    </p>
+                ) : null}
+                {temporary ? enter : <TelegramWidget botUsername={botUsername} />}
+                {!temporary ? (
+                    <p className="auth-card__note">
+                        При первом входе нужно одобрение администратора в Telegram.
+                    </p>
+                ) : null}
+            </section>
+        </AuthScreen>
+    );
+}

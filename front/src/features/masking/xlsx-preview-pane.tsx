@@ -16,6 +16,7 @@ import {
     type XlsxTarget,
     type XlsxProposal,
 } from "./xlsx-review-data";
+import { paintXlsxReviewHighlights } from "./xlsx-review-highlights";
 import {
     XlsxTargetMenu as AxisMenu,
     XlsxCellTextSelection,
@@ -159,6 +160,8 @@ export function XlsxPreviewPane({
     const original = mode === "original";
     const hostRef = useRef<HTMLDivElement>(null);
     const viewerRef = useRef<XlsxViewer | null>(null);
+    const highlightLayer = useRef<HTMLDivElement | null>(null);
+    const highlightFrame = useRef(0);
     const [viewerLoading, setViewerLoading] = useState(false);
     const [viewerError, setViewerError] = useState<string | null>(null);
     const [readySource, setReadySource] = useState<Blob | null>(null);
@@ -193,6 +196,21 @@ export function XlsxPreviewPane({
     const hasSheets = sheets.length > 0;
     const sourceError = loadError ?? viewerError;
 
+    function scheduleHighlights() {
+        cancelAnimationFrame(highlightFrame.current);
+        highlightFrame.current = requestAnimationFrame(() => {
+            const viewer = viewerRef.current;
+            const layer = highlightLayer.current;
+            if (viewer && layer)
+                paintXlsxReviewHighlights(
+                    viewer,
+                    layer,
+                    callbacksRef.current.byCell,
+                    callbacksRef.current.selected?.id ?? null,
+                );
+        });
+    }
+
     useEffect(() => {
         const host = hostRef.current;
         if (!source || !showViewer || !host) return;
@@ -218,7 +236,10 @@ export function XlsxPreviewPane({
                         const name = instance?.sheetNames[index];
                         if (!cancelled && name && !navigatingRef.current)
                             callbacksRef.current.onSheetChange(name);
+                        scheduleHighlights();
                     },
+                    onViewportChange: scheduleHighlights,
+                    onScaleChange: scheduleHighlights,
                     onSelectionStateChange: (selection) => {
                         if (cancelled || navigatingRef.current || !selection) return;
                         const area = activeArea(selection);
@@ -297,6 +318,11 @@ export function XlsxPreviewPane({
                     },
                 });
                 viewerRef.current = instance;
+                const layer = document.createElement("div");
+                layer.className = "xlsx-review__highlights";
+                layer.setAttribute("aria-hidden", "true");
+                host.append(layer);
+                highlightLayer.current = layer;
                 const bytes = await source.arrayBuffer();
                 if (cancelled) return;
                 navigatingRef.current = true;
@@ -307,7 +333,10 @@ export function XlsxPreviewPane({
                     const index = instance.sheetNames.indexOf(currentSheet);
                     if (index >= 0) await instance.goToSheet(index);
                 }
-                if (!cancelled) setReadySource(source);
+                if (!cancelled) {
+                    setReadySource(source);
+                    scheduleHighlights();
+                }
             })
             .catch(() => {
                 if (!cancelled) setViewerError("Не удалось отобразить эту книгу Excel.");
@@ -322,40 +351,43 @@ export function XlsxPreviewPane({
         return () => {
             cancelled = true;
             instance?.destroy();
+            cancelAnimationFrame(highlightFrame.current);
+            highlightLayer.current?.remove();
+            highlightLayer.current = null;
             if (viewerRef.current === instance) viewerRef.current = null;
         };
     }, [source, showViewer, hasSheets, viewerRetry]);
 
     useEffect(() => {
+        scheduleHighlights();
+    }, [byCell, selected?.id, readySource]);
+
+    useEffect(() => {
         const viewer = viewerRef.current;
-        if (!viewer || readySource !== source || !activeSheet) return;
+        // A selected proposal owns navigation (including cross-sheet jumps).
+        // Do not race it with a stale activeSheet value from the previous card.
+        if (!viewer || readySource !== source || !activeSheet || selected) return;
         const index = viewer.sheetNames.indexOf(activeSheet);
         if (index >= 0 && viewer.sheetIndex !== index)
             void viewer
                 .goToSheet(index)
                 .catch(() => setViewerError("Не удалось открыть лист Excel."));
-    }, [activeSheet, readySource, source]);
+    }, [activeSheet, readySource, selected, source]);
 
     useEffect(() => {
         const viewer = viewerRef.current;
         if (!viewer || readySource !== source || !selected || mode === "keys") return;
         const sheetIndex = viewer.sheetNames.indexOf(selected.sheet);
         if (sheetIndex < 0) return;
-        const text = original ? selected.text : (masked?.markers[selected.id] ?? selected.text);
         let cancelled = false;
         const generation = ++navigationGeneration.current;
         navigatingRef.current = true;
         void (async () => {
-            viewer.clearFind();
-            const matches = text ? await viewer.findText(text) : [];
+            if (viewer.sheetIndex !== sheetIndex) await viewer.goToSheet(sheetIndex);
             if (cancelled || generation !== navigationGeneration.current) return;
-            await viewer.goToSheet(sheetIndex);
-            if (cancelled || generation !== navigationGeneration.current) return;
-            const match = matches.find(
-                (item) => item.location.sheet === sheetIndex && item.location.ref === selected.cell,
-            );
-            viewer.setSelection(match?.location.ref ?? selected.cell);
-            await viewer.scrollToCell(match?.location.ref ?? selected.cell, { align: "center" });
+            viewer.setSelection(selected.cell);
+            await viewer.scrollToCell(selected.cell, { align: "center" });
+            scheduleHighlights();
         })()
             .catch(() => {
                 if (!cancelled) setViewerError("Не удалось перейти к выбранной ячейке.");
@@ -367,7 +399,7 @@ export function XlsxPreviewPane({
         return () => {
             cancelled = true;
         };
-    }, [selected, mode, original, masked, source, readySource]);
+    }, [selected?.id, mode, source, readySource]);
 
     return (
         <div className="xlsx-review__preview" aria-label="Предпросмотр Excel">

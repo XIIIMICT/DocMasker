@@ -227,6 +227,7 @@ async def preview_xlsx_review_endpoint(
     decisions: Annotated[str, Form(description="JSON review decisions")],
     assignments: Annotated[str, Form(description="JSON row and column assignments")] = "[]",
     masked: Annotated[bool, Form(description="Show accepted and pending values as masked")] = False,
+    decorate: Annotated[bool, Form(description="Add preview-only cell borders")] = True,
 ) -> Response:
     """Return a non-exportable workbook copy for the browser's XLSX renderer."""
     if not file.filename or not file.filename.lower().endswith(".xlsx"):
@@ -253,7 +254,9 @@ async def preview_xlsx_review_endpoint(
     axis_assignments = _parse_xlsx_assignments(assignments)
     try:
         preview = await run_cpu(
-            lambda: review_xlsx_preview_in_memory(source, payload, get_masker(), axis_assignments, masked=masked)
+            lambda: review_xlsx_preview_in_memory(
+                source, payload, get_masker(), axis_assignments, masked=masked, decorate=decorate
+            )
         )
     except ExecutorBusyError:
         raise

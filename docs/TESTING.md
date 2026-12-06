@@ -221,4 +221,33 @@ proposal detection and export above the synchronous paragraph threshold. Run
 the existing smoke Playwright project against a running local stack to cover
 the end-to-end proposal/decision/export flow.
 
-Excel browser regression scenarios also exercise the Silurus canvas renderer, full three-step export/restoration, printing and mail preparation, and explicit word and rectangular selections. A real DOCX table selection verifies catalogue choices and the resulting placeholder without mocking the detector. Backend XLSX tests validate source-bound text offsets, rectangular targets, formulas, numeric restoration, and clean exports without preview borders.
+Excel review has a separate Playwright project, `xlsx-review`. It uploads a
+synthetic workbook with styles, text and numeric identifiers, checks that the
+Silurus canvas actually paints original values and preview placeholders,
+navigates all three stages, adjusts a full name by word and character,
+and checks accepted/rejected export and restoration with YAML keys. Step 2
+uses the accepted-proposal stack and the fixed footer button to accept every
+pending proposal. The export test verifies that the earlier rejection is
+preserved when bulk acceptance opens step 3. It also
+assigns types to rows and columns outside the initial preview and compares
+the result markers and keys to the download. Backend
+tests cover full names under headings and in row-labelled fields, invalid or
+overlapping edits, heading priority, zero padding and numeric type restoration.
+The repeated-name case accepts four equal names across ordinary and hidden
+worksheets with one click, checks the collapsed stack, then verifies the same
+placeholder in all exported cells. Temporary-entry smoke tests verify the
+welcome notice, no Telegram requests, same-origin entry and logout; unit tests
+verify that restoring Telegram rejects temporary visitor cookies.
+They also verify that temporary review copies can display pending replacements
+and cell borders without changing the source or adding decoration to exports.
+The performance regression cases verify that accepting a pending Word/Excel
+proposal preserves the loaded preview and does not send another preview
+request; rejecting an Excel proposal must update the real painted value.
+Backend cache tests cover bounds, expiry, immutable responses, manual-assignment
+reuse and fresh detection on export. Reproduce synthetic timing comparisons
+with `uv run --directory back python -m benchmarks.xlsx_review --rows 1000`.
+Run the browser test
+against a local front with `AUTH_APP_ORIGIN` and a disposable
+`AUTH_SESSION_SECRET` set to the same values in the front process and the test
+process; set `E2E_BASE_URL` to that front's loopback URL. It does not use the
+production Telegram session or any real document.

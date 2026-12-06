@@ -56,9 +56,9 @@ and before/after benchmarks: `docs/PRODUCTION_READINESS.md`,
 - Trusted corporate CA for build-time TLS (`--allow-insecure-host`,
   `NODE_TLS_REJECT_UNAUTHORIZED=0` kept intentionally, as in ReportCollector) —
   when a corporate certificate is available.
-- Auth / tenants / SSO — deliberately out of scope; private single-tenant
-  deployment with network/reverse-proxy isolation. If a public deployment is
-  ever wanted: OIDC/proxy auth + IDOR/CSRF protections, new ADR.
+- Per-user job ownership, tenant isolation, quotas, account revocation UI and
+  admin account management remain out of scope. Telegram OIDC with first-login
+  approval is single-tenant access control only; see `docs/SECURITY.md`.
 
 ## Still to verify on target hardware
 
