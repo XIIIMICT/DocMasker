@@ -325,3 +325,14 @@ sources, stale responses, actual downloads and matching/foreign keys. Chart
 checks distinguish masking sections from the unchanged technical undo patch;
 check all output parts for protected value/old total/patch leakage, then verify
 restored chart parts. See [REVIEW_TYPE_SELECTION.md](REVIEW_TYPE_SELECTION.md).
+
+## Help and release-history checks
+
+`front/src/shared/help/__tests__` validates versions, real dates, newest-first
+order and explicit internal-only exceptions; renders injected synthetic entries
+without component edits; checks the actual type catalogue and exact YAML warnings.
+`e2e/help-center.smoke.spec.ts` covers Word/Excel unfinished review and key-preview
+preservation, one modal, both tabs/Back, keyboard/Escape/focus and phone light/dark.
+`e2e/welcome.smoke.spec.ts` preserves the original three-card onboarding contract.
+The optional local watched-data-file acceptance test and restoration safeguards
+are documented in `docs/HELP_CONTENT.md`; do not run it against production.

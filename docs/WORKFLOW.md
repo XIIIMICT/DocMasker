@@ -191,3 +191,25 @@ Local reproduction of the `production` job: build the images (`docker compose -f
 - **Precision over recall on names, measured not guessed.** The natasha guard (given name + surname/patronymic) and the address/org heuristics are empirical (see `docs/ARCHITECTURE.md`); change one rule at a time and back it with a test case.
 - **Check before delivery** with the quality table above.
 - **Sync into a running dev stack by restarting with `just dev`** (compose `--watch`), never by `docker cp`.
+
+### Operator help and release-note checklist
+
+Before approving a release with a user-visible change:
+
+- [ ] Review the actual UI, format policy and handlers for every changed claim.
+- [ ] Author the operator-facing entry in `front/src/shared/help/releases.ru.json`:
+      confirmed version, actual release date, concise added/improved/fixed items,
+      and important changed behavior/limits. Keep newest entries first.
+- [ ] Until version/date and the released build are confirmed, retain the text
+      only in `draft`; do not advertise a planned or local build as published.
+- [ ] For a release without user-facing changes, record `audience: "internal"`
+      with `internalReason`; do not add an empty public card.
+- [ ] If steps, formats, supported types, proposals, export/recovery or limits
+      changed, update `front/src/shared/help/guide.ru.json` and its source audit.
+- [ ] Run release-history validation/unit tests and the Word/Excel help browser
+      checks (keyboard, Escape/focus, narrow light/dark layout, unchanged review).
+- [ ] Verify that no synthetic test release remains; do not generate notes from
+      commit subjects. Record successful checks and any omissions honestly.
+
+Canonical content/schema and commands: [HELP_CONTENT.md](HELP_CONTENT.md).
+This checklist does not add a separate publication process or authorize a deploy.

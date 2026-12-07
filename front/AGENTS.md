@@ -578,3 +578,14 @@ Exception proposals require self-reported employee full name/email in the
 shared Word/XLSX form. Validate them client/server, include them in explicit
 consent and both notification bodies, and never store/log them. Delivery tests
 mock the transport; do not send synthetic requests to a real administrator.
+
+## Help and authored release history
+
+Keep the quick-start modal/header trigger in `welcome-guide.tsx`. Its details
+switch inside that same modal via `help-center.tsx`, never a nested modal or
+workflow reset. Canonical operator content and release data are separate JSON
+files under `shared/help/`; maintenance/schema/audit live in `docs/HELP_CONTENT.md`.
+Published history requires real version/date; local unconfirmed work stays in
+`draft`. Keep internal-only release exceptions explicit. Preserve keyboard,
+Escape and focus restoration across view changes and dismissal. Use small
+aria-hidden Iconoir icons with visible text and standard HeroUI surfaces/tokens.

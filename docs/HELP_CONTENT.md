@@ -1,0 +1,76 @@
+# Operator help and authored release history
+
+The existing header **Инструкция** trigger and its three quick-start cards stay
+in `front/src/shared/ui/welcome-guide.tsx`. **Что нового** switches the same
+modal to the **История релизов** tab; **Что умеет Каштанка** is the current
+operator manual, not a changelog. **Назад к инструкции** returns to the cards.
+Closing or navigating help changes only local help state, never document,
+review decisions, previews or source sessions. Keyboard focus moves to the
+selected help tab, returns to the quick-start button on Back, and returns to
+the header opener after dismissal, including Escape and initial auto-open.
+
+## Canonical content files
+
+- `front/src/shared/help/guide.ru.json`: formats, ten currently configured types,
+  synthetic source → reason → operator examples, false-positive counterexamples,
+  steps, dictionary proposals, downloads/email, dependency limits and recovery.
+- `front/src/shared/help/releases.ru.json`: one authored structured history with
+  a separate optional draft. No database, admin interface or publication service.
+- `front/src/shared/help/release-history.ts`: data types, validation and public
+  ordering. `shared/ui/help-center.tsx` renders data without per-release changes.
+- `docs/HELP_CONTENT_AUDIT.md`: source/test evidence for user-visible assertions.
+
+All icons are decorative small Iconoir line icons matching the quick start;
+labels remain readable. Components/surfaces are standard HeroUI v3 with semantic
+theme colors. Formats/types use fixed-width wrapping tables in wide modal containers and
+complete cards in narrower containers, including phones and tablets.
+Long content scrolls inside the modal, with navigation/dismissal in the footer.
+
+## Release record format
+
+```json
+{
+  "version": "<confirmed semantic version>",
+  "title": "<short operator-facing release title>",
+  "releasedAt": "<actual YYYY-MM-DD release date>",
+  "audience": "operators",
+  "added": ["Visible operator-facing addition"],
+  "improved": [],
+  "fixed": [],
+  "important": ["Changed behavior or limitation, if applicable"]
+}
+```
+
+This is a schema example, not a real release. Versions are unique; dates must
+be real ISO dates and records newest-first. Do not copy a package placeholder,
+commit date or planned date as evidence of deployment. Until the released build
+has a confirmed version/date, keep notes in `draft`, which deliberately has no
+version/date. Drafts are repository-only and never rendered in public history.
+Do not generate notes from commits.
+
+A release with no user-visible changes uses `audience: "internal"` and a
+nonempty `internalReason`; its empty change arrays do not create an empty
+operator card. The unit suite rejects duplicates, invalid dates, reversed
+order, empty public records and unexplained internal-only exceptions.
+
+## Maintenance and acceptance
+
+The release checklist in `docs/WORKFLOW.md` requires authored release notes for
+every visible change, and guide updates when steps, formats or limitations
+change. Audit actual UI/config/handlers first; never document a candidate as
+verified identity, a mail draft as a sent attachment, or unsupported formula
+processing as a universal Excel engine.
+
+```sh
+bun run --cwd front test src/shared/help/__tests__
+bun run --cwd front lint:check
+bun run --cwd front typecheck
+E2E_BASE_URL=http://127.0.0.1:15002 AUTH_ACCESS_MODE=temporary AUTH_APP_ORIGIN=http://127.0.0.1:15002 bun run --cwd front test:e2e --project=smoke e2e/help-center.smoke.spec.ts e2e/welcome.smoke.spec.ts
+```
+
+`help-release-fixture.smoke.spec.ts` additionally inserts synthetic release
+records into the data file and checks the newest visible card in a real browser,
+without editing the component. Run with `E2E_HELP_CONTENT_FIXTURE=1` **only on an
+isolated local watched frontend**, not against production or a shared build.
+The test restores the exact original bytes in `finally` and verifies restoration.
+Synthetic fixture versions must never remain in the history submitted for release.

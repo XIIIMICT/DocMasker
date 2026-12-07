@@ -1,8 +1,10 @@
 "use client";
 
 import { Button, Card, Modal } from "@heroui/react";
-import { Book, EditPencil, Search, StatsReport } from "iconoir-react";
-import { useState } from "react";
+import { Book, EditPencil, Search, StatsReport, Clock, ArrowLeft } from "iconoir-react";
+import { useEffect, useRef, useState } from "react";
+
+import { HelpCenter } from "./help-center";
 
 /** Decorative artwork only; all controls and surfaces use HeroUI primitives. */
 function StepIllustration({ step }: { step: 1 | 2 | 3 }) {
@@ -210,9 +212,69 @@ const FEATURES = [
 
 export function WelcomeGuide() {
     const [open, setOpen] = useState(true);
+    const [details, setDetails] = useState(false);
+    const [helpTab, setHelpTab] = useState<"capabilities" | "history">("history");
+    const detailsRoot = useRef<HTMLDivElement>(null);
+    const whatsNewButton = useRef<HTMLButtonElement>(null);
+    const returningToIntro = useRef(false);
+    const opener = useRef<HTMLButtonElement>(null);
+    const dialog = useRef<HTMLParagraphElement>(null);
+    const focusFrame = useRef<number | null>(null);
+    const openRef = useRef(open);
+    openRef.current = open;
+    function changeOpen(next: boolean) {
+        openRef.current = next;
+        setOpen(next);
+        if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current);
+        if (!next) {
+            // FocusScope keeps the dialog present during its exit transition.
+            // Restore the actual opener after that scope has been removed.
+            const restore = () => {
+                if (openRef.current) return;
+                if (dialog.current?.isConnected)
+                    focusFrame.current = requestAnimationFrame(restore);
+                else opener.current?.focus({ preventScroll: true });
+            };
+            focusFrame.current = requestAnimationFrame(restore);
+        }
+    }
+    useEffect(() => {
+        let frame: number;
+        const focusCurrentView = () => {
+            if (!openRef.current) return;
+            if (details) {
+                const selected = detailsRoot.current?.querySelector<HTMLElement>(
+                    '[role="tab"][aria-selected="true"]',
+                );
+                if (selected) selected.focus({ preventScroll: true });
+                else frame = requestAnimationFrame(focusCurrentView);
+            } else if (returningToIntro.current) {
+                returningToIntro.current = false;
+                whatsNewButton.current?.focus({ preventScroll: true });
+            }
+        };
+        frame = requestAnimationFrame(focusCurrentView);
+        return () => cancelAnimationFrame(frame);
+    }, [details]);
+    useEffect(
+        () => () => {
+            if (focusFrame.current !== null) cancelAnimationFrame(focusFrame.current);
+        },
+        [],
+    );
     return (
-        <Modal isOpen={open} onOpenChange={setOpen}>
-            <Button size="sm" variant="tertiary" className="shrink-0" onPress={() => setOpen(true)}>
+        <Modal isOpen={open} onOpenChange={changeOpen}>
+            <Button
+                ref={opener}
+                size="sm"
+                variant="tertiary"
+                className="shrink-0"
+                onPress={() => {
+                    returningToIntro.current = false;
+                    setDetails(false);
+                    changeOpen(true);
+                }}
+            >
                 <Book className="size-4" aria-hidden="true" />
                 Инструкция
             </Button>
@@ -220,60 +282,108 @@ export function WelcomeGuide() {
                 <Modal.Container
                     size="lg"
                     scroll="inside"
-                    className="w-full max-w-[68rem] p-3 min-[40rem]:p-8"
+                    className={
+                        details
+                            ? "w-full max-w-[82rem] p-3 min-[40rem]:p-8"
+                            : "w-full max-w-[68rem] p-3 min-[40rem]:p-8"
+                    }
                 >
-                    <Modal.Dialog className="w-full max-w-[64rem]">
+                    <Modal.Dialog
+                        className={details ? "w-full max-w-[78rem]" : "w-full max-w-[64rem]"}
+                    >
                         <Modal.CloseTrigger aria-label="Закрыть инструкцию" />
                         <Modal.Header className="pr-10">
                             <Modal.Heading className="text-xl min-[40rem]:text-2xl">
                                 Каштанка: от документа к безопасной копии
                             </Modal.Heading>
-                            <p className="text-muted text-sm">
+                            <p ref={dialog} className="text-muted text-sm">
                                 Три шага — все решения под вашим контролем
                             </p>
                         </Modal.Header>
-                        <Modal.Body className="flex flex-col gap-5">
-                            <div className="grid gap-3 min-[48rem]:grid-cols-3">
-                                {STEPS.map(({ step, title, description, detail }) => (
-                                    <Card key={step} variant="secondary">
-                                        <Card.Content className="gap-2 text-center">
-                                            <StepIllustration step={step} />
-                                            <Card.Title className="text-lg">
-                                                <span className="text-accent">{step}.</span> {title}
-                                            </Card.Title>
-                                            <p className="text-sm font-medium">{description}</p>
-                                            <Card.Description>{detail}</Card.Description>
-                                        </Card.Content>
-                                    </Card>
-                                ))}
-                            </div>
-                            <div className="grid gap-4 min-[40rem]:grid-cols-2 min-[64rem]:grid-cols-4">
-                                {FEATURES.map(({ Icon, title, detail }) => (
-                                    <div key={title} className="flex items-start gap-3">
-                                        <Icon
-                                            className="text-accent size-7 shrink-0"
-                                            aria-hidden="true"
-                                        />
-                                        <div>
-                                            <p className="text-sm font-semibold">{title}</p>
-                                            <p className="text-muted mt-1 text-xs">{detail}</p>
-                                        </div>
+                        <Modal.Body className="flex min-w-0 flex-col gap-5">
+                            {details ? (
+                                <div ref={detailsRoot} className="min-w-0">
+                                    <HelpCenter tab={helpTab} onTabChange={setHelpTab} />
+                                </div>
+                            ) : (
+                                <>
+                                    <div className="grid gap-3 min-[48rem]:grid-cols-3">
+                                        {STEPS.map(({ step, title, description, detail }) => (
+                                            <Card key={step} variant="secondary">
+                                                <Card.Content className="gap-2 text-center">
+                                                    <StepIllustration step={step} />
+                                                    <Card.Title className="text-lg">
+                                                        <span className="text-accent">{step}.</span>{" "}
+                                                        {title}
+                                                    </Card.Title>
+                                                    <p className="text-sm font-medium">
+                                                        {description}
+                                                    </p>
+                                                    <Card.Description>{detail}</Card.Description>
+                                                </Card.Content>
+                                            </Card>
+                                        ))}
                                     </div>
-                                ))}
-                            </div>
-                            <p className="text-muted text-sm">
-                                Сохраните ключи отдельно — они позволяют восстановить исходные
-                                значения. Для восстановления выберите «Демаскировка» и загрузите
-                                документ вместе с его ключами YAML.
-                            </p>
+                                    <div className="grid gap-4 min-[40rem]:grid-cols-2 min-[64rem]:grid-cols-4">
+                                        {FEATURES.map(({ Icon, title, detail }) => (
+                                            <div key={title} className="flex items-start gap-3">
+                                                <Icon
+                                                    className="text-accent size-7 shrink-0"
+                                                    aria-hidden="true"
+                                                />
+                                                <div>
+                                                    <p className="text-sm font-semibold">{title}</p>
+                                                    <p className="text-muted mt-1 text-xs">
+                                                        {detail}
+                                                    </p>
+                                                </div>
+                                            </div>
+                                        ))}
+                                    </div>
+                                    <p className="text-muted text-sm">
+                                        Сохраните ключи отдельно — они позволяют восстановить
+                                        исходные значения. Для восстановления выберите
+                                        «Демаскировка» и загрузите документ вместе с его ключами
+                                        YAML.
+                                    </p>
+                                </>
+                            )}
                         </Modal.Body>
                         <Modal.Footer className="flex-wrap">
+                            {details ? (
+                                <Button
+                                    variant="tertiary"
+                                    className="mr-auto"
+                                    onPress={() => {
+                                        returningToIntro.current = true;
+                                        setDetails(false);
+                                    }}
+                                >
+                                    <ArrowLeft className="size-4" aria-hidden="true" />
+                                    Назад к инструкции
+                                </Button>
+                            ) : (
+                                <Button
+                                    ref={whatsNewButton}
+                                    variant="tertiary"
+                                    className="mr-auto"
+                                    onPress={() => {
+                                        setHelpTab("history");
+                                        setDetails(true);
+                                    }}
+                                >
+                                    <Clock className="size-4" aria-hidden="true" />
+                                    Что нового
+                                </Button>
+                            )}
                             <Button slot="close" variant="secondary">
                                 Закрыть
                             </Button>
-                            <Button slot="close" variant="primary">
-                                Понятно, начать работу
-                            </Button>
+                            {details ? null : (
+                                <Button slot="close" variant="primary">
+                                    Понятно, начать работу
+                                </Button>
+                            )}
                         </Modal.Footer>
                     </Modal.Dialog>
                 </Modal.Container>
