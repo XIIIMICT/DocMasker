@@ -3,9 +3,7 @@
 import {
     Button,
     Card,
-    Checkbox,
     Chip,
-    Description,
     Dropdown,
     Input,
     Label,
@@ -25,6 +23,7 @@ import {
     shrinkWordRight,
 } from "@/features/masking/corrections";
 import { ExceptionRequestAction } from "@/features/masking/exception-request-action";
+import { ReviewPreparationProgress } from "@/features/masking/review-preparation-progress";
 import { ReviewQualitySummary } from "@/features/masking/review-quality-summary";
 import { ReviewResultActions } from "@/features/masking/review-result-actions";
 import type { DocxReviewProposal, DocxReviewState } from "@/features/masking/types";
@@ -43,18 +42,23 @@ import {
     type DocxReviewNavigationTarget,
 } from "@/shared/ui/docx-viewer";
 
+import { AppliedTypesSummary } from "./applied-types-summary";
 import { remainingMoneyCopies } from "./docx-money-review";
+import { conflictingIds } from "./review-conflicts";
+import { ReviewTypePicker } from "./review-type-picker";
 
 function LabelMenu({
     label,
     value,
     onChange,
     includeAll = false,
+    allowedTypes,
 }: {
     label: string;
     value: string;
     onChange: (value: string) => void;
     includeAll?: boolean;
+    allowedTypes?: string[];
 }) {
     const selectedKeys = useMemo(() => new Set([value]), [value]);
     const title =
@@ -86,7 +90,9 @@ function LabelMenu({
                             Все типы
                         </Dropdown.Item>
                     ) : null}
-                    {LABEL_CATALOGUE.map((item) => (
+                    {LABEL_CATALOGUE.filter(
+                        (item) => !allowedTypes || allowedTypes.includes(item.id),
+                    ).map((item) => (
                         <Dropdown.Item id={item.id} key={item.id} textValue={item.title}>
                             <Dropdown.ItemIndicator />
                             {item.title}
@@ -133,12 +139,14 @@ export function DocxReviewWorkspace({
     file,
     resultFile,
     resultKeys,
+    appliedCounts,
     onPrepare,
     review,
     busy,
     error,
     surfaceRef,
-    onIncludeAmounts,
+    onTypesChange,
+    onAnotherVariant,
     onStart,
     onSelect,
     onEdit,
@@ -161,12 +169,14 @@ export function DocxReviewWorkspace({
     file: File;
     resultFile: Blob | null;
     resultKeys: string;
+    appliedCounts?: Record<string, number>;
     onPrepare: () => void;
     review: DocxReviewState;
     busy: boolean;
     error: string | null;
     surfaceRef: React.RefObject<HTMLDivElement | null>;
-    onIncludeAmounts: (include: boolean) => void;
+    onTypesChange: (labels: string[]) => void;
+    onAnotherVariant: () => void;
     onStart: (onProgress: (status: JobStatus) => void) => void;
     onSelect: (id: string) => void;
     onEdit: (id: string) => void;
@@ -192,11 +202,18 @@ export function DocxReviewWorkspace({
     const [previewMode, setPreviewMode] = useState<"source" | "result" | "keys">("source");
     const [stepOverride, setStepOverride] = useState<1 | 2 | 3 | null>(null);
     const [manualMenu, setManualMenu] = useState<ReviewTextSelection | null>(null);
+    // Hover previews do not reorder the review list or change review decisions.
+    const [hoverPreview, setHoverPreview] = useState<{ id: string } | null>(null);
+    const hoveredCardVisit = useRef<string | null>(null);
     const [acceptedExpanded, setAcceptedExpanded] = useState(false);
     const [typeChange, setTypeChange] = useState<{ id: string; label: string } | null>(null);
     const [searchText, setSearchText] = useState("");
     const [searchExpanded, setSearchExpanded] = useState(false);
     const [searchLabel, setSearchLabel] = useState("person");
+    useEffect(() => {
+        if (review.selectedTypes && !review.selectedTypes.includes(searchLabel))
+            setSearchLabel(review.selectedTypes[0] ?? "");
+    }, [review.selectedTypes, searchLabel]);
     const [searchCandidates, setSearchCandidates] = useState<ReviewCandidate[]>([]);
     const [searchResultLabel, setSearchResultLabel] = useState("");
     const [searchBusy, setSearchBusy] = useState(false);
@@ -206,6 +223,7 @@ export function DocxReviewWorkspace({
     const previousStep = useRef(1);
     const explicitPreviewChoice = useRef(false);
     const proposals = review.proposals;
+    const conflicts = useMemo(() => conflictingIds(proposals), [proposals]);
     const remainingCopies = useMemo(() => remainingMoneyCopies(proposals), [proposals]);
     const selected = proposals.find((item) => item.id === review.selectedId) ?? null;
     const filtered = proposals.filter(
@@ -226,6 +244,14 @@ export function DocxReviewWorkspace({
     const selectedIndex = selected ? proposals.findIndex((item) => item.id === selected.id) : -1;
     const showingKeys = previewMode === "keys";
     const showingResult = previewMode === "result";
+    const previewingCard =
+        activeStep === 2 && !showingResult && !showingKeys && hoverPreview !== null;
+    const sourceSelected =
+        (previewingCard ? proposals.find((item) => item.id === hoverPreview.id) : null) ?? selected;
+    useEffect(() => {
+        hoveredCardVisit.current = null;
+        setHoverPreview(null);
+    }, [review.selectedId, activeStep]);
 
     useEffect(() => {
         const from = previousStep.current;
@@ -273,6 +299,7 @@ export function DocxReviewWorkspace({
     }
 
     function acceptVisible() {
+        if (conflicts.size) return;
         const visiblePending = filtered.filter((item) => item.decision === "pending").length;
         onAcceptVisible();
         if (visiblePending >= pending) {
@@ -325,15 +352,15 @@ export function DocxReviewWorkspace({
                     decision: item.decision,
                     dictionaryMatch: item.dictionary_match,
                     selected:
-                        searchCandidates.length === 0
-                            ? item.id === review.selectedId
+                        previewingCard || searchCandidates.length === 0
+                            ? item.id === sourceSelected?.id
                             : searchCandidates[0]?.part === item.part &&
                               searchCandidates[0]?.container_index === item.container_index &&
                               searchCandidates[0].start < item.end &&
                               item.start < searchCandidates[0].end,
                 })),
             ),
-        [proposals, review.selectedId, searchCandidates.length],
+        [proposals, sourceSelected?.id, hoverPreview, previewingCard, searchCandidates.length],
     );
     const searchHighlights = useMemo<DocxReviewHighlight[]>(
         () =>
@@ -356,9 +383,9 @@ export function DocxReviewWorkspace({
                     start: item.start,
                     end: item.end,
                     decision: "pending",
-                    selected: index === 0,
+                    selected: index === 0 && !previewingCard,
                 })),
-        [proposals, searchCandidates],
+        [proposals, searchCandidates, previewingCard],
     );
     const visibleHighlights = useMemo(
         () => [...highlights, ...searchHighlights],
@@ -387,8 +414,19 @@ export function DocxReviewWorkspace({
         onRange(item.id, range.start, range.end);
     }
 
+    function previewProposal(id: string) {
+        if (activeStep !== 2 || busy || showingResult || showingKeys) return;
+        if (hoveredCardVisit.current === id) return;
+        hoveredCardVisit.current = id;
+        // Only physical movement/focus starts a visit: reordered cards must not
+        // steal navigation from an explicit click under a stationary pointer.
+        // A new visit also re-centers after manual document scrolling.
+        setHoverPreview({ id });
+    }
+
     function selectProposal(id: string) {
         if (!proposals.some((item) => item.id === id)) return;
+        setHoverPreview(null);
         explicitPreviewChoice.current = true;
         setPreviewMode("source");
         if (proposals.some((item) => item.id === id && item.decision === "accepted")) {
@@ -409,6 +447,7 @@ export function DocxReviewWorkspace({
                 query,
                 searchLabel,
                 sessionId ?? undefined,
+                { selectedTypes: review.selectedTypes, analysis: review.analysis },
             );
             setSearchCandidates(matches);
             setSearchResultLabel(searchLabel);
@@ -483,7 +522,10 @@ export function DocxReviewWorkspace({
                                                 key={step}
                                                 id={String(step)}
                                                 className="xlsx-review__step-tab"
-                                                isDisabled={step === 3 && pending > 0}
+                                                isDisabled={
+                                                    (step > 1 && !review.loaded) ||
+                                                    (step === 3 && pending > 0)
+                                                }
                                             >
                                                 Шаг {step} <Tabs.Indicator />
                                             </Tabs.Tab>
@@ -529,6 +571,24 @@ export function DocxReviewWorkspace({
                             </span>
                         </div>
                     </nav>
+                    {review.loaded ? (
+                        <Card.Content>
+                            <p className="text-muted text-sm">
+                                Конфликтов: {conflicts.size} · Принято:{" "}
+                                {proposals.filter((item) => item.decision === "accepted").length} ·
+                                На проверке: {pending} · Отклонено:{" "}
+                                {proposals.filter((item) => item.decision === "rejected").length}
+                            </p>
+                        </Card.Content>
+                    ) : null}
+                    {conflicts.size > 0 ? (
+                        <Card.Content>
+                            <p className="text-warning text-sm" role="alert">
+                                Конфликт типов: фрагменты пересекаются. Отклоните одно из
+                                пересекающихся предложений перед выгрузкой.
+                            </p>
+                        </Card.Content>
+                    ) : null}
                     {!review.loaded ? (
                         <span className="docx-review__step-caption">Проверка обезличивания</span>
                     ) : null}
@@ -745,7 +805,23 @@ export function DocxReviewWorkspace({
             </section>
 
             <aside className="docx-review__sidebar">
-                <Card className="docx-review__sidebar-card" variant="default">
+                <Card
+                    className={`docx-review__sidebar-card${activeStep === 1 ? " docx-review__sidebar-card--start" : ""}`}
+                    variant="default"
+                >
+                    {activeStep === 1 ? (
+                        <Card.Content className="min-w-0 flex-none p-6 pb-0">
+                            <ReviewTypePicker
+                                format="docx"
+                                value={review.selectedTypes}
+                                onChange={(labels) => {
+                                    setStepOverride(null);
+                                    setPreviewMode("source");
+                                    onTypesChange(labels);
+                                }}
+                            />
+                        </Card.Content>
+                    ) : null}
                     {!review.loaded ? (
                         <Card.Content className="docx-review__start">
                             <Chip className="docx-review__step" size="sm" variant="soft">
@@ -757,23 +833,7 @@ export function DocxReviewWorkspace({
                                 маскировать. Итоговый DOCX создастся только после проверки всех
                                 предложений.
                             </Card.Description>
-                            <Card variant="secondary">
-                                <Checkbox
-                                    className="docx-review__amount-option"
-                                    isSelected={review.includeAmounts}
-                                    onChange={onIncludeAmounts}
-                                >
-                                    <Checkbox.Content>
-                                        <Checkbox.Control className="docx-review__amount-control">
-                                            <Checkbox.Indicator />
-                                        </Checkbox.Control>
-                                        <Label>Суммы</Label>
-                                    </Checkbox.Content>
-                                    <Description>
-                                        Отдельная категория, включается только по вашему выбору.
-                                    </Description>
-                                </Checkbox>
-                            </Card>
+
                             {error ? (
                                 <Card
                                     variant="secondary"
@@ -836,6 +896,7 @@ export function DocxReviewWorkspace({
                                 <Button
                                     variant="primary"
                                     fullWidth
+                                    isDisabled={!review.selectedTypes?.length}
                                     onPress={() => {
                                         setJobProgress(null);
                                         void onStart(setJobProgress);
@@ -854,9 +915,11 @@ export function DocxReviewWorkspace({
                                     </Chip>
                                     <Card.Title>Документ проверен</Card.Title>
                                     <Card.Description>
-                                        Найдено предложений: {proposals.length}. Настройка сумм:{" "}
-                                        {review.includeAmounts ? "включена" : "выключена"}. Все
-                                        решения сохранены.
+                                        Найдено предложений: {proposals.length}. Суммы:{" "}
+                                        {review.selectedTypes?.includes("amount")
+                                            ? "включена"
+                                            : "выключена"}
+                                        . Все решения сохранены.
                                     </Card.Description>
                                 </div>
                             ) : null}
@@ -887,6 +950,7 @@ export function DocxReviewWorkspace({
                                             </Card.Description>
                                         </div>
                                         <LabelMenu
+                                            allowedTypes={review.selectedTypes}
                                             label="Фильтр по типу"
                                             value={review.filter}
                                             onChange={onFilter}
@@ -939,6 +1003,7 @@ export function DocxReviewWorkspace({
                                             />
                                             <div className="docx-review__search-controls">
                                                 <LabelMenu
+                                                    allowedTypes={review.selectedTypes}
                                                     label="Тип найденных совпадений"
                                                     value={searchLabel}
                                                     onChange={(value) => {
@@ -1060,6 +1125,11 @@ export function DocxReviewWorkspace({
                                                     className="review-card__hitarea"
                                                     key={item.id}
                                                     role="listitem"
+                                                    onMouseMove={() => previewProposal(item.id)}
+                                                    onMouseLeave={() => {
+                                                        hoveredCardVisit.current = null;
+                                                    }}
+                                                    onFocusCapture={() => previewProposal(item.id)}
                                                     onClick={(event) => {
                                                         const target = event.target;
                                                         if (
@@ -1418,6 +1488,9 @@ export function DocxReviewWorkspace({
                                                                                 className="review-card__type-editor"
                                                                             >
                                                                                 <LabelMenu
+                                                                                    allowedTypes={
+                                                                                        review.selectedTypes
+                                                                                    }
                                                                                     label={`Тип для фрагмента ${item.text}`}
                                                                                     value={
                                                                                         typeDraft
@@ -1482,15 +1555,14 @@ export function DocxReviewWorkspace({
                                     </div>
                                     <div className="docx-review__footer-actions">
                                         {busy ? (
-                                            <Card.Description role="status" aria-live="polite">
-                                                Готовим предпросмотр…
-                                            </Card.Description>
+                                            <ReviewPreparationProgress label="Готовим предпросмотр…" />
                                         ) : null}
                                         <Button
                                             variant="tertiary"
                                             fullWidth
                                             isDisabled={
                                                 busy ||
+                                                conflicts.size > 0 ||
                                                 !filtered.some(
                                                     (item) => item.decision === "pending",
                                                 )
@@ -1528,8 +1600,24 @@ export function DocxReviewWorkspace({
                                         . Подсветка в предпросмотре останется только на экране.
                                     </Card.Description>
                                     {resultFile ? (
-                                        <ReviewQualitySummary proposals={proposals} />
+                                        <>
+                                            <AppliedTypesSummary counts={appliedCounts} />
+                                            <ReviewQualitySummary proposals={proposals} />
+                                        </>
                                     ) : null}
+                                    {busy ? (
+                                        <ReviewPreparationProgress label="Готовим итоговый DOCX…" />
+                                    ) : null}
+                                    <Button
+                                        variant="tertiary"
+                                        onPress={() => {
+                                            setStepOverride(null);
+                                            setPreviewMode("source");
+                                            onAnotherVariant();
+                                        }}
+                                    >
+                                        Создать ещё один вариант
+                                    </Button>
                                     <ReviewResultActions
                                         format="DOCX"
                                         ready={resultFile !== null && !busy}
@@ -1575,7 +1663,11 @@ export function DocxReviewWorkspace({
                                     if (labelId !== "cancel") await onManualAdd(selection, labelId);
                                 }}
                             >
-                                {LABEL_CATALOGUE.map((label) => (
+                                {LABEL_CATALOGUE.filter(
+                                    (item) =>
+                                        !review.selectedTypes ||
+                                        review.selectedTypes.includes(item.id),
+                                ).map((label) => (
                                     <Menu.Item key={label.id} id={label.id} isDisabled={busy}>
                                         {label.title}
                                     </Menu.Item>

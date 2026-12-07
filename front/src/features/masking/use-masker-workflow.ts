@@ -46,6 +46,7 @@ import {
     jobToMaskResponse,
     jobToUnmaskResponse,
 } from "@/shared/api/mask-helpers";
+import type { ReviewTypeContext } from "@/shared/api/review-types";
 import { useSyncedScroll } from "@/shared/hooks/use-synced-scroll";
 import {
     countKeysValues,
@@ -80,6 +81,8 @@ function conflictsWithOtherProposal(
 
 export function useMaskerWorkflow() {
     const docxReviewSession = useRef<string | null>(null);
+    const docxReviewEpoch = useRef(0);
+    const docxAnalysisRequest = useRef<AbortController | null>(null);
     const [docxReviewSessionId, setDocxReviewSessionId] = useState<string | null>(null);
     const [mode, setMode] = useState<AppMode>("mask");
     const inMaskMode = mode === "mask";
@@ -113,7 +116,10 @@ export function useMaskerWorkflow() {
     // Review requests can finish after the operator has left that document.
     const update = (patch: Partial<ModeState>, sourceFile?: File) =>
         setStateByMode((current) =>
-            sourceFile && sourceFile !== current[mode].selectedFile
+            (sourceFile && sourceFile !== current[mode].selectedFile) ||
+            (patch.docxReview?.loaded &&
+                JSON.stringify(patch.docxReview.selectedTypes) !==
+                    JSON.stringify(current[mode].docxReview?.selectedTypes))
                 ? current
                 : { ...current, [mode]: { ...current[mode], ...patch } },
         );
@@ -456,6 +462,8 @@ export function useMaskerWorkflow() {
             return;
         }
         if (kind === "xlsx") {
+            docxReviewEpoch.current += 1;
+            docxAnalysisRequest.current?.abort();
             docxReviewSession.current = null;
             setDocxReviewSessionId(null);
             resetResult();
@@ -470,6 +478,8 @@ export function useMaskerWorkflow() {
         }
         resetResult();
         if (kind === "docx") {
+            docxReviewEpoch.current += 1;
+            docxAnalysisRequest.current?.abort();
             docxReviewSession.current = null;
             setDocxReviewSessionId(null);
             update({
@@ -481,7 +491,6 @@ export function useMaskerWorkflow() {
                     proposals: [],
                     selectedId: null,
                     filter: "all",
-                    includeAmounts: false,
                 },
             });
             return;
@@ -577,7 +586,6 @@ export function useMaskerWorkflow() {
                         proposals: [],
                         selectedId: null,
                         filter: "all",
-                        includeAmounts: false,
                     },
                     maskedFile: null,
                     keys: "",
@@ -592,19 +600,29 @@ export function useMaskerWorkflow() {
     }
 
     async function startDocxReview(onProgress?: (status: JobStatus) => void) {
-        if (!selectedFile || !docxReview || busy) return;
+        if (!selectedFile || !docxReview || busy || !docxReview.selectedTypes?.length) return;
+        const epoch = ++docxReviewEpoch.current;
+        const controller = new AbortController();
+        docxAnalysisRequest.current?.abort();
+        docxAnalysisRequest.current = controller;
         update({ busy: true, error: null });
         try {
             if (!docxReviewSession.current) {
-                docxReviewSession.current = await createReviewSession(selectedFile);
-                setDocxReviewSessionId(docxReviewSession.current);
+                const session = await createReviewSession(selectedFile, controller.signal);
+                if (controller.signal.aborted || epoch !== docxReviewEpoch.current) return;
+                docxReviewSession.current = session;
+                setDocxReviewSessionId(session);
             }
-            const candidates = await fetchReviewCandidates(
+            const reviewed = await fetchReviewCandidates(
                 selectedFile,
-                docxReview.includeAmounts,
+                docxReview.selectedTypes?.includes("amount") ?? false,
                 onProgress,
                 docxReviewSession.current,
+                { selectedTypes: docxReview.selectedTypes },
+                controller.signal,
             );
+            if (controller.signal.aborted || epoch !== docxReviewEpoch.current) return;
+            const candidates = reviewed.proposals;
             const proposals: DocxReviewProposal[] = candidates.map((item) => ({
                 ...item,
                 decision: "pending",
@@ -617,6 +635,7 @@ export function useMaskerWorkflow() {
                     docxReview: {
                         ...docxReview,
                         loaded: true,
+                        analysis: reviewed.analysis,
                         proposals,
                         selectedId: proposals[0]?.id ?? null,
                     },
@@ -624,8 +643,12 @@ export function useMaskerWorkflow() {
                 },
                 selectedFile,
             );
-            await buildReviewResult(selectedFile, proposals);
+            await buildReviewResult(selectedFile, proposals, {
+                selectedTypes: docxReview.selectedTypes,
+                analysis: reviewed.analysis,
+            });
         } catch (requestError) {
+            if (controller.signal.aborted || epoch !== docxReviewEpoch.current) return;
             update(
                 {
                     error:
@@ -636,7 +659,7 @@ export function useMaskerWorkflow() {
                 selectedFile,
             );
         } finally {
-            update({ busy: false }, selectedFile);
+            if (epoch === docxReviewEpoch.current) update({ busy: false }, selectedFile);
         }
     }
 
@@ -709,8 +732,31 @@ export function useMaskerWorkflow() {
         nextId?: string,
     ) {
         const target = docxReview?.proposals.find((item) => item.id === id);
-        if (!target || busy) return;
+        if (
+            !target ||
+            busy ||
+            (docxReview?.selectedTypes && !docxReview.selectedTypes.includes(target.label))
+        )
+            return;
+        if (
+            decision === "accepted" &&
+            docxReview?.proposals.some(
+                (other) =>
+                    other.id !== target.id &&
+                    other.decision === "accepted" &&
+                    other.part === target.part &&
+                    other.container_index === target.container_index &&
+                    target.start < other.end &&
+                    other.start < target.end,
+            )
+        ) {
+            update({
+                error: "Конфликт типов: принятые фрагменты пересекаются. Отклоните одну из находок.",
+            });
+            return;
+        }
         const sourceSession = docxReviewSession.current;
+        const epoch = docxReviewEpoch.current;
         let refreshed: Partial<DocxReviewProposal> = {};
         if (
             target.label === "amount" &&
@@ -734,8 +780,13 @@ export function useMaskerWorkflow() {
                     },
                     "amount",
                     docxReviewSession.current ?? undefined,
+                    { selectedTypes: docxReview?.selectedTypes, analysis: docxReview?.analysis },
                 );
-                if (docxReviewSession.current !== sourceSession) return;
+                if (
+                    docxReviewSession.current !== sourceSession ||
+                    epoch !== docxReviewEpoch.current
+                )
+                    return;
                 refreshed = {
                     money_canonical: candidate.money_canonical,
                     money_currency: candidate.money_currency,
@@ -745,7 +796,11 @@ export function useMaskerWorkflow() {
                     money_warning: candidate.money_warning,
                 };
             } catch (error) {
-                if (docxReviewSession.current !== sourceSession) return;
+                if (
+                    docxReviewSession.current !== sourceSession ||
+                    epoch !== docxReviewEpoch.current
+                )
+                    return;
                 update({
                     error:
                         error instanceof Error
@@ -779,8 +834,31 @@ export function useMaskerWorkflow() {
         if (docxReview) update({ docxReview: { ...docxReview, filter } });
     }
 
-    function onReviewIncludeAmounts(includeAmounts: boolean) {
-        if (docxReview) update({ docxReview: { ...docxReview, includeAmounts } });
+    function onReviewTypesChange(selectedTypes: string[]) {
+        if (!docxReview) return;
+        docxReviewEpoch.current += 1;
+        docxAnalysisRequest.current?.abort();
+        update({
+            docxReview: {
+                ...docxReview,
+                selectedTypes,
+                loaded: false,
+                proposals: [],
+                analysis: undefined,
+                selectedId: null,
+                filter: "all",
+            },
+            maskedFile: null,
+            keys: "",
+            stats: null,
+            busy: false,
+            error: null,
+        });
+    }
+
+    function onReviewAnotherVariant() {
+        if (!docxReview) return;
+        onReviewTypesChange(docxReview.selectedTypes ?? []);
     }
 
     function onReviewExit() {
@@ -1004,6 +1082,7 @@ export function useMaskerWorkflow() {
 
     async function onReviewManualAdd(selection: ReviewTextSelection, label: string) {
         if (!selectedFile || !docxReview?.loaded || busy) return;
+        const epoch = docxReviewEpoch.current;
         update({ busy: true, error: null });
         try {
             const candidate = await locateManualReviewSelection(
@@ -1011,7 +1090,9 @@ export function useMaskerWorkflow() {
                 selection,
                 label,
                 docxReviewSession.current ?? undefined,
+                { selectedTypes: docxReview.selectedTypes, analysis: docxReview.analysis },
             );
+            if (epoch !== docxReviewEpoch.current) return;
             const overlap = docxReview.proposals.find(
                 (item) =>
                     item.part === candidate.part &&
@@ -1043,6 +1124,7 @@ export function useMaskerWorkflow() {
                 selectedFile,
             );
         } catch (requestError) {
+            if (epoch !== docxReviewEpoch.current) return;
             update(
                 {
                     error:
@@ -1053,7 +1135,7 @@ export function useMaskerWorkflow() {
                 selectedFile,
             );
         } finally {
-            update({ busy: false }, selectedFile);
+            if (epoch === docxReviewEpoch.current) update({ busy: false }, selectedFile);
         }
     }
 
@@ -1062,6 +1144,7 @@ export function useMaskerWorkflow() {
         label: string,
     ): Promise<{ added: number; conflicts: number }> {
         if (!selectedFile || !docxReview?.loaded || busy) return { added: 0, conflicts: 0 };
+        const epoch = docxReviewEpoch.current;
         const proposals = [...docxReview.proposals];
         let added = 0;
         let conflicts = 0;
@@ -1127,23 +1210,47 @@ export function useMaskerWorkflow() {
         try {
             await buildReviewResult(selectedFile, proposals);
         } finally {
-            update({ busy: false }, selectedFile);
+            if (epoch === docxReviewEpoch.current) update({ busy: false }, selectedFile);
         }
         return { added, conflicts };
     }
 
-    async function buildReviewResult(file: File, proposals: DocxReviewProposal[]) {
+    async function buildReviewResult(
+        file: File,
+        proposals: DocxReviewProposal[],
+        context: ReviewTypeContext = {
+            selectedTypes: docxReview?.selectedTypes,
+            analysis: docxReview?.analysis,
+        },
+    ) {
+        const epoch = docxReviewEpoch.current;
         const previewDecisions = proposals.map((item) => ({
             ...item,
-            decision: item.decision === "pending" ? ("accepted" as const) : item.decision,
+            decision:
+                item.decision === "pending"
+                    ? context.selectedTypes &&
+                      proposals.some(
+                          (other) =>
+                              other.id !== item.id &&
+                              other.decision !== "rejected" &&
+                              other.part === item.part &&
+                              other.container_index === item.container_index &&
+                              item.start < other.end &&
+                              other.start < item.end,
+                      )
+                        ? ("rejected" as const)
+                        : ("accepted" as const)
+                    : item.decision,
         }));
         const archive = await applyReviewDecisions(
             file,
             previewDecisions,
             docxReviewSession.current ?? undefined,
+            context,
         );
         const bundle = await unpackMaskArchive(archive);
         const keysYaml = await bundle.keys.text();
+        if (epoch !== docxReviewEpoch.current) return;
         update(
             {
                 maskedFile: {
@@ -1165,10 +1272,12 @@ export function useMaskerWorkflow() {
 
     async function onReviewPrepare() {
         if (!selectedFile || !docxReview?.loaded || busy || maskedFile) return;
+        const epoch = docxReviewEpoch.current;
         update({ busy: true, error: null });
         try {
             await buildReviewResult(selectedFile, docxReview.proposals);
         } catch (requestError) {
+            if (epoch !== docxReviewEpoch.current) return;
             update(
                 {
                     error:
@@ -1179,7 +1288,7 @@ export function useMaskerWorkflow() {
                 selectedFile,
             );
         } finally {
-            update({ busy: false }, selectedFile);
+            if (epoch === docxReviewEpoch.current) update({ busy: false }, selectedFile);
         }
     }
 
@@ -1534,7 +1643,8 @@ export function useMaskerWorkflow() {
         onReviewExport,
         onReviewPrint,
         onReviewEmail,
-        onReviewIncludeAmounts,
+        onReviewTypesChange,
+        onReviewAnotherVariant,
         onReviewExit,
         inFileMode,
         busy,

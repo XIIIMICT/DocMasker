@@ -71,6 +71,13 @@ Rules:
 
 ## Layout map
 
+- `shared/ui/welcome-guide.tsx` opens the onboarding HeroUI `Modal` on each
+  fresh application mount. Closing it is local component state only. The
+  header trigger reopens it at every document step; mode/format changes must
+  not remount it. Keep illustrations decorative SVG, text selectable, theme
+  tokens and standard HeroUI surfaces. Mobile content scrolls inside the modal.
+  See `docs/USER_GUIDE.ru.md` and `docs/USER_GUIDE.en.md`.
+
 - `app/page.tsx` — thin server component: reads `SUPPORT_MAIL` and renders the
   client `MaskerPage` (`app/masker-page.tsx`). The single page has two top-level
   modes («Маскировка» / «Демаскировка»). Mode state is `Record<AppMode, ModeState>` with an
@@ -164,6 +171,11 @@ Rules:
   result, and keys. Send structural assignments to the backend and preserve
   decisions for unaffected IDs. A card selects and centers its cell. Show the
   supplied `detail_kind` for a known subtype such as ИНН.
+  Step 2 also supports a workbook-wide text search using the same private review
+  session as preview and review. Search on the backend, keep exact worksheet,
+  cell and Unicode offsets, visibly mark all hit cells, and let the operator
+  choose the label before adding all hits as accepted manual proposals. Do not
+  search only the bounded initial preview returned by `openpyxl`.
   Identical text and type share one accept/reject decision across all sheets,
   including hidden sheets. Show the occurrence count and collapse the whole
   accepted group into the existing stack. After an individual decision, keep
@@ -458,11 +470,15 @@ added together as accepted proposals only after the explicit «Маскиров�
 how many hits need boundary review. Keep the search panel collapsed to its
 loupe button after each search; retain the result count and apply action beside
 the collapsed control so the reviewer can return to the proposal list.
-Exact repeated proposal text with the same data type is one review decision:
+Except for independently reviewed money proposals, exact repeated proposal text
+with the same data type is one review decision:
 accept/reject it as a group. When a reviewer changes a proposal's boundaries,
 rebase matching repeated occurrences to that exact text where it occurs in each
 source container; reset those decisions to pending until the reviewer accepts
 the corrected group. Never merge across different text values or data types.
+The «+ слово слева/справа» and «− слово слева/справа» controls only change
+proposal boundaries; they must never accept it. Keep the accept action visible
+after a boundary edit so acceptance remains a separate operator decision.
 Prepare an initial preview automatically after proposal detection, provisionally
 masking all pending proposals. Keep download disabled while any proposal is
 pending. A three-tab preview switch shows the marked source, generated DOCX, or
@@ -473,7 +489,9 @@ selected, rebuild it automatically and keep that preview selected while it
 refreshes. An initial automatic result must not override an explicit source-tab
 choice while its request finishes. While preview preparation is busy, keep
 manual entity choices disabled with a visible waiting status rather than
-closing the menu and silently ignoring the choice. Manual text selections use the context menu and
+closing the menu and silently ignoring the choice. DOCX acceptance readiness
+and its delayed-response browser regression are specified in
+`docs/DOCX_SUPPORT.md` under Human review. Manual text selections use the context menu and
 `/api/review-selection`; only exact
 unique paragraph matches may become proposals. Download only after all
 decisions are resolved and the user selects the explicit download action.
@@ -492,8 +510,6 @@ on the generated DOCX with its preview-only placeholder highlights; its tabs
 can still switch to the marked source or demasking keys. The
 filename subtitle remains neutral while the reviewer moves between steps.
 Center «Каштанка» beneath the brand descriptor.
-
-
 
 ## DOCX money source coordinates
 
@@ -518,3 +534,47 @@ only the display adapter may use the existing viewer cell navigation. Do not
 include money in preview/export requests, legacy bulk acceptance or mask
 statistics. `docs/XLSX_MONEY_REVIEW.md` owns statuses, coverage and scale warnings.
 The delayed-response smoke test confirms readiness and independent duplicates.
+
+## Optional XLSX monetary masking
+
+- Keep monetary decisions independent, source-bound and separate from legacy
+  entity decisions. New-file `Выявлять суммы` is off; toggling or rerunning
+  analysis invalidates monetary decisions, downloads and plan acknowledgement.
+- The standard HeroUI preflight card/modal must show changes, copies and
+  refusals before generating the result. It cannot bypass backend validation.
+  Use measured scan progress and indeterminate preparation bars appropriately;
+  a visible `Label` already supplies the progress bar accessible name.
+- Canonical export/recovery behavior and limits: `docs/XLSX_MONEY_EXPORT.md`.
+  Preserve independent Word behavior and run both formats' browser regressions.
+
+## Attribute selection before review
+
+`review-type-picker.tsx` uses the format-specific server policy and standard
+HeroUI CheckboxGroup composition. Amounts have one state in `selectedTypes`.
+Set changes clear decisions/results and discard late responses; another variant
+reuses the immutable original session. Restrict manual menus to active types;
+keep server export validation authoritative. Applied-type counts come from the
+result manifest. Preserve the exact separate-YAML warning and sheet-name limit.
+See `docs/REVIEW_TYPE_SELECTION.md` and its Russian user guide.
+
+The type picker's grid must respond to its panel width, not viewport breakpoints.
+Keep checkbox labels shrinkable/wrappable and retain sidebar content insets;
+Word step 1 scrolls within its card. Layout regressions cover both formats and
+themes at 1440/1024/390 px in `attribute-selection.smoke.spec.ts`.
+
+DOCX body paragraph indexes must enumerate only rendered article paragraphs,
+not page headers, footers or appended notes. Use the same body scope for review
+markers and result navigation; keep exact source text/range validation and do
+not fall back to another equal occurrence. The header regression downloads the
+DOCX and verifies that only the second identical body amount was replaced.
+
+On Word step 2, hovering/focusing a review card previews its exact source
+fragment without selecting/reordering the review draft or accepting a decision.
+Keep this navigation local: no analysis/export request. A fresh hover must
+re-center the same target after manual scrolling; explicit selection and step
+changes clear the hover target. Preserve the active result/keys tab.
+
+Exception proposals require self-reported employee full name/email in the
+shared Word/XLSX form. Validate them client/server, include them in explicit
+consent and both notification bodies, and never store/log them. Delivery tests
+mock the transport; do not send synthetic requests to a real administrator.

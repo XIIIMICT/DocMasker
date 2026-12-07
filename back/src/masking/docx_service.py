@@ -20,8 +20,10 @@ from .ooxml.package import (
     search_review_text,
     transform_package,
 )
+from .review_types import scoped_masker, validate_analysis
 from .rule_based import RuleBasedMasker, get_masker, passport_context_found
 from .schemas import MaskedEntity
+from .variant_keys import bind_variant, unbind_variant
 
 __all__ = [
     "CoverageReport",
@@ -60,6 +62,8 @@ def mask_docx_in_memory(
 def unmask_docx_in_memory(
     source_bytes: bytes,
     placeholders: Mapping[str, str],
+    *,
+    keys_yaml: str = "",
 ) -> tuple[bytes, list[str], CoverageReport]:
     """
     Restore every placeholder across the whole OPC package.
@@ -67,6 +71,7 @@ def unmask_docx_in_memory(
     Returns (restored bytes, unused key values, coverage). A placeholder split
     across text nodes is collapsed into one value by the transformer.
     """
+    source_bytes, _keys = unbind_variant(source_bytes, keys_yaml)
     restored_bytes, _entities, unused, coverage = transform_package(
         source_bytes,
         mode="unmask",
@@ -82,15 +87,21 @@ def review_docx_in_memory(
     include_amounts: bool = False,
     progress: Callable[[int], None] | None = None,
     paragraph_count: int = 0,
+    selected_types: tuple[str, ...] | None = None,
 ) -> tuple[list[dict[str, object]], CoverageReport]:
     """Return detector proposals with OPC part/container/text-node locators."""
-    return review_package(
+    proposals, coverage = review_package(
         source_bytes,
-        masker or get_masker(),
-        include_amounts=include_amounts,
+        scoped_masker(masker or get_masker(), selected_types),
+        include_amounts="amount" in selected_types if selected_types is not None else include_amounts,
         progress=progress,
         paragraph_count=paragraph_count,
     )
+
+    if selected_types is not None:
+        for item in proposals:
+            item["id"] = f"{item['id']}:{item['label']}"
+    return proposals, coverage
 
 
 def locate_docx_review_selection(
@@ -103,8 +114,13 @@ def locate_docx_review_selection(
     label: str,
     part: str | None = None,
     container_index: int | None = None,
+    selected_types: tuple[str, ...] | None = None,
+    analysis_id: str | None = None,
 ) -> dict[str, object]:
     """Resolve user-selected text to an exact source document locator."""
+    validate_analysis(source_bytes, "docx", selected_types, analysis_id)
+    if selected_types is not None and label not in selected_types:
+        raise ValueError("Выбранный тип данных выключен для этого анализа.")
     proposal = locate_review_selection(
         source_bytes,
         container_text=container_text,
@@ -120,8 +136,18 @@ def locate_docx_review_selection(
     return proposal
 
 
-def search_docx_review_text(source_bytes: bytes, *, text: str, label: str) -> list[dict[str, object]]:
+def search_docx_review_text(
+    source_bytes: bytes,
+    *,
+    text: str,
+    label: str,
+    selected_types: tuple[str, ...] | None = None,
+    analysis_id: str | None = None,
+) -> list[dict[str, object]]:
     """Find every case-insensitive reviewer-entered term in the DOCX."""
+    validate_analysis(source_bytes, "docx", selected_types, analysis_id)
+    if selected_types is not None and label not in selected_types:
+        raise ValueError("Выбранный тип данных выключен для этого анализа.")
     proposals = search_review_text(source_bytes, text=text, label=label)
     if label == "passport_ru":
         for proposal in proposals:
@@ -135,8 +161,16 @@ def apply_docx_review_in_memory(
     source_bytes: bytes,
     decisions: list[dict[str, object]],
     keys: MaskKeys | None = None,
+    *,
+    selected_types: tuple[str, ...] | None = None,
+    analysis_id: str | None = None,
 ) -> tuple[bytes, list[dict[str, object]], MaskKeys, CoverageReport]:
     """Apply accepted review decisions to a fresh copy of the original DOCX."""
+    validate_analysis(source_bytes, "docx", selected_types, analysis_id)
+    if selected_types is not None and any(item.get("label") not in selected_types for item in decisions):
+        raise ValueError("Решение относится к отключённому типу данных.")
     active_keys = keys or MaskKeys()
     result, entities, coverage = apply_review_package(source_bytes, decisions, active_keys)
+    if selected_types is not None:
+        result, active_keys = bind_variant(result, active_keys, analysis_id or "", selected_types)
     return result, entities, active_keys, coverage

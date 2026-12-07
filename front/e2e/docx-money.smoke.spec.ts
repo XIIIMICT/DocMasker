@@ -22,9 +22,13 @@ test.beforeEach(async ({ context, page }) => {
         maxRedirects: 0,
     });
     expect(response.headers().location).not.toContain("error=");
+    await page.addLocatorHandler(
+        page.getByRole("button", { name: "Закрыть инструкцию" }),
+        async () => {
+            await page.getByRole("button", { name: "Закрыть инструкцию" }).click();
+        },
+    );
     await page.goto("/");
-    const guide = page.getByRole("button", { name: "Закрыть инструкцию" });
-    if (await guide.count()) await guide.click();
     await page.setInputFiles('input[type="file"][accept*=".docx"]', {
         name: "money-synthetic.docx",
         mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -33,7 +37,7 @@ test.beforeEach(async ({ context, page }) => {
 });
 
 async function detect(page: Page) {
-    await page.locator(".docx-review__amount-control").click();
+    await page.getByText("Суммы", { exact: true }).click();
     await page.getByRole("button", { name: "Начать проверку предложений" }).click();
     await expect(page.locator(".review-card--amount")).toHaveCount(2);
     // Initial preview owns the busy state until its keys are available.
@@ -53,7 +57,7 @@ test("DOCX acceptance waits for preview and the first ready click accepts", asyn
         await route.fulfill({ response });
     });
     try {
-        await page.locator(".docx-review__amount-control").click();
+        await page.getByText("Суммы", { exact: true }).click();
         await page.getByRole("button", { name: "Начать проверку предложений" }).click();
         await expect(page.locator(".review-card--amount")).toHaveCount(2);
         const firstCard = page.locator(".review-card.is-selected");
@@ -208,4 +212,131 @@ test("DOCX identical money is independent and remaining copies warn with locatio
         page.getByRole("status", { name: "Возможные оставшиеся копии суммы" }),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: /Только DOCX/ })).toBeEnabled();
+});
+
+test("DOCX body binding ignores repeated headers and exports only the second identical occurrence", async ({
+    page,
+}, testInfo) => {
+    let previewRequests = 0;
+    page.on("request", (request) => {
+        if (new URL(request.url()).pathname === "/api/apply-review") previewRequests++;
+    });
+    const zip = await JSZip.loadAsync(await fixture());
+    const W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+    const R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    zip.file(
+        "word/document.xml",
+        `<w:document xmlns:w="${W}" xmlns:r="${R}"><w:body><w:p><w:r><w:t>Цена 1 250 руб.</w:t></w:r></w:p><w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Цена 1 250 руб.</w:t></w:r></w:p><w:sectPr><w:headerReference w:type="default" r:id="reviewHeader"/><w:footerReference w:type="default" r:id="reviewFooter"/></w:sectPr></w:body></w:document>`,
+    );
+    zip.file(
+        "word/header-review.xml",
+        `<w:hdr xmlns:w="${W}"><w:p><w:r><w:t>КАШТАНКА ТЕСТОВЫЙ РЕЕСТР</w:t></w:r></w:p></w:hdr>`,
+    );
+    zip.file(
+        "word/footer-review.xml",
+        `<w:ftr xmlns:w="${W}"><w:p><w:r><w:t>Тестовый колонтитул</w:t></w:r></w:p></w:ftr>`,
+    );
+    const rels = await zip.file("word/_rels/document.xml.rels")!.async("string");
+    zip.file(
+        "word/_rels/document.xml.rels",
+        rels.replace(
+            "</Relationships>",
+            `<Relationship Id="reviewHeader" Type="${R}/header" Target="header-review.xml"/><Relationship Id="reviewFooter" Type="${R}/footer" Target="footer-review.xml"/></Relationships>`,
+        ),
+    );
+    const types = await zip.file("[Content_Types].xml")!.async("string");
+    zip.file(
+        "[Content_Types].xml",
+        types.replace(
+            "</Types>",
+            '<Override PartName="/word/header-review.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/><Override PartName="/word/footer-review.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/></Types>',
+        ),
+    );
+    const before = await zip.generateAsync({ type: "nodebuffer" });
+    await page.setInputFiles('input[type="file"][accept*=".docx"]', {
+        name: "synthetic-header.docx",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        buffer: before,
+    });
+    await page.getByRole("button", { name: "Снять всё", exact: true }).click();
+    await page.getByText("Суммы", { exact: true }).click();
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await expect(page.getByRole("tab", { name: "Ключи демаскировки", exact: true })).toBeEnabled();
+    await page.getByRole("tab", { name: "Оригинал с пометками", exact: true }).click();
+    const cards = page.locator(".review-card--amount");
+    await expect(cards).toHaveCount(2);
+    const surface = page.locator(".docx-viewer__surface");
+    const requestsAfterPreparation = previewRequests;
+    await cards.nth(1).hover();
+    await expect(surface.locator("article p").nth(1).locator("mark.is-selected")).toHaveText(
+        "1 250",
+    );
+    await expect(page.locator(".review-card.is-selected .review-card__number")).toHaveText("1");
+    await expect(page.locator(".review-card--pending")).toHaveCount(2);
+    const centerDistance = () =>
+        surface.evaluate((element) => {
+            const mark = element.querySelector("mark.is-selected")!;
+            const bounds = element.getBoundingClientRect();
+            const target = mark.getBoundingClientRect();
+            return Math.abs(
+                target.top +
+                    target.height / 2 -
+                    (bounds.top + element.clientTop + element.clientHeight / 2),
+            );
+        });
+    await expect.poll(centerDistance).toBeLessThan(35);
+    await surface.hover();
+    await surface.evaluate((element) => {
+        element.scrollTop = 0;
+    });
+    await cards.nth(1).hover();
+    await expect.poll(centerDistance).toBeLessThan(35);
+    expect(previewRequests).toBe(requestsAfterPreparation);
+    await expect(page.locator(".review-card--pending")).toHaveCount(2);
+    await cards.nth(1).locator(".review-card__select").click();
+    await expect(surface.locator("article p")).toHaveCount(2);
+    await expect(surface.locator("header p")).toHaveCount(2);
+    await expect(surface.locator("article p").nth(1).locator("mark.is-selected")).toHaveText(
+        "1 250",
+    );
+    await expect(surface.locator("article p").first().locator("mark.is-selected")).toHaveCount(0);
+    await expect(page.locator(".docx-viewer__error")).toHaveCount(0);
+    await page.screenshot({
+        path: testInfo.outputPath("header-binding.png"),
+        animations: "disabled",
+    });
+    // The active card moves to the top: address the original card number,
+    // not its changing position in the review list.
+    await cards
+        .filter({ has: page.locator(".review-card__number").filter({ hasText: /^1$/ }) })
+        .locator(".review-card__select")
+        .click();
+    await page
+        .locator(".review-card.is-selected")
+        .getByRole("button", { name: "Отклонить", exact: true })
+        .click();
+    await expect(page.locator(".review-card.is-selected .review-card__number")).toHaveText("2");
+    await page
+        .locator(".review-card.is-selected")
+        .getByRole("button", { name: "Принять", exact: true })
+        .click();
+    const document = page.getByRole("button", { name: /^Только DOCX/ });
+    await expect(document).toBeEnabled();
+    const saved = page.waitForEvent("download");
+    await document.click();
+    const download = await saved;
+    await download.saveAs(testInfo.outputPath("masked.docx"));
+    await writeFile(testInfo.outputPath("before.docx"), before);
+    const result = await JSZip.loadAsync(await readFile((await download.path())!));
+    const xml = await result.file("word/document.xml")!.async("string");
+    const paragraphs = await page.evaluate(
+        ({ xml, W }) => {
+            const doc = new DOMParser().parseFromString(xml, "application/xml");
+            return [...doc.getElementsByTagNameNS(W, "p")].map((p) =>
+                [...p.getElementsByTagNameNS(W, "t")].map((t) => t.textContent).join(""),
+            );
+        },
+        { xml, W },
+    );
+    expect(paragraphs).toEqual(["Цена 1 250 руб.", "Цена [AMOUNT_1] руб."]);
 });

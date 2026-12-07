@@ -7,7 +7,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, File, Form, HTTPException, Response, UploadFile, status
+from fastapi import APIRouter, File, Form, HTTPException, Query, Request, Response, UploadFile, status
 from fastapi.responses import JSONResponse
 from pydantic import TypeAdapter, ValidationError
 
@@ -42,6 +42,7 @@ from .executor import ExecutorBusyError, run_blocking, run_cpu
 from .mapping import KeysValidationError, MaskKeys, placeholders_from_document, validate_keys_yaml
 from .ooxml.manifest import build_mask_manifest, build_unmask_manifest
 from .review_sessions import ReviewSessionError, review_session_store, validate_xlsx_path
+from .review_types import Format, ReviewTypesError, analysis_context, catalogue, parse_types
 from .rule_based import get_masker
 from .schemas import (
     LabelsResponse,
@@ -53,8 +54,12 @@ from .schemas import (
     UnmaskRequest,
     UnmaskResponse,
     XlsxReviewAssignment,
+    XlsxReviewSearchHit,
 )
 from .service import mask_document, mask_stats, unmask_document
+from .variant_keys import VariantKeysError
+from .xlsx_money_export import MoneyExportReview, XlsxMoneyDecisionError
+from .xlsx_money_package import MoneyRecoveryError, MoneySafetyError
 from .xlsx_service import (
     apply_xlsx_review_in_memory,
     inspect_xlsx_in_memory,
@@ -62,7 +67,9 @@ from .xlsx_service import (
     preview_xlsx_in_memory,
     review_xlsx_in_memory,
     review_xlsx_preview_in_memory,
+    search_xlsx_review_in_memory,
     unmask_xlsx_in_memory,
+    xlsx_money_export_impact,
 )
 
 if TYPE_CHECKING:
@@ -78,6 +85,20 @@ async def labels_endpoint() -> LabelsResponse:
         schema_version=SCHEMA_VERSION,
         labels=[{"id": label, "title": title} for label, title in get_config().labels.entries],
     )
+
+
+@router.get("/review-types")
+async def review_types_endpoint(document_format: Annotated[Format, Query(alias="format")]) -> dict[str, object]:
+    return dict(await run_blocking(catalogue, document_format))
+
+
+async def _selected_types(kind: Format, raw: str | None, request: Request) -> tuple[str, ...] | None:
+    if raw is None and "selected_types" in await request.form():
+        raw = ""
+    try:
+        return parse_types(kind, raw)
+    except ReviewTypesError as error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
 
 
 _DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
@@ -160,23 +181,41 @@ def _parse_xlsx_assignments(raw: str) -> list[XlsxReviewAssignment]:
         ) from error
 
 
+def _parse_xlsx_money_review(raw: str, *, enabled: bool = True) -> MoneyExportReview | None:
+    if not raw:
+        return None
+    if not enabled:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Выявление сумм выключено. Денежные решения не применены; включите опцию и повторите проверку.",
+        )
+    try:
+        return MoneyExportReview.model_validate_json(raw)
+    except ValidationError as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Некорректные решения по суммам Excel."
+        ) from error
+
+
 @router.post("/review-xlsx")
 async def review_xlsx_endpoint(
+    request: Request,
     response: Response,
-    file: Annotated[UploadFile, File(description="XLSX file to review")],
     assignments: Annotated[str, Form(description="JSON row and column assignments")] = "[]",
     async_review: Annotated[bool, Form(description="Run as a durable job and report progress")] = False,
+    include_amounts: Annotated[bool, Form(description="Include separate read-only money analysis")] = True,
+    file: Annotated[UploadFile | None, File(description="XLSX file to review")] = None,
+    session_id: Annotated[str | None, Form()] = None,
+    filename: Annotated[str, Form()] = "document.xlsx",
+    selected_types: Annotated[str | None, Form()] = None,
 ) -> Any:  # noqa: ANN401 - synchronous response or durable job acceptance
     """Detect proposals in workbook cells without modifying the source."""
     response.headers["Cache-Control"] = "no-store"
-    if not file.filename or not file.filename.lower().endswith(".xlsx"):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл должен иметь расширение .xlsx."
-        )
-    source = await file.read(get_settings().max_upload_mb * 1024 * 1024 + 1)
+    chosen = await _selected_types("xlsx", selected_types, request)
+    source = await _review_source(file, session_id, "xlsx")
     if not source:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
-    if len(source) > get_settings().max_upload_mb * 1024 * 1024:
+    if not session_id and len(source) > get_settings().max_upload_mb * 1024 * 1024:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Файл Excel превышает допустимый размер."
         )
@@ -186,10 +225,15 @@ async def review_xlsx_endpoint(
             accepted = await run_blocking(
                 enqueue_xlsx_review,
                 input_bytes=source,
-                filename=file.filename,
-                assignments=json.dumps([item.model_dump() for item in axis_assignments], ensure_ascii=False).encode(
-                    "utf-8"
-                ),
+                filename=filename if session_id else (file.filename if file and file.filename else filename),
+                assignments=json.dumps(
+                    {
+                        "assignments": [item.model_dump() for item in axis_assignments],
+                        "include_amounts": include_amounts,
+                        "selected_types": chosen,
+                    },
+                    ensure_ascii=False,
+                ).encode("utf-8"),
             )
             return JSONResponse(
                 status_code=status.HTTP_202_ACCEPTED,
@@ -202,9 +246,13 @@ async def review_xlsx_endpoint(
                 detail="Очередь обработки занята. Попробуйте позже.",
             ) from error
     try:
-        return await run_cpu(lambda: review_xlsx_in_memory(source, get_masker(), axis_assignments))
-    except ExecutorBusyError:
-        raise
+        return await run_cpu(
+            lambda: review_xlsx_in_memory(
+                source, get_masker(), axis_assignments, include_amounts=include_amounts, selected_types=chosen
+            )
+        )
+    except ExecutorBusyError as error:
+        raise _busy() from error
     except Exception as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось прочитать книгу Excel."
@@ -214,46 +262,91 @@ async def review_xlsx_endpoint(
 @router.post("/preview-xlsx")
 async def preview_xlsx_endpoint(
     response: Response,
-    file: Annotated[UploadFile, File(description="XLSX file to preview")],
     sheet: Annotated[str, Form(description="Optional worksheet of the selected cell")] = "",
     row: Annotated[int, Form(description="Optional one-based selected row")] = 0,
     column: Annotated[int, Form(description="Optional one-based selected column")] = 0,
+    file: Annotated[UploadFile | None, File(description="XLSX file to preview")] = None,
+    session_id: Annotated[str | None, Form()] = None,
 ) -> dict[str, object]:
     """Return a bounded workbook preview without running the detectors."""
     response.headers["Cache-Control"] = "no-store"
-    if not file.filename or not file.filename.lower().endswith(".xlsx"):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл должен иметь расширение .xlsx."
-        )
-    source = await file.read(get_settings().max_upload_mb * 1024 * 1024 + 1)
+    source = await _review_source(file, session_id, "xlsx")
     if not source:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
-    if len(source) > get_settings().max_upload_mb * 1024 * 1024:
+    if not session_id and len(source) > get_settings().max_upload_mb * 1024 * 1024:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Файл Excel превышает допустимый размер."
         )
     try:
         return await run_cpu(lambda: inspect_xlsx_in_memory(source, sheet=sheet, row=row, column=column))
-    except ExecutorBusyError:
-        raise
+    except ExecutorBusyError as error:
+        raise _busy() from error
     except Exception as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось прочитать книгу Excel."
         ) from error
 
 
+@router.post("/xlsx-money-impact")
+async def xlsx_money_impact_endpoint(
+    request: Request,
+    decisions: Annotated[str, Form(description="JSON legacy review decisions")],
+    money_review: Annotated[str, Form(description="Source-bound monetary decisions")],
+    include_amounts: Annotated[bool, Form(description="Explicitly enable monetary changes")] = False,
+    assignments: Annotated[str, Form()] = "[]",
+    file: Annotated[UploadFile | None, File()] = None,
+    session_id: Annotated[str | None, Form()] = None,
+    selected_types: Annotated[str | None, Form()] = None,
+    analysis_id: Annotated[str | None, Form()] = None,
+) -> dict[str, object]:
+    """Return a dependency report without publishing a workbook or recovery keys."""
+    chosen = await _selected_types("xlsx", selected_types, request)
+    source = await _review_source(file, session_id, "xlsx")
+    axis_assignments = _parse_xlsx_assignments(assignments)
+    amounts = _parse_xlsx_money_review(
+        money_review, enabled=("amount" in chosen if chosen is not None else include_amounts)
+    )
+    try:
+        payload = json.loads(decisions)
+        if not isinstance(payload, list):
+            raise TypeError("Invalid decisions")  # noqa: TRY301 - safe envelope below
+        return await run_cpu(
+            lambda: xlsx_money_export_impact(
+                source,
+                payload,
+                get_masker(),
+                axis_assignments,
+                money_review=amounts,
+                selected_types=chosen,
+                analysis_id=analysis_id,
+            )
+        )
+    except (XlsxMoneyDecisionError, ReviewTypesError) as error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
+    except ExecutorBusyError as error:
+        raise _busy() from error
+    except Exception as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Не удалось проверить источник и решения для отчёта Excel.",
+        ) from error
+
+
 @router.post("/apply-xlsx-review")
 async def apply_xlsx_review_endpoint(
-    file: Annotated[UploadFile, File(description="Original XLSX file")],
+    request: Request,
     decisions: Annotated[str, Form(description="JSON review decisions")],
     assignments: Annotated[str, Form(description="JSON row and column assignments")] = "[]",
+    money_review: Annotated[str, Form(description="Opt-in source-bound monetary decisions")] = "",
+    include_amounts: Annotated[bool, Form(description="Explicitly enable monetary changes")] = False,
     preview: Annotated[bool, Form(description="Return preview markers and keys without creating a workbook")] = False,
+    file: Annotated[UploadFile | None, File(description="Original XLSX file")] = None,
+    session_id: Annotated[str | None, Form()] = None,
+    filename: Annotated[str, Form()] = "document.xlsx",
+    selected_types: Annotated[str | None, Form()] = None,
+    analysis_id: Annotated[str | None, Form()] = None,
 ) -> Response:
     """Apply accepted workbook proposals and return masked XLSX + keys archive."""
-    if not file.filename or not file.filename.lower().endswith(".xlsx"):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл должен иметь расширение .xlsx."
-        )
     try:
         payload = json.loads(decisions)
     except (TypeError, ValueError, json.JSONDecodeError) as error:
@@ -264,28 +357,52 @@ async def apply_xlsx_review_endpoint(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Некорректные решения рецензирования."
         )
-    source = await file.read(get_settings().max_upload_mb * 1024 * 1024 + 1)
+    chosen = await _selected_types("xlsx", selected_types, request)
+    source = await _review_source(file, session_id, "xlsx")
     if not source:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
-    if len(source) > get_settings().max_upload_mb * 1024 * 1024:
+    if not session_id and len(source) > get_settings().max_upload_mb * 1024 * 1024:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Файл Excel превышает допустимый размер."
         )
     axis_assignments = _parse_xlsx_assignments(assignments)
+    amount_decisions = _parse_xlsx_money_review(
+        money_review, enabled=("amount" in chosen if chosen is not None else include_amounts)
+    )
     try:
         if preview:
-            result = await run_cpu(lambda: preview_xlsx_in_memory(source, payload, get_masker(), axis_assignments))
+            result = await run_cpu(
+                lambda: preview_xlsx_in_memory(
+                    source,
+                    payload,
+                    get_masker(),
+                    axis_assignments,
+                    money_review=amount_decisions,
+                    selected_types=chosen,
+                    analysis_id=analysis_id,
+                )
+            )
             return JSONResponse(result, headers={"Cache-Control": "no-store"})
         masked, keys, entities = await run_cpu(
-            lambda: apply_xlsx_review_in_memory(source, payload, get_masker(), axis_assignments)
+            lambda: apply_xlsx_review_in_memory(
+                source,
+                payload,
+                get_masker(),
+                axis_assignments,
+                money_review=amount_decisions,
+                selected_types=chosen,
+                analysis_id=analysis_id,
+            )
         )
-    except ExecutorBusyError:
-        raise
+    except (MoneySafetyError, XlsxMoneyDecisionError, ReviewTypesError) as error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
+    except ExecutorBusyError as error:
+        raise _busy() from error
     except Exception as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось применить решения Excel."
         ) from error
-    base = Path(file.filename).stem
+    base = Path(filename if session_id else (file.filename if file and file.filename else filename)).stem
     ruleset, digest, namespace = _manifest_ctx()
     manifest = build_mask_manifest(
         source_bytes=source,
@@ -312,17 +429,19 @@ async def apply_xlsx_review_endpoint(
 
 @router.post("/preview-xlsx-review")
 async def preview_xlsx_review_endpoint(
-    file: Annotated[UploadFile, File(description="Original XLSX file")],
+    request: Request,
     decisions: Annotated[str, Form(description="JSON review decisions")],
     assignments: Annotated[str, Form(description="JSON row and column assignments")] = "[]",
+    money_review: Annotated[str, Form(description="Opt-in source-bound monetary decisions")] = "",
+    include_amounts: Annotated[bool, Form(description="Explicitly enable monetary changes")] = False,
     masked: Annotated[bool, Form(description="Show accepted and pending values as masked")] = False,
     decorate: Annotated[bool, Form(description="Add preview-only cell borders")] = True,
+    file: Annotated[UploadFile | None, File(description="Original XLSX file")] = None,
+    session_id: Annotated[str | None, Form()] = None,
+    selected_types: Annotated[str | None, Form()] = None,
+    analysis_id: Annotated[str | None, Form()] = None,
 ) -> Response:
     """Return a non-exportable workbook copy for the browser's XLSX renderer."""
-    if not file.filename or not file.filename.lower().endswith(".xlsx"):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл должен иметь расширение .xlsx."
-        )
     try:
         payload = json.loads(decisions)
     except (TypeError, ValueError, json.JSONDecodeError) as error:
@@ -333,22 +452,34 @@ async def preview_xlsx_review_endpoint(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Некорректные решения рецензирования."
         )
-    source = await file.read(get_settings().max_upload_mb * 1024 * 1024 + 1)
+    chosen = await _selected_types("xlsx", selected_types, request)
+    source = await _review_source(file, session_id, "xlsx")
     if not source:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
-    if len(source) > get_settings().max_upload_mb * 1024 * 1024:
+    if not session_id and len(source) > get_settings().max_upload_mb * 1024 * 1024:
         raise HTTPException(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Файл Excel превышает допустимый размер."
         )
     axis_assignments = _parse_xlsx_assignments(assignments)
+    amount_decisions = _parse_xlsx_money_review(
+        money_review, enabled=("amount" in chosen if chosen is not None else include_amounts)
+    )
     try:
         preview = await run_cpu(
             lambda: review_xlsx_preview_in_memory(
-                source, payload, get_masker(), axis_assignments, masked=masked, decorate=decorate
+                source,
+                payload,
+                get_masker(),
+                axis_assignments,
+                masked=masked,
+                decorate=decorate,
+                money_review=amount_decisions,
+                selected_types=chosen,
+                analysis_id=analysis_id,
             )
         )
-    except ExecutorBusyError:
-        raise
+    except ExecutorBusyError as error:
+        raise _busy() from error
     except Exception as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось подготовить предпросмотр Excel."
@@ -507,12 +638,15 @@ def _build_mask_archive(
 
 @router.post("/review-file")
 async def review_file_endpoint(
+    request: Request,
     file: Annotated[UploadFile | None, File(description="DOCX file to review")] = None,
     include_amounts: Annotated[bool, Form()] = False,
     session_id: Annotated[str | None, Form()] = None,
     filename: Annotated[str, Form()] = "document.docx",
+    selected_types: Annotated[str | None, Form()] = None,
 ) -> Any:  # noqa: ANN401 - synchronous proposal list or durable job acceptance
     """Detect review candidates with stable OPC/text-node positions; do not modify the source."""
+    chosen = await _selected_types("docx", selected_types, request)
     source = await _review_source(file, session_id, "docx")
     if not source:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
@@ -530,23 +664,28 @@ async def review_file_endpoint(
                 filename=filename if session_id else (file.filename if file and file.filename else filename),
                 include_amounts=include_amounts,
                 paragraph_count=paragraph_count,
+                selected_types=chosen,
             )
             return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=accepted.model_dump())
         except JobQueueFullError as error:
             raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(error)) from error
     try:
         proposals, _coverage = await run_cpu(
-            lambda: review_docx_in_memory(source, get_masker(), include_amounts=include_amounts)
+            lambda: review_docx_in_memory(source, get_masker(), include_amounts=include_amounts, selected_types=chosen)
         )
     except ExecutorBusyError as error:
         raise _busy() from error
-    except OoxmlPackageError as error:
+    except (OoxmlPackageError, ReviewTypesError) as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
+    if chosen is not None:
+        context = await run_cpu(analysis_context, source, "docx", chosen)
+        return {"proposals": proposals, "analysis": context}
     return proposals
 
 
 @router.post("/review-selection", response_model=ReviewProposal)
 async def review_selection_endpoint(
+    request: Request,
     container_text: Annotated[str, Form()],
     text: Annotated[str, Form()],
     start: Annotated[int, Form(ge=0)],
@@ -556,8 +695,11 @@ async def review_selection_endpoint(
     part: Annotated[str | None, Form()] = None,
     container_index: Annotated[int | None, Form(ge=0)] = None,
     session_id: Annotated[str | None, Form()] = None,
+    selected_types: Annotated[str | None, Form()] = None,
+    analysis_id: Annotated[str | None, Form()] = None,
 ) -> dict[str, object]:
     """Resolve a user-added span against an exact source paragraph and OOXML nodes."""
+    chosen = await _selected_types("docx", selected_types, request)
     source = await _review_source(file, session_id, "docx")
     if not source:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
@@ -577,6 +719,8 @@ async def review_selection_endpoint(
             label=label,
             part=part,
             container_index=container_index,
+            selected_types=chosen,
+            analysis_id=analysis_id,
         )
     except ExecutorBusyError as error:
         raise _busy() from error
@@ -586,12 +730,16 @@ async def review_selection_endpoint(
 
 @router.post("/review-search", response_model=list[ReviewProposal])
 async def review_search_endpoint(
+    request: Request,
     text: Annotated[str, Form(min_length=1, max_length=200)],
     label: Annotated[str, Form()],
     file: Annotated[UploadFile | None, File(description="Original DOCX file")] = None,
     session_id: Annotated[str | None, Form()] = None,
+    selected_types: Annotated[str | None, Form()] = None,
+    analysis_id: Annotated[str | None, Form()] = None,
 ) -> list[dict[str, object]]:
     """Find every case-insensitive occurrence with verified OOXML positions."""
+    chosen = await _selected_types("docx", selected_types, request)
     source = await _review_source(file, session_id, "docx")
     if not source:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
@@ -601,19 +749,51 @@ async def review_search_endpoint(
         except DocxValidationError as error:
             raise HTTPException(status_code=error.http_status, detail=str(error)) from error
     try:
-        return await run_cpu(search_docx_review_text, source, text=text, label=label)
+        return await run_cpu(
+            search_docx_review_text, source, text=text, label=label, selected_types=chosen, analysis_id=analysis_id
+        )
     except ExecutorBusyError as error:
         raise _busy() from error
     except (OoxmlPackageError, ValueError) as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
 
 
+@router.post("/search-xlsx", response_model=list[XlsxReviewSearchHit])
+async def search_xlsx_endpoint(
+    text: Annotated[str, Form(min_length=1, max_length=200)],
+    file: Annotated[UploadFile | None, File(description="XLSX workbook to search")] = None,
+    session_id: Annotated[str | None, Form()] = None,
+) -> list[dict[str, object]]:
+    """Find case-insensitive occurrences and return exact worksheet cell ranges."""
+    source = await _review_source(file, session_id, "xlsx")
+    if not source:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
+    try:
+        return await run_cpu(search_xlsx_review_in_memory, source, text=text)
+    except ExecutorBusyError as error:
+        raise _busy() from error
+    except ValueError as error:
+        detail = (
+            "Слишком много совпадений. Уточните поисковый запрос."
+            if str(error) == "Too many workbook search matches"
+            else "Не удалось выполнить поиск в книге Excel."
+        )
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail) from error
+    except Exception as error:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось выполнить поиск в книге Excel."
+        ) from error
+
+
 @router.post("/apply-review")
 async def apply_review_endpoint(
+    request: Request,
     decisions: Annotated[str, Form(description="Review decisions as JSON")],
     file: Annotated[UploadFile | None, File(description="Original DOCX file")] = None,
     session_id: Annotated[str | None, Form()] = None,
     filename: Annotated[str, Form()] = "document.docx",
+    selected_types: Annotated[str | None, Form()] = None,
+    analysis_id: Annotated[str | None, Form()] = None,
 ) -> Any:  # noqa: ANN401 - synchronous archive or durable job acceptance
     """Apply accepted decisions to a fresh source copy and return the legacy result archive."""
     try:
@@ -626,6 +806,7 @@ async def apply_review_endpoint(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Список решений содержит дубликаты."
         )
+    chosen = await _selected_types("docx", selected_types, request)
     source = await _review_source(file, session_id, "docx")
     if not source:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
@@ -643,7 +824,16 @@ async def apply_review_endpoint(
                 enqueue_docx_review_apply,
                 input_bytes=source,
                 filename=filename if session_id else (file.filename if file else filename),
-                decisions=json.dumps([item.model_dump() for item in parsed], ensure_ascii=False).encode("utf-8"),
+                decisions=json.dumps(
+                    {
+                        "decisions": [item.model_dump() for item in parsed],
+                        "selected_types": chosen,
+                        "analysis_id": analysis_id,
+                    }
+                    if chosen is not None
+                    else [item.model_dump() for item in parsed],
+                    ensure_ascii=False,
+                ).encode("utf-8"),
             )
             return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=accepted.model_dump())
         except JobQueueFullError as error:
@@ -655,6 +845,8 @@ async def apply_review_endpoint(
             source,
             payload,
             MaskKeys(),
+            selected_types=chosen,
+            analysis_id=analysis_id,
         )
     except ExecutorBusyError as error:
         raise _busy() from error
@@ -832,7 +1024,7 @@ async def mask_file_endpoint(
         masked_bytes, entities, keys, coverage = await run_cpu(_mask_file)
     except ExecutorBusyError as error:
         raise _busy() from error
-    except OoxmlPackageError as error:
+    except (OoxmlPackageError, VariantKeysError) as error:
         # Strict blocking error for genuinely unprocessable content (§6.5).
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
 
@@ -919,6 +1111,8 @@ async def unmask_file_endpoint(
             raise _busy() from error
         except KeysValidationError as error:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
+        except (MoneyRecoveryError, VariantKeysError) as error:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
         except Exception as error:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось восстановить книгу Excel."
@@ -996,13 +1190,13 @@ async def unmask_file_endpoint(
         await _invalidate_async(key)
 
     def _unmask_file() -> tuple[bytes, list[str], CoverageReport]:
-        return unmask_docx_in_memory(source, placeholders)
+        return unmask_docx_in_memory(source, placeholders, keys_yaml=keys)
 
     try:
         restored, unused, coverage = await run_cpu(_unmask_file)
     except ExecutorBusyError as error:
         raise _busy() from error
-    except OoxmlPackageError as error:
+    except (OoxmlPackageError, VariantKeysError) as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
 
     base = Path(file.filename).stem.removesuffix(" (замаскированный)")

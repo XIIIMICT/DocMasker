@@ -37,6 +37,11 @@ contracts live in `docs/` — link, do not duplicate:
 - Valkey stores only compact artifact references (immutable, hash-verified blobs in the private `cache/` spool); missing/corrupt artifact = miss + eviction, outage = miss, never 500. Writes happen **only after** the fenced `succeeded` transition — failed/cancelled jobs never populate the cache. Dedupe identical active jobs in PostgreSQL (`create_staging`), not a Valkey lock. Never log the fingerprint, full key, inputs or keys.
 - Large DOCX review detection and application use `review_docx` / `apply_review` kinds in this queue. Proposal results are a `review.json` archive entry; original DOCX and decisions remain private spool artifacts, never DB columns or logs. DOCX scan progress is based on main-document paragraphs; migration `0002_review_docx_job` expands the kind constraint without rewriting `0001_jobs`.
 - Large Excel proposal detection may use `review_xlsx`; it stores the source and structural assignments only in private job artifacts and returns proposals as `review.json`. Migration `0004_xlsx_review_job` extends the kind constraint. Progress during workbook loading is indeterminate; detection progress is based on processed worksheet rows.
+- Interactive review source sessions share the private jobs volume under
+  `review-sessions/`; their opaque UUIDv4 filenames carry no user filename or
+  document metadata. `ReviewSessionStore` refreshes the inactivity TTL on each
+  access, and `Worker.sweep()` deletes expired session sources alongside job
+  artifact cleanup. Keep legacy file-upload API contracts working.
 
 ## Required tests
 
@@ -47,3 +52,14 @@ PostgreSQL-only URL, lease > heartbeat/DB-connect timeout, concurrency ≤ pool 
 sync thresholds ≤ hard limits, cache secret when enabled — never relax these to silent
 zero/negative values. Failure-injection tests cover stale fencing, cancellation without
 publication, long jobs across lease intervals, queue-full staging cleanup and active-row retention.
+
+- XLSX review job metadata now carries `{assignments, include_amounts}`. Keep
+  compatibility with already queued assignment-list payloads; the flag is
+  strict boolean and affects analysis only. Monetary export remains the
+  separate validated review flow in `docs/XLSX_MONEY_EXPORT.md`.
+
+- Selective review jobs retain optional `selected_types` in options/fingerprints
+  and optional `analysis_id` in apply envelopes. Preserve legacy list/bool
+  payloads. Do not store this source-bound review content in DB rows/logs.
+  Selective response shape and cache compatibility are specified in
+  `docs/REVIEW_TYPE_SELECTION.md`.

@@ -396,6 +396,12 @@ before returning the package.
 
 ## XLSX review workflow
 
+For interactive review, the browser creates a shared `review-session` once and
+the following preview, detection, manual-cell selection, masked-preview and
+export calls send its `session_id`. Each endpoint still accepts `file` for
+legacy callers. This keeps repeated XLSX operations small while the original
+workbook remains in the same private TTL spool described above.
+
 `POST /api/preview-xlsx` accepts multipart `file` (`.xlsx`) and returns
 `{sheets}` for the initial review screen without running sensitive-data
 detection. It uses the same bounded preview window as review (first 12 rows and
@@ -458,6 +464,17 @@ selections replace overlapping detections and preserve non-overlapping ones.
 Assignments apply in order; a later whole-cell assignment supersedes earlier
 text selections, and a later text selection replaces an overlapping whole-cell
 proposal. The operator deliberately chooses the label; it is never guessed.
+
+`POST /api/search-xlsx` accepts either the existing `session_id` or legacy
+`file`, plus a non-empty `text` query (up to 200 characters). It searches
+editable text and supported numeric cells case-insensitively across all
+worksheets, including hidden ones, and returns each occurrence with its exact
+worksheet, cell, value and Unicode code-point offsets. Formula cells are
+skipped. More than 10,000 hits returns 422 and requires a narrower query. The
+UI highlights matching cells, lets the operator navigate the results, select
+the masking type, and add all matches as accepted manual proposals. Search
+values are never logged; the original workbook remains in its private review
+session.
 
 `POST /api/apply-xlsx-review` accepts the unchanged original `file` and a
 `decisions` JSON form field: one `{id, decision}` per proposal, where
@@ -667,13 +684,72 @@ earlier in this document); `shared/api/proxy.ts::postToBackend` combines it with
 the incoming request's abort signal. Long work never depends on a held-open
 HTTP connection — it goes through `/api/jobs`.
 
-### Read-only XLSX money review
+### Optional XLSX money review and export
 
-The existing `/api/review-xlsx` response (including its durable job result)
-adds an independent `money_review` object. It never adds money to export
-`proposals`. Its source-bound locators, decimal/format fields, formula/cache
-observations and coverage contract are defined in
-[XLSX money review](XLSX_MONEY_REVIEW.md). The existing apply/preview endpoints
-reject monetary assignments and money-tagged/unknown decision IDs; they create
-no amount masks or YAML sections. Other XLSX entity exports retain their
-existing contract.
+`/api/review-xlsx` accepts `include_amounts` (boolean; default `true` for API
+compatibility, explicitly `false` in the new-file UI). `false` skips monetary
+analysis and returns `money_review: null`. The existing durable job stores the
+flag beside assignments; old queued assignment-list payloads remain readable.
+The review response adds `money_review = {source_sha256, candidates,
+observations, coverage}` outside the original `proposals`.
+
+`/api/apply-xlsx-review`, `/api/preview-xlsx-review` and
+`/api/xlsx-money-impact` accept optional form field `money_review` as JSON:
+
+```json
+{"source_sha256":"<original workbook SHA-256>","decisions":[{"id":"<source-bound candidate ID>","decision":"accepted"}]}
+```
+
+The complete unique candidate ID set is required; decisions are `pending`,
+`accepted` or `rejected`. Export refuses pending decisions. Text/coordinates
+are recomputed from the original source, not supplied by the client. A nonempty
+monetary payload requires `include_amounts=true` (export default `false`).
+Money IDs or amount assignments passed through legacy `decisions`/`assignments`
+remain invalid. Other entity payloads retain their existing contract.
+
+`POST /api/xlsx-money-impact` accepts the same source session/file, legacy
+review fields and typed monetary payload; it returns JSON with `status`
+(`ready`/`blocked`), `cells`, `charts`, `blockers`, `copies`, `limitations`.
+It returns no document or keys. Each blocker has `location`, `reason`, `action`;
+copy notices identify source and target sheet/cell/range. No raw amount is
+needed in this preflight response. Source-session limits are unchanged.
+
+Preview applies only explicitly accepted money. Final apply repeats validation
+and refuses stale/incomplete/conflicting or unsafe dependencies atomically
+(422, standard Russian error envelope). Executor saturation returns 429;
+the UI debounces preflight and retries that response within a finite bound.
+The existing archive contains separate XLSX and YAML. Monetary recovery adds
+only a bounded YAML comment and binds it to the exact masked file; modified
+or foreign XLSX/YAML pairs return 422 on restoration.
+
+See [XLSX money review](XLSX_MONEY_REVIEW.md) for detection fields and
+[XLSX money export](XLSX_MONEY_EXPORT.md) for dependencies, coverage, recovery
+and supported/refusal cases.
+
+## Attribute selection before DOCX/XLSX analysis
+
+`GET /api/review-types?format=docx|xlsx` returns `{format, labels: [{id,
+title}], default_types, personal_types, limitations}` from the format policy.
+See [REVIEW_TYPE_SELECTION.md](REVIEW_TYPE_SELECTION.md) for the full contract.
+
+Review endpoints accept optional multipart `selected_types`, a JSON array of
+unique supported IDs. Omission retains legacy behavior. Explicit empty,
+unknown, malformed or duplicate choices return 422, never All. An explicit
+selection supersedes `include_amounts`: one source of truth. DOCX analysis then
+returns `{proposals, analysis}` instead of its legacy array; XLSX adds `analysis`
+to its existing object. Context is `{id, source_sha256, selected_types, format}`.
+
+Selection/search, preview, impact and apply endpoints accept the same
+`selected_types` plus `analysis_id`; the server recomputes identity against the
+original/configuration and XLSX assignments. Missing/stale identity or inactive
+manual/export types fail atomically with 422. Legacy callers omit both fields.
+Async job artifacts/fingerprints preserve omission versus explicit selection;
+`review.json` has the same conditional response shape as sync analysis.
+
+Selective output pairs have a `review-variant-v1` YAML comment and nonsecret
+ZIP-comment marker. Restoration verifies the exact document/key pair before
+format-specific recovery; foreign/missing/damaged keys fail 422. LF/CRLF YAML
+transport is equivalent. Keep untouched downloads for restoration. Masking
+sections exclude disabled/unaccepted types; the existing XLSX technical chart
+recovery patch keeps its necessary original fragments without expanding its
+scope and never enters the output XLSX.

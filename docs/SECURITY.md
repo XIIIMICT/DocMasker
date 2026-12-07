@@ -13,11 +13,14 @@ The maintainer may explicitly select `AUTH_ACCESS_MODE=temporary` for a public
 functional test. In this mode the welcome button admits anonymous visitors
 without Telegram or administrator approval. It collects no identity; the
 signed HttpOnly cookie records test entry only. Existing artwork and the
-outside-corporate-network/synthetic-data notice remain visible. The login page
-also states that documents are sent to the DocMasker server for processing,
-large jobs are staged in the private jobs volume until the TTL sweep, and
-results may remain in the private result-cache spool. Document files are not
-sent to external processing services. Restoring the
+outside-corporate-network/synthetic-data notice remain visible. Large jobs and
+interactive review sessions are staged in the private jobs volume until the
+TTL sweep, and results may remain in the private result-cache spool. Review
+sessions expire after `JOBS_TTL_SECONDS` of inactivity. Document files are not
+sent to external processing services. The currently approved login copy says
+files are deleted immediately when the visitor leaves; that statement does not
+match TTL-backed job and review-session retention and must be reconciled before
+public use. Restoring the
 default Telegram mode invalidates temporary visitor cookies and restores the
 existing approval flow. The temporary POST is disabled outside that mode and
 requires the configured same origin. Working HTTPS remains enabled. See
@@ -246,3 +249,28 @@ From `TODO.md`, "Old stage 6 (deferred)" and `docs/OPERATIONS.md` (do not claim 
 - extending `Cache-Control: no-store` to all document/keys responses;
 - branch protection / required check `CI required` — a **GitHub-side setting**,
   never claim it is enabled from the repository (`docs/WORKFLOW.md`).
+
+### XLSX monetary recovery and conservative coverage
+
+Optional monetary export keeps changed originals and reversible object deltas
+only in the separate YAML recovery comment. It binds that data to the exact
+masked XLSX; stripping keys or supplying a foreign/re-saved file is an error.
+Treat YAML as confidential; do not attach it when sharing the masked workbook.
+The nonsecret workbook marker contains no original values or recovery key.
+Unsupported caches/objects/dependencies block monetary export; this is not an
+OCR or arbitrary Excel-engine guarantee. Worksheet names remain unmasked.
+Canonical coverage and supported/refusal cases: [XLSX money export](XLSX_MONEY_EXPORT.md).
+
+## Selective variants and recovery keys
+
+Selective review revalidates the original source, analysis/type identity,
+active type and structural ranges on the server, including manual decisions.
+Source-session expiry remains mandatory; no variant action creates a hidden
+keepalive. Separate variants use their own bound document/YAML pairs.
+
+Only accepted active types enter masking sections. The pre-existing XLSX
+money chart recovery patch may also contain open values/labels necessary for
+restoration; its scope is unchanged. No recovery patch or keys enter the masked
+workbook. Display: «YAML содержит исходные данные для восстановления. Не
+передавайте его вместе с замаскированным XLSX». Never log values or keys.
+See [REVIEW_TYPE_SELECTION.md](REVIEW_TYPE_SELECTION.md).

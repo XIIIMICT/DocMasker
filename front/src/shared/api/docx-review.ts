@@ -3,6 +3,8 @@ import JSZip from "jszip";
 import type { DocxReviewProposal } from "@/features/masking/types";
 import { waitForJob, type JobAccepted, type JobStatus } from "@/shared/api/jobs";
 
+import { appendReviewContext, type ReviewTypeContext, type ReviewAnalysis } from "./review-types";
+
 export type ReviewCandidate = Omit<DocxReviewProposal, "decision" | "editing">;
 
 export interface ReviewTextSelection {
@@ -38,7 +40,9 @@ export async function fetchReviewCandidates(
     includeAmounts: boolean,
     onProgress?: (status: JobStatus) => void,
     sessionId?: string,
-): Promise<ReviewCandidate[]> {
+    context?: ReviewTypeContext,
+    signal?: AbortSignal,
+): Promise<{ proposals: ReviewCandidate[]; analysis?: ReviewAnalysis }> {
     const form = new FormData();
     if (sessionId) {
         form.append("session_id", sessionId);
@@ -47,20 +51,27 @@ export async function fetchReviewCandidates(
         form.append("file", file, file.name);
     }
     form.append("include_amounts", String(includeAmounts));
-    const response = await fetch("/api/review-docx", { method: "POST", body: form });
+    appendReviewContext(form, context);
+    const response = await fetch("/api/review-docx", { method: "POST", body: form, signal });
     if (!response.ok) throw new Error(await errorDetail(response));
-    const payload = (await response.json()) as ReviewCandidate[] | JobAccepted;
-    if (Array.isArray(payload)) return payload;
-    const result = await waitForJob(payload, undefined, onProgress);
-    return result.json<ReviewCandidate[]>();
+    const payload = await response.json();
+    if (Array.isArray(payload)) return { proposals: payload };
+    if (payload.analysis) return payload;
+    const result = await waitForJob(payload as JobAccepted, signal, onProgress);
+    const reviewed = await result.json<
+        ReviewCandidate[] | { proposals: ReviewCandidate[]; analysis: ReviewAnalysis }
+    >();
+    return Array.isArray(reviewed) ? { proposals: reviewed } : reviewed;
 }
 
 export async function applyReviewDecisions(
     file: File,
     proposals: DocxReviewProposal[],
     sessionId?: string,
+    context?: ReviewTypeContext,
 ): Promise<Blob> {
     const form = new FormData();
+    appendReviewContext(form, context);
     if (sessionId) {
         form.append("session_id", sessionId);
         form.append("filename", file.name);
@@ -115,8 +126,10 @@ export async function locateManualReviewSelection(
     selection: ReviewTextSelection,
     label: string,
     sessionId?: string,
+    context?: ReviewTypeContext,
 ): Promise<ReviewCandidate> {
     const form = new FormData();
+    appendReviewContext(form, context);
     if (sessionId) {
         form.append("session_id", sessionId);
         form.append("filename", file.name);
@@ -141,8 +154,10 @@ export async function searchReviewText(
     text: string,
     label: string,
     sessionId?: string,
+    context?: ReviewTypeContext,
 ): Promise<ReviewCandidate[]> {
     const form = new FormData();
+    appendReviewContext(form, context);
     if (sessionId) {
         form.append("session_id", sessionId);
     } else {

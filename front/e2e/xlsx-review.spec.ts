@@ -171,7 +171,13 @@ async function workbookForPrint() {
     return zip.generateAsync({ type: "nodebuffer" });
 }
 
-test.beforeEach(async ({ context }) => {
+test.beforeEach(async ({ context, page }) => {
+    await page.addLocatorHandler(
+        page.getByRole("button", { name: "Закрыть инструкцию" }),
+        async () => {
+            await page.getByRole("button", { name: "Закрыть инструкцию" }).click();
+        },
+    );
     await context.addInitScript(() => {
         const paint = CanvasRenderingContext2D.prototype.fillText;
         CanvasRenderingContext2D.prototype.fillText = function (text, x, y, maxWidth) {
@@ -346,6 +352,53 @@ test("Excel accepts identical names on every sheet as one decision and collapses
                 await output.file(`xl/worksheets/sheet${index}.xml`)!.async("text"),
             ),
         ).toContain("[PERSON_1]");
+});
+
+test("поиск в Excel находит без учёта регистра, центрирует ячейку и маскирует все совпадения выбранным типом", async ({
+    page,
+}) => {
+    let initialReviewPending = true;
+    await page.route("**/api/review-xlsx", async (route) => {
+        const body = route.request().postData() ?? "";
+        if (initialReviewPending && body.includes('name="async_review"')) {
+            initialReviewPending = false;
+            await route.fulfill({
+                status: 200,
+                contentType: "application/json",
+                body: JSON.stringify({
+                    proposals: [],
+                    sheets: [{ name: "Контакты", row_count: 2, column_count: 5, cells: [] }],
+                }),
+            });
+            return;
+        }
+        await route.continue();
+    });
+    await page.goto("/");
+    await page.getByRole("tab", { name: /Excel/ }).click();
+    await page.locator('input[type="file"][accept*=".xlsx"]').setInputFiles({
+        name: "search.xlsx",
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        buffer: await sampleWorkbook(),
+    });
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await expect(page.getByRole("tab", { name: "Шаг 2", exact: true })).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+
+    const searchToggle = page.getByRole("button", { name: "Поиск по документу" });
+    await searchToggle.click();
+    await page.getByRole("textbox", { name: "Искать текст по книге Excel" }).fill("ким ян сан");
+    await page.getByRole("button", { name: /Тип найденных совпадений/ }).click();
+    await page.getByRole("menuitemradio", { name: "Организации" }).click();
+    await page.getByRole("button", { name: "Найти", exact: true }).click();
+    await expect(page.locator('[data-search-cell="A2"]')).toBeVisible();
+    await expect(page.getByRole("button", { name: /Контакты!A2/ })).toBeVisible();
+    await expect(searchToggle).toHaveAttribute("aria-expanded", "false");
+    await page.getByRole("button", { name: "Маскировать все совпадения (1)" }).click();
+    await expect(page.getByText("Добавлено и принято совпадений: 1.")).toBeVisible();
+    await expect(page.locator(".review-accepted-stack")).toContainText("1");
 });
 
 test("Excel keeps three steps, edits a full name, and restores numeric cells", async ({ page }) => {

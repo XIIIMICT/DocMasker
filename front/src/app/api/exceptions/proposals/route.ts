@@ -5,10 +5,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { sendExceptionProposal } from "@/shared/auth/admin-notifications";
 import { appOrigin, sessionCookieName } from "@/shared/auth/telegram";
+import { validExceptionSender } from "@/shared/exception-sender";
 
 export const dynamic = "force-dynamic";
 
-const MAX_BODY_BYTES = 4_096;
+const MAX_BODY_BYTES = 8_192;
 const COOLDOWN_MS = 30_000;
 const recentRequests = new Map<string, number>();
 
@@ -17,6 +18,8 @@ type RequestBody = {
     label?: unknown;
     policy?: unknown;
     reason?: unknown;
+    sender_name?: unknown;
+    sender_email?: unknown;
 };
 
 function cleanText(value: string): string {
@@ -92,6 +95,8 @@ export async function POST(request: NextRequest) {
     const reason = typeof body?.reason === "string" ? cleanText(body.reason) : "";
     const label = typeof body?.label === "string" ? body.label : "";
     const policy = body?.policy;
+    const sender_name = typeof body?.sender_name === "string" ? cleanText(body.sender_name) : "";
+    const sender_email = typeof body?.sender_email === "string" ? body.sender_email.trim() : "";
     const labelInfo = LABEL_CATALOGUE.find((item) => item.id === label);
 
     if (
@@ -101,11 +106,12 @@ export async function POST(request: NextRequest) {
         reason.length < 3 ||
         reason.length > 500 ||
         !labelInfo ||
+        !validExceptionSender(sender_name, sender_email) ||
         label !== "organization" ||
         (policy !== "always_mask" && policy !== "never_mask")
     ) {
         return NextResponse.json(
-            { error: "Проверьте фрагмент, тип, правило и причину." },
+            { error: "Проверьте ФИО, email, фрагмент, тип, правило и причину." },
             { status: 400, headers: responseHeaders },
         );
     }
@@ -117,6 +123,8 @@ export async function POST(request: NextRequest) {
             labelTitle: labelInfo.title,
             policy,
             reason,
+            sender_name,
+            sender_email,
         });
         return NextResponse.json(
             { ok: true, email_sent: result.emailSent, telegram_sent: result.telegramSent },

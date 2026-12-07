@@ -63,3 +63,32 @@ even after human confirmation.
   `front/e2e/xlsx-money.smoke.spec.ts`, frontend money-review unit tests.
 - Dependency: shared `back/src/masking/money.py` from the preceding Word MVP.
   Word coordinates and runs are not reused.
+
+## Excel: complete monetary masking and recovery cycle
+
+**Requested:** opt-in amount analysis, independent explicit decisions, masked
+XLSX, separate YAML and restoration, including VAT, summary and chart workbooks.
+
+**Implemented:** new-file opt-in is off. Only accepted occurrences are exported.
+The server recomputes source-bound decisions and rejects stale, pending,
+forged or overlapping ranges atomically. Preflight explains dependency changes
+and possible duplicate values. Supported dependent calculations are hidden;
+summary/chart output uses open amounts and an explicit open-only title.
+Independent package parts are preserved; opaque dependencies block export.
+
+**Recovery:** separate keys restore values/types, formats, supported formulas
+and chart relationships. Keys bind the exact downloaded XLSX; editing or
+re-saving it invalidates that binding. Keep the untouched download for recovery.
+The original workbook is not embedded wholesale in the keys.
+
+**Limits:** bounded formula subset, not a universal spreadsheet engine; affected
+charts are open-only snapshots. Worksheet names are not masked yet. See the
+canonical [support/refusal and coverage tables](XLSX_MONEY_EXPORT.md). Actual
+verification results are recorded in the delivery report.
+
+## Choosing attributes before analysis
+
+The unified selector now controls monetary opt-in alongside the other types
+for both formats. It does not confirm findings or change monetary dependency
+safety. See [attribute selection](REVIEW_TYPE_SELECTION.md) for defaults,
+independent variants, exact-pair recovery and technical chart-patch boundaries.

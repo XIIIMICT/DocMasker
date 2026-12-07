@@ -1275,6 +1275,10 @@ html {
     padding: 0;
 }
 
+.docx-review__sidebar-card--start {
+    overflow-y: auto;
+}
+
 .docx-review__document-toolbar,
 .docx-review__list-head {
     display: flex;

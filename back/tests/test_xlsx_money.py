@@ -209,7 +209,19 @@ def parts(data):
         return {name: archive.read(name) for name in archive.namelist()}
 
 
-def test_money_decisions_cannot_reach_masks_or_yaml_even_directly():
+def test_money_decisions_cannot_reach_masks_or_yaml_even_directly(monkeypatch):
+    from datetime import UTC, datetime, timezone
+    from types import SimpleNamespace
+
+    from openpyxl.writer import excel
+
+    class FixedDateTime(datetime):
+        @classmethod
+        def now(cls, tz=None) -> Self:
+            value = cls(2026, 1, 1, tzinfo=UTC)
+            return value.astimezone(tz) if tz else value.replace(tzinfo=None)
+
+    monkeypatch.setattr(excel, "datetime", SimpleNamespace(datetime=FixedDateTime, timezone=timezone))
     source = book([["ФИО", "Цена, руб."], ["Иванов Иван Иванович", 1250]])
     digest = hashlib.sha256(source).hexdigest()
     masker = RuleBasedMasker()

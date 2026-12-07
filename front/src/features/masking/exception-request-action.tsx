@@ -3,6 +3,8 @@
 import { Button, Checkbox, Chip, Dropdown, Input, Label, Modal } from "@heroui/react";
 import { useId, useState } from "react";
 
+import { validExceptionSender } from "@/shared/exception-sender";
+
 type Policy = "always_mask" | "never_mask";
 
 const POLICIES: Record<Policy, string> = {
@@ -22,14 +24,19 @@ export function ExceptionRequestAction({
     const [open, setOpen] = useState(false);
     const [policy, setPolicy] = useState<Policy | null>(null);
     const [reason, setReason] = useState("");
+    const [senderName, setSenderName] = useState("");
+    const [senderEmail, setSenderEmail] = useState("");
     const [consent, setConsent] = useState(false);
     const [busy, setBusy] = useState(false);
     const [message, setMessage] = useState<string | null>(null);
     const [error, setError] = useState<string | null>(null);
     const reasonId = useId();
+    const nameId = useId();
+    const emailId = useId();
+    const senderValid = validExceptionSender(senderName, senderEmail.trim());
 
     async function submit() {
-        if (!policy || !consent || reason.trim().length < 3 || busy) return;
+        if (!policy || !consent || !senderValid || reason.trim().length < 3 || busy) return;
         setBusy(true);
         setError(null);
         try {
@@ -41,20 +48,31 @@ export function ExceptionRequestAction({
                     label,
                     policy,
                     reason: reason.trim(),
+                    sender_name: senderName.trim(),
+                    sender_email: senderEmail.trim(),
                 }),
                 cache: "no-store",
             });
-            if (!response.ok) throw new Error("Не удалось передать запрос администратору.");
-            const result = (await response.json()) as { email_sent?: boolean };
+            const result = (await response.json()) as {
+                email_sent?: boolean;
+                telegram_sent?: boolean;
+                error?: string;
+            };
+            if (!response.ok || (!result.email_sent && !result.telegram_sent))
+                throw new Error(result.error ?? "Не удалось передать запрос администратору.");
             setMessage(
-                result.email_sent
+                result.email_sent && result.telegram_sent
                     ? "Запрос передан администратору в Telegram и по почте."
-                    : "Запрос передан администратору в Telegram.",
+                    : result.email_sent
+                      ? "Запрос передан администратору по почте."
+                      : "Запрос передан администратору в Telegram.",
             );
             setOpen(false);
             setReason("");
             setPolicy(null);
             setConsent(false);
+            setSenderName("");
+            setSenderEmail("");
         } catch (submitError) {
             setError(
                 submitError instanceof Error
@@ -97,6 +115,31 @@ export function ExceptionRequestAction({
                                     <p className="font-medium [overflow-wrap:anywhere]">{value}</p>
                                     <p className="text-muted text-sm">Тип данных: {labelTitle}</p>
                                 </div>
+                                <div className="flex flex-col gap-1">
+                                    <Label htmlFor={nameId}>ФИО сотрудника</Label>
+                                    <Input
+                                        id={nameId}
+                                        value={senderName}
+                                        maxLength={160}
+                                        autoComplete="name"
+                                        required
+                                        placeholder="Иванов Иван Иванович"
+                                        onChange={(event) => setSenderName(event.target.value)}
+                                    />
+                                </div>
+                                <div className="flex flex-col gap-1">
+                                    <Label htmlFor={emailId}>Email</Label>
+                                    <Input
+                                        id={emailId}
+                                        type="email"
+                                        value={senderEmail}
+                                        maxLength={254}
+                                        autoComplete="email"
+                                        required
+                                        placeholder="employee@example.test"
+                                        onChange={(event) => setSenderEmail(event.target.value)}
+                                    />
+                                </div>
                                 <Dropdown>
                                     <Button variant="secondary" aria-label="Правило для словаря">
                                         {policy ? POLICIES[policy] : "Выберите правило"}
@@ -138,17 +181,18 @@ export function ExceptionRequestAction({
                                             <Checkbox.Indicator />
                                         </Checkbox.Control>
                                         <Label>
-                                            Я согласен отправить этот фрагмент, его тип и причину
-                                            администратору
+                                            Я согласен отправить мои ФИО и email, этот фрагмент, его
+                                            тип и причину администратору
                                         </Label>
                                     </Checkbox.Content>
                                 </Checkbox>
                                 <p className="text-muted text-sm">
-                                    Фрагмент, тип и причина уйдут администратору через Telegram и
-                                    настроенную служебную почту; эти каналы могут хранить сообщение.
-                                    Документ, имя файла и контекст не отправляются. Запрос не меняет
-                                    словарь автоматически. После одобрения администратор внесёт
-                                    правило в закрытую конфигурацию и перезапустит сервер.
+                                    ФИО, email, фрагмент, тип и причина уйдут администратору через
+                                    Telegram и настроенную служебную почту; эти каналы могут хранить
+                                    сообщение. Документ, имя файла и контекст не отправляются.
+                                    Запрос не меняет словарь автоматически. После одобрения
+                                    администратор внесёт правило в закрытую конфигурацию и
+                                    перезапустит сервер.
                                 </p>
                                 {error ? (
                                     <p className="text-danger text-sm" role="alert">
@@ -163,7 +207,11 @@ export function ExceptionRequestAction({
                                 <Button
                                     variant="primary"
                                     isDisabled={
-                                        busy || !policy || !consent || reason.trim().length < 3
+                                        busy ||
+                                        !policy ||
+                                        !consent ||
+                                        !senderValid ||
+                                        reason.trim().length < 3
                                     }
                                     onPress={() => void submit()}
                                 >

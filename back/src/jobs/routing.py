@@ -167,7 +167,12 @@ def enqueue_from_path(
 
 
 def enqueue_docx_review(
-    *, input_bytes: bytes, filename: str, include_amounts: bool, paragraph_count: int = 0
+    *,
+    input_bytes: bytes,
+    filename: str,
+    include_amounts: bool,
+    paragraph_count: int = 0,
+    selected_types: tuple[str, ...] | None = None,
 ) -> JobAccepted:
     """Queue candidate detection without applying any document changes."""
     from .cache import fingerprint_for
@@ -175,14 +180,15 @@ def enqueue_docx_review(
     fingerprint = fingerprint_for(
         "review_docx",
         input_bytes=input_bytes,
-        keys_bytes=str(include_amounts).encode("ascii"),
+        keys_bytes=json.dumps({"include_amounts": include_amounts, "selected_types": selected_types}).encode("ascii"),
         filename=filename,
     )
     return _enqueue(
         "review_docx",
         fingerprint=fingerprint,
         keys_bytes=json.dumps(
-            {"include_amounts": include_amounts, "paragraph_count": paragraph_count}, separators=(",", ":")
+            {"include_amounts": include_amounts, "paragraph_count": paragraph_count, "selected_types": selected_types},
+            separators=(",", ":"),
         ).encode("ascii"),
         filename=filename,
         write_input=lambda store, job_id: store.write(job_id, "input", input_bytes),

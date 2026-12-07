@@ -1,6 +1,12 @@
 # XLSX money review MVP
 
-This is read-only review inside the existing openpyxl XLSX pipeline. DOCX money
+This document records the initial read-only detection/review phase. The current
+opt-in export and recovery extension is specified in
+[XLSX money export](XLSX_MONEY_EXPORT.md); it supersedes the read-only UI and
+export-isolation statements below when an explicit monetary export payload is
+supplied. With no accepted money, the old exporter remains unchanged.
+
+The original phase is read-only review inside the existing openpyxl XLSX pipeline. DOCX money
 coordinates, paragraph containers and runs are not reused. Only the tested
 `detect_money` text parser is shared. Excel supports `.xlsx` only; no macros,
 `.xls`/`.xlsm`, OCR, external requests or formula evaluation are added.

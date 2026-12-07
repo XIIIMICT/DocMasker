@@ -1,4 +1,5 @@
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
+import type { ReviewAnalysis } from "@/shared/api/review-types";
 
 import type { TextRange } from "./corrections";
 import type { MoneyReview } from "./xlsx-money-review";
@@ -52,6 +53,7 @@ export type SheetPreview = {
     cells: PreviewCell[];
 };
 export type ReviewResponse = {
+    analysis?: ReviewAnalysis;
     proposals: XlsxProposal[];
     sheets: SheetPreview[];
     money_review?: MoneyReview;

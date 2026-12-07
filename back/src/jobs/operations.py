@@ -29,6 +29,8 @@ from src.masking.ooxml.manifest import (
     build_mask_manifest,
     build_unmask_manifest,
 )
+from src.masking.review_types import analysis_context
+from src.masking.review_types import selected_types as validate_selected_types
 from src.masking.rule_based import get_masker
 from src.masking.schemas import MaskRequest, ReviewDecision, UnmaskRequest, XlsxReviewAssignment
 from src.masking.service import mask_document, mask_stats, unmask_document
@@ -163,30 +165,49 @@ def execute(
             parsed_options = {"include_amounts": review_options == "True", "paragraph_count": 0}
         include_amounts = bool(parsed_options.get("include_amounts", False))
         paragraph_count = int(parsed_options.get("paragraph_count", 0))
+        labels = (
+            validate_selected_types("docx", parsed_options["selected_types"])
+            if parsed_options.get("selected_types") is not None
+            else None
+        )
         proposals, _coverage = review_docx_in_memory(
             data,
             masker,
             include_amounts=include_amounts,
+            selected_types=labels,
             paragraph_count=paragraph_count,
             progress=lambda value: progress("detection", 20 + int(value * 0.7)),
         )
         check()
         progress("archive", 95)
-        return {"review.json": json.dumps(proposals, ensure_ascii=False).encode("utf-8")}
+        payload = (
+            {"proposals": proposals, "analysis": analysis_context(data, "docx", labels)}
+            if labels is not None
+            else proposals
+        )
+        return {"review.json": json.dumps(payload, ensure_ascii=False).encode("utf-8")}
 
     if kind == "apply_review":
         data = safe_read("input")
         try:
             validate_docx_package(data, upload_limits())
+            metadata = json.loads(safe_read("keys"))
+            labels = validate_selected_types("docx", metadata["selected_types"]) if isinstance(metadata, dict) else None
+            analysis_id = metadata.get("analysis_id") if isinstance(metadata, dict) else None
             decisions = [
-                item.model_dump() for item in TypeAdapter(list[ReviewDecision]).validate_json(safe_read("keys"))
+                item.model_dump()
+                for item in TypeAdapter(list[ReviewDecision]).validate_python(
+                    metadata["decisions"] if isinstance(metadata, dict) else metadata
+                )
             ]
         except Exception as error:
             raise JobExecutionError("invalid_input") from error
         check()
         progress("rewrite", 60)
         try:
-            masked_bytes, entities, keys, coverage = apply_docx_review_in_memory(data, decisions, MaskKeys())
+            masked_bytes, entities, keys, coverage = apply_docx_review_in_memory(
+                data, decisions, MaskKeys(), selected_types=labels, analysis_id=analysis_id
+            )
         except Exception as error:
             raise JobExecutionError("invalid_input") from error
         check()
@@ -216,7 +237,21 @@ def execute(
     if kind == "review_xlsx":
         data = safe_read("input")
         try:
-            assignments = TypeAdapter(list[XlsxReviewAssignment]).validate_json(safe_read("keys"))
+            metadata = json.loads(safe_read("keys"))
+            # Retain queued jobs from before the optional-money setting.
+            include_amounts = True
+            labels = None
+            if isinstance(metadata, dict):
+                labels = (
+                    validate_selected_types("xlsx", metadata["selected_types"])
+                    if metadata.get("selected_types") is not None
+                    else None
+                )
+                include_amounts = metadata["include_amounts"]
+                if type(include_amounts) is not bool:
+                    raise ValueError("Invalid review option")  # noqa: TRY301 - classified below
+                metadata = metadata["assignments"]
+            assignments = TypeAdapter(list[XlsxReviewAssignment]).validate_python(metadata)
         except Exception as error:
             raise JobExecutionError("invalid_input") from error
         check()
@@ -227,6 +262,8 @@ def execute(
                 masker,
                 assignments,
                 progress=lambda value: progress("detection", 20 + int(value * 0.7)),
+                include_amounts=include_amounts,
+                selected_types=labels,
             )
         except Exception as error:
             raise JobExecutionError("invalid_package") from error
@@ -247,7 +284,7 @@ def execute(
             raise JobExecutionError("invalid_keys") from error
         check()
         progress("detection", 40)
-        restored, unused, coverage = unmask_docx_in_memory(data, placeholders)
+        restored, unused, coverage = unmask_docx_in_memory(data, placeholders, keys_yaml=keys_yaml)
         check()
         progress("rewrite", 80)
         name = safe_read("name").decode("utf-8") or "document.docx"

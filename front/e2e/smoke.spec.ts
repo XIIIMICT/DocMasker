@@ -10,7 +10,13 @@ const SAMPLE_DOCX = fileURLToPath(new URL("./fixtures/sample.docx", import.meta.
 /** The same fixture already masked: `Контакты: [PERSON_1], тел [PHONE_1].` */
 const SAMPLE_MASKED_DOCX = fileURLToPath(new URL("./fixtures/sample-masked.docx", import.meta.url));
 
-test.beforeEach(async ({ context }) => {
+test.beforeEach(async ({ context, page }) => {
+    await page.addLocatorHandler(
+        page.getByRole("button", { name: "Закрыть инструкцию" }),
+        async () => {
+            await page.getByRole("button", { name: "Закрыть инструкцию" }).click();
+        },
+    );
     if (process.env.AUTH_ACCESS_MODE !== "temporary") return;
     const origin = process.env.AUTH_APP_ORIGIN;
     if (!origin) throw new Error("AUTH_APP_ORIGIN is required for temporary local browser checks");
@@ -58,6 +64,48 @@ test("чекбокс сумм различим на светлой карточ�
     });
     expect(colors.border).not.toBe(colors.background);
     expect(colors.border).not.toBe("rgba(0, 0, 0, 0)");
+});
+
+test("суммы DOCX находятся в тексте и таблице и скрываются после принятия", async ({ page }) => {
+    const JSZip = (await import("jszip")).default;
+    const archive = await JSZip.loadAsync(await readFile(SAMPLE_DOCX));
+    const sourceXml = await archive.file("word/document.xml")!.async("string");
+    const amountParagraph =
+        "Сумма: 150 000 руб. (сто пятьдесят тысяч рублей). Сумма без НДС 1 000 руб.; НДС сверху 20% — 200 руб.";
+    const cell = (value: string) => `<w:tc><w:p><w:r><w:t>${value}</w:t></w:r></w:p></w:tc>`;
+    const row = (values: string[]) => `<w:tr>${values.map(cell).join("")}</w:tr>`;
+    const table = `<w:tbl>${row(["Количество", "Цена за ед., руб.", "НДС, руб.", "Итого, руб."])}${row(["2", "1 000", "400", "2 400"])}</w:tbl>`;
+    const additions = `<w:p><w:r><w:t xml:space="preserve">${amountParagraph}</w:t></w:r></w:p>${table}`;
+    archive.file("word/document.xml", sourceXml.replace("</w:body>", `${additions}</w:body>`));
+
+    await page.goto("/");
+    await page.setInputFiles('input[type="file"][accept*=".docx"]', {
+        name: "synthetic-money-review.docx",
+        mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        buffer: Buffer.from(await archive.generateAsync({ type: "nodebuffer" })),
+    });
+    const amountCheckbox = page.getByRole("checkbox", { name: "Суммы" });
+    await page.getByText("Суммы", { exact: true }).click();
+    await expect(amountCheckbox).toBeChecked();
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+
+    const amounts = page.locator(".review-card--amount");
+    await expect(amounts).toHaveCount(6, { timeout: 15000 });
+    const pairedAmount = amounts.filter({ hasText: "сто пятьдесят тысяч рублей" });
+    await pairedAmount.locator(".review-card__select").click();
+    await expect(pairedAmount).toContainText("цифры и пропись совпадают");
+    const vatAmount = amounts.filter({ hasText: "200 руб." });
+    await vatAmount.locator(".review-card__select").click();
+    await expect(vatAmount).toContainText("проверьте, можно ли восстановить её расчётом");
+    await page.getByRole("button", { name: "Принять оставшиеся предложения" }).click();
+    await expect(page.getByRole("heading", { name: "Результат готов" })).toBeVisible();
+    const resultPreview = page.locator(".docx-review__document");
+    await expect(resultPreview).toContainText("[AMOUNT_", { timeout: 15000 });
+    const resultText = await resultPreview.innerText();
+    expect(resultText).not.toContain("150 000 руб.");
+    expect(resultText).not.toContain("200 руб.");
+    expect(resultText).not.toContain("1 000");
+    expect(resultText).not.toContain("2 400");
 });
 
 test("Info сворачивает подсказку в шапку и открывает её повторно", async ({ page }) => {
@@ -1313,6 +1361,9 @@ test("изменённые границы ФИО синхронизируютс�
     await activeName.getByRole("button", { name: "Изменить фрагмент" }).click();
     await activeName.getByRole("button", { name: "+ слово слева" }).click();
     await expect(activeName).toContainText("Контракт Иван Петров");
+    await expect(activeName).toHaveClass(/review-card--pending/);
+    await expect(activeName.getByRole("button", { name: "Принять" })).toBeVisible();
+    await expect(page.locator(".review-card--accepted")).toHaveCount(0);
     await activeName.getByRole("button", { name: "Принять" }).click();
     await expect(
         page.locator(".review-card--pending").filter({ hasText: "Контракт Иван Петров" }),

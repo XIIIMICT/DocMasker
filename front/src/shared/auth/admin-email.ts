@@ -68,13 +68,15 @@ export async function sendAdminApprovalEmail(identity: TelegramIdentity): Promis
     }
 }
 
-export async function sendExceptionProposalEmail(proposal: {
-    requestId: string;
-    value: string;
-    labelTitle: string;
-    policyTitle: string;
-    reason: string;
-}): Promise<boolean> {
+export async function sendExceptionProposalEmail(
+    proposal: ExceptionSender & {
+        requestId: string;
+        value: string;
+        labelTitle: string;
+        policyTitle: string;
+        reason: string;
+    },
+): Promise<boolean> {
     const config = mailConfig();
     if (!config) return false;
 
@@ -95,6 +97,7 @@ export async function sendExceptionProposalEmail(proposal: {
             subject: `Каштанка: запрос правила словаря ${proposal.requestId}`,
             text: [
                 `Запрос: ${proposal.requestId}`,
+                ...exceptionSenderLines(proposal),
                 `Предложенный фрагмент: ${proposal.value}`,
                 `Тип: ${proposal.labelTitle}`,
                 `Правило: ${proposal.policyTitle}`,
@@ -109,3 +112,4 @@ export async function sendExceptionProposalEmail(proposal: {
         transporter.close();
     }
 }
+import { exceptionSenderLines, type ExceptionSender } from "../exception-sender";

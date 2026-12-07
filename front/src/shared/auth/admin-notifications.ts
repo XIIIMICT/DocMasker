@@ -1,3 +1,4 @@
+import { exceptionSenderLines, type ExceptionSender } from "../exception-sender";
 import { sendAdminApprovalEmail, sendExceptionProposalEmail } from "./admin-email";
 import type { TelegramIdentity } from "./telegram";
 
@@ -50,18 +51,21 @@ export async function sendAdminApproval(
     return { emailSent: email.status === "fulfilled" && email.value };
 }
 
-export async function sendExceptionProposal(proposal: {
-    requestId: string;
-    value: string;
-    labelTitle: string;
-    policy: "always_mask" | "never_mask";
-    reason: string;
-}): Promise<{ emailSent: boolean; telegramSent: boolean }> {
+export async function sendExceptionProposal(
+    proposal: ExceptionSender & {
+        requestId: string;
+        value: string;
+        labelTitle: string;
+        policy: "always_mask" | "never_mask";
+        reason: string;
+    },
+): Promise<{ emailSent: boolean; telegramSent: boolean }> {
     const adminId = required("TELEGRAM_ADMIN_ID");
     if (!/^\d{5,20}$/.test(adminId)) throw new Error("Invalid TELEGRAM_ADMIN_ID");
     const policyTitle = proposal.policy === "always_mask" ? "Всегда маскировать" : "Не маскировать";
     const text = [
         `Запрос правила словаря · ${proposal.requestId}`,
+        ...exceptionSenderLines(proposal),
         `Фрагмент: ${proposal.value}`,
         `Тип: ${proposal.labelTitle}`,
         `Правило: ${policyTitle}`,

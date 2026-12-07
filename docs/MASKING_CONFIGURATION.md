@@ -173,9 +173,11 @@ with file contents, so cached results are invalidated.
 Operators may use **Предложить в словарь** on an organization proposal card in
 DOCX or XLSX. Other labels are excluded so personal identifiers cannot be
 submitted to the global dictionary. The operator chooses one of the two
-distinct rule meanings (`always_mask` or `never_mask`), gives a reason, and
-explicitly consents to send only that selected organization name, its type and
-reason to the administrator. The document, filename and surrounding text are
+distinct rule meanings (`always_mask` or `never_mask`), gives a reason and
+required self-reported employee full name/email, and explicitly consents to send
+those contact details with the selected organization name, type and reason.
+These contacts are not verified employee credentials and are not persisted by
+the form. Both notification bodies include the self-reported sender block. The document, filename and surrounding text are
 not sent. The request is delivered through the configured
 Telegram bot and optionally SMTP; the app does not keep a request queue or
 change configuration. The administrator reviews the notification and, if

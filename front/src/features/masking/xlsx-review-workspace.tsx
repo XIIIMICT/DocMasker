@@ -1,25 +1,51 @@
 "use client";
 
-import { Button, Card, Chip, Label, ProgressBar, Spinner, Tabs } from "@heroui/react";
-import { EditPencil } from "iconoir-react";
+import {
+    Button,
+    Card,
+    Chip,
+    Dropdown,
+    Input,
+    Label,
+    ProgressBar,
+    Spinner,
+    Tabs,
+} from "@heroui/react";
+import { EditPencil, NavArrowDown, Search } from "iconoir-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { createReviewSession } from "@/shared/api/docx-review";
 import { waitForJob, type JobAccepted, type JobStatus } from "@/shared/api/jobs";
+import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { unpackMaskArchive, type MaskedBundle } from "@/shared/api/mask-archive";
+import { searchXlsxText, type XlsxSearchHit } from "@/shared/api/xlsx-review";
 
 import { AcceptedProposalsToggle } from "./accepted-proposals-toggle";
+import { AppliedTypesSummary } from "./applied-types-summary";
 import type { TextRange } from "./corrections";
 import { ExceptionRequestAction } from "./exception-request-action";
+import { conflictingIds } from "./review-conflicts";
 import { openReviewEmail } from "./review-email";
+import { ReviewPreparationProgress } from "./review-preparation-progress";
 import { ReviewQualitySummary } from "./review-quality-summary";
 import { ReviewResultActions } from "./review-result-actions";
-import { XlsxMoneyReview, moneyPreviewProposal, type MoneyItem } from "./xlsx-money-review";
+import { ReviewTypePicker } from "./review-type-picker";
+import { XlsxMoneyImpact, type MoneyImpact } from "./xlsx-money-impact";
+import {
+    XlsxMoneyReview,
+    XlsxMoneyBulkAction,
+    XlsxMoneySelection,
+    moneyPreviewProposal,
+    type MoneyItem,
+    type MoneyExportReview,
+} from "./xlsx-money-review";
 import { XlsxPreviewPane } from "./xlsx-preview-pane";
 import { printXlsx } from "./xlsx-print";
 import { XlsxRangeEditor } from "./xlsx-range-editor";
 import {
     axisTitle,
     cellKey,
+    columnName,
     proposalLabel,
     sameAxis,
     targetContains,
@@ -34,7 +60,7 @@ import {
 } from "./xlsx-review-data";
 
 type Step = "1" | "2" | "3";
-type Download = { bundle: MaskedBundle; archive: Blob };
+type Download = { bundle: MaskedBundle; archive: Blob; keysText: string };
 type ProposalCard = { item: Proposal; number: number };
 type StepJump = { from: number; to: number; id: number };
 type DisplayPreview = {
@@ -60,7 +86,16 @@ function downloadBlob(blob: Blob, filename: string) {
     window.setTimeout(() => URL.revokeObjectURL(url), 0);
 }
 
-async function postWorkbook(
+class WorkbookRequestError extends Error {
+    constructor(
+        message: string,
+        readonly status: number,
+    ) {
+        super(message);
+    }
+}
+
+async function postWorkbookRequest(
     path: string,
     file: File,
     signal: AbortSignal,
@@ -72,16 +107,35 @@ async function postWorkbook(
         masked?: boolean;
         decorate?: boolean;
         asyncReview?: boolean;
+        includeAmounts?: boolean;
+        moneyReview?: MoneyExportReview;
+        selectedTypes?: string[];
+        analysisId?: string;
     } = {},
+    sessionId?: string,
 ): Promise<Response> {
     const form = new FormData();
-    form.append("file", file, file.name);
-    const { decisions, assignments, preview, masked, decorate, asyncReview } = options;
+    if (sessionId) {
+        form.append("session_id", sessionId);
+        form.append("filename", file.name);
+    } else {
+        form.append("file", file, file.name);
+    }
+    const { decisions, assignments, preview, masked, decorate, asyncReview, includeAmounts } =
+        options;
+    if (options.selectedTypes !== undefined)
+        form.append("selected_types", JSON.stringify(options.selectedTypes));
+    if (options.analysisId) form.append("analysis_id", options.analysisId);
     if (assignments?.length) form.append("assignments", JSON.stringify(assignments));
     if (preview) form.append("preview", "true");
     if (masked) form.append("masked", "true");
     if (decorate === false) form.append("decorate", "false");
     if (asyncReview) form.append("async_review", "true");
+    if (includeAmounts !== undefined) form.append("include_amounts", String(includeAmounts));
+    if (options.moneyReview) {
+        form.append("money_review", JSON.stringify(options.moneyReview));
+        if (includeAmounts === undefined) form.append("include_amounts", "true");
+    }
     if (decisions) {
         form.append(
             "decisions",
@@ -90,7 +144,15 @@ async function postWorkbook(
     }
     const response = await fetch(path, { method: "POST", body: form, signal });
     if (!response.ok) {
-        throw new Error((await response.json().catch(() => null))?.detail ?? failureMessage);
+        if (response.status === 413) {
+            throw new Error(
+                "Запрос превышает лимит сервера (413). Попробуйте уменьшить книгу или обратитесь к администратору.",
+            );
+        }
+        throw new WorkbookRequestError(
+            (await response.json().catch(() => null))?.detail ?? failureMessage,
+            response.status,
+        );
     }
     return response;
 }
@@ -105,7 +167,12 @@ export function XlsxReviewWorkspace({
     const [step, setStep] = useState<Step>("1");
     const [moneyPanel, setMoneyPanel] = useState(false);
     const [moneyDecisions, setMoneyDecisions] = useState<Record<string, Decision>>({});
+    const [impact, setImpact] = useState<{ version: string; report: MoneyImpact } | null>(null);
+    const [impactError, setImpactError] = useState<string | null>(null);
+    const [impactRetry, setImpactRetry] = useState(0);
+    const [impactAcknowledged, setImpactAcknowledged] = useState(false);
     const [selectedMoney, setSelectedMoney] = useState<MoneyItem | null>(null);
+    const [moneyNavigation, setMoneyNavigation] = useState(0);
     const [review, setReview] = useState<ReviewResponse | null>(null);
     const [initialSheets, setInitialSheets] = useState<SheetPreview[]>([]);
     const [sourceLoading, setSourceLoading] = useState(true);
@@ -131,9 +198,19 @@ export function XlsxReviewWorkspace({
     const [editingId, setEditingId] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [jobProgress, setJobProgress] = useState<JobStatus | null>(null);
+    const [selectedTypes, setSelectedTypes] = useState<string[]>();
+    const includeAmounts = selectedTypes?.includes("amount") ?? false;
     const [error, setError] = useState<string | null>(null);
     const [download, setDownload] = useState<Download | null>(null);
+    const [searchExpanded, setSearchExpanded] = useState(false);
+    const [searchText, setSearchText] = useState("");
+    const [searchLabel, setSearchLabel] = useState("person");
+    const [searchHits, setSearchHits] = useState<XlsxSearchHit[]>([]);
+    const [selectedSearchHit, setSelectedSearchHit] = useState<XlsxSearchHit | null>(null);
+    const [searchBusy, setSearchBusy] = useState(false);
+    const [searchMessage, setSearchMessage] = useState("");
     const request = useRef<AbortController | null>(null);
+    const reviewSessionId = useRef<string | null>(null);
     const proposalList = useRef<HTMLDivElement>(null);
     const printHost = useRef<HTMLDivElement>(null);
     const previousStep = useRef(Number(step));
@@ -153,8 +230,12 @@ export function XlsxReviewWorkspace({
     useEffect(() => {
         setStep("1");
         setReview(null);
+        setSelectedTypes(undefined);
         setMoneyPanel(false);
         setMoneyDecisions({});
+        setImpact(null);
+        setImpactAcknowledged(false);
+        setImpactError(null);
         setSelectedMoney(null);
         setInitialSheets([]);
         setSourceLoading(true);
@@ -173,9 +254,13 @@ export function XlsxReviewWorkspace({
         setSelectedId(null);
         setEditingId(null);
         setDownload(null);
+        setSearchHits([]);
+        setSelectedSearchHit(null);
+        setSearchMessage("");
         setError(null);
         setBusy(false);
         setJobProgress(null);
+        reviewSessionId.current = null;
         return () => request.current?.abort();
     }, [file]);
 
@@ -183,12 +268,22 @@ export function XlsxReviewWorkspace({
         const controller = new AbortController();
         setSourceLoading(true);
         setSourceError(null);
-        postWorkbook(
-            "/api/preview-xlsx",
-            file,
-            controller.signal,
-            "Не удалось прочитать книгу Excel.",
+        (reviewSessionId.current
+            ? Promise.resolve(reviewSessionId.current)
+            : createReviewSession(file, controller.signal)
         )
+            .then((sessionId) => {
+                if (controller.signal.aborted) throw new DOMException("Aborted", "AbortError");
+                reviewSessionId.current = sessionId;
+                return postWorkbook(
+                    "/api/preview-xlsx",
+                    file,
+                    controller.signal,
+                    "Не удалось прочитать книгу Excel.",
+                    {},
+                    sessionId,
+                );
+            })
             .then((response) => response.json() as Promise<{ sheets: SheetPreview[] }>)
             .then((data) => {
                 if (!controller.signal.aborted) {
@@ -217,14 +312,110 @@ export function XlsxReviewWorkspace({
             : null
         : (proposals.find((item) => item.id === selectedId) ?? null);
     const editing = proposals.find((item) => item.id === editingId) ?? null;
+    const moneyExport = useMemo<MoneyExportReview | undefined>(
+        () =>
+            includeAmounts && review?.money_review
+                ? {
+                      source_sha256: review.money_review.source_sha256,
+                      decisions: review.money_review.candidates.map((item) => ({
+                          id: item.id,
+                          decision: moneyDecisions[item.id] ?? "pending",
+                      })),
+                  }
+                : undefined,
+        [review, moneyDecisions, includeAmounts],
+    );
+    const conflicts = useMemo(
+        () =>
+            conflictingIds([
+                ...proposals,
+                ...(review?.money_review?.candidates ?? []).map((item) =>
+                    moneyPreviewProposal(item, moneyDecisions[item.id] ?? "pending"),
+                ),
+            ]),
+        [proposals, review, moneyDecisions],
+    );
+    const moneyPending =
+        moneyExport?.decisions.filter((item) => item.decision === "pending").length ?? 0;
+    const hasMoneyMasks =
+        moneyExport?.decisions.some((item) => item.decision === "accepted") ?? false;
+    const impactVersion = JSON.stringify([
+        assignments,
+        proposals.map(({ id, decision, range }) => [id, decision, range]),
+        moneyExport,
+    ]);
+    const currentImpact = impact?.version === impactVersion ? impact.report : null;
+    const moneyExportReady =
+        !hasMoneyMasks || (currentImpact?.status === "ready" && impactAcknowledged);
+
+    useEffect(() => {
+        setImpactAcknowledged(false);
+        setImpactError(null);
+        if (
+            !hasMoneyMasks ||
+            !moneyExport ||
+            moneyPending > 0 ||
+            proposals.some((item) => item.decision === "pending")
+        )
+            return;
+        const controller = new AbortController();
+        const prepare = async () => {
+            for (let attempt = 0; attempt < 3; attempt++) {
+                if (controller.signal.aborted) return;
+                try {
+                    const response = await postWorkbook(
+                        "/api/xlsx-money-impact",
+                        file,
+                        controller.signal,
+                        "Не удалось проверить зависимости сумм.",
+                        {
+                            decisions: proposals,
+                            assignments,
+                            moneyReview: moneyExport,
+                        },
+                        reviewSessionId.current ?? undefined,
+                    );
+                    const report = (await response.json()) as MoneyImpact;
+                    if (!controller.signal.aborted) setImpact({ version: impactVersion, report });
+                    return;
+                } catch (reason: unknown) {
+                    if (
+                        reason instanceof WorkbookRequestError &&
+                        reason.status === 429 &&
+                        attempt < 2
+                    ) {
+                        await new Promise<void>((resolve) =>
+                            window.setTimeout(resolve, 400 * (attempt + 1)),
+                        );
+                        continue;
+                    }
+                    if (!controller.signal.aborted)
+                        setImpactError(
+                            reason instanceof Error
+                                ? reason.message
+                                : "Не удалось проверить зависимости сумм.",
+                        );
+                    return;
+                }
+            }
+        };
+        const timer = window.setTimeout(() => {
+            void prepare();
+        }, 180);
+        return () => {
+            window.clearTimeout(timer);
+            controller.abort();
+        };
+    }, [file, impactVersion, impactRetry, hasMoneyMasks, moneyPending]);
     // Accepted and pending spans have identical provisional replacements.
     const previewVersion = useMemo(
         () =>
             JSON.stringify([
                 assignments,
                 proposals.map(({ id, decision, range }) => [id, decision === "rejected", range]),
+                moneyExport?.decisions.map(({ id, decision }) => [id, decision === "accepted"]),
             ]),
-        [assignments, proposals],
+        [assignments, proposals, moneyExport],
     );
     const currentPreview =
         maskedPreview?.file === file && maskedPreview.version === previewVersion
@@ -237,11 +428,12 @@ export function XlsxReviewWorkspace({
 
     const byCell = useMemo(() => {
         const grouped = new Map<string, Proposal[]>();
-        const visibleItems = moneyPanel
-            ? (review?.money_review?.candidates ?? [])
-                  .filter((item) => !item.hidden)
-                  .map((item) => moneyPreviewProposal(item, moneyDecisions[item.id] ?? "pending"))
-            : proposals;
+        const visibleItems = [
+            ...proposals,
+            ...(review?.money_review?.candidates ?? [])
+                .filter((item) => !item.hidden)
+                .map((item) => moneyPreviewProposal(item, moneyDecisions[item.id] ?? "pending")),
+        ];
         for (const item of visibleItems) {
             const key = cellKey(item.sheet, item.cell);
             const group = grouped.get(key);
@@ -290,11 +482,19 @@ export function XlsxReviewWorkspace({
         setPreviewError(null);
         const fallback = "Не удалось подготовить предпросмотр Excel.";
         const timer = window.setTimeout(() => {
-            postWorkbook("/api/apply-xlsx-review", file, controller.signal, fallback, {
-                decisions: proposals,
-                assignments,
-                preview: true,
-            })
+            postWorkbook(
+                "/api/apply-xlsx-review",
+                file,
+                controller.signal,
+                fallback,
+                {
+                    decisions: proposals,
+                    assignments,
+                    preview: true,
+                    moneyReview: moneyExport,
+                },
+                reviewSessionId.current ?? undefined,
+            )
                 .then((response) => response.json() as Promise<MaskedPreview>)
                 .then((data) => {
                     if (!controller.signal.aborted)
@@ -319,12 +519,20 @@ export function XlsxReviewWorkspace({
         setDisplayPreviewError(null);
         const fallback = "Не удалось подготовить отображение книги Excel.";
         const timer = window.setTimeout(() => {
-            postWorkbook("/api/preview-xlsx-review", file, controller.signal, fallback, {
-                decisions: proposals,
-                assignments,
-                masked: true,
-                decorate: false,
-            })
+            postWorkbook(
+                "/api/preview-xlsx-review",
+                file,
+                controller.signal,
+                fallback,
+                {
+                    decisions: proposals,
+                    assignments,
+                    masked: true,
+                    decorate: false,
+                    moneyReview: moneyExport,
+                },
+                reviewSessionId.current ?? undefined,
+            )
                 .then((response) => response.blob())
                 .then((workbook) => {
                     if (!controller.signal.aborted) {
@@ -354,8 +562,41 @@ export function XlsxReviewWorkspace({
 
     function selectMoney(item: MoneyItem) {
         setSelectedMoney(item);
+        setMoneyNavigation((value) => value + 1);
         setPreviewMode("original");
         if (!item.hidden) setActiveSheet(item.sheet);
+    }
+
+    function openMoneyPanel() {
+        setMoneyPanel(true);
+        const candidates = review?.money_review?.candidates ?? [];
+        const item =
+            selectedMoney ??
+            candidates.find((item) => (moneyDecisions[item.id] ?? "pending") === "pending") ??
+            candidates[0];
+        if (item) selectMoney(item);
+    }
+
+    function decideMoney(ids: string[], decision: Exclude<Decision, "pending">) {
+        if (busy || !includeAmounts || !review?.money_review) return;
+        const candidates = review.money_review.candidates;
+        const requested = new Set(ids);
+        const applicable = candidates.filter(
+            (item) =>
+                requested.has(item.id) && (decision !== "accepted" || !conflicts.has(item.id)),
+        );
+        if (!applicable.length) return;
+        const updated = { ...moneyDecisions };
+        for (const item of applicable) updated[item.id] = decision;
+        setDownload(null);
+        setNotice(null);
+        setMoneyDecisions(updated);
+        const index = candidates.findIndex(
+            (item) => item.id === applicable[applicable.length - 1]?.id,
+        );
+        const ordered = [...candidates.slice(index + 1), ...candidates.slice(0, index + 1)];
+        const next = ordered.find((item) => (updated[item.id] ?? "pending") === "pending");
+        if (next) selectMoney(next);
     }
 
     function select(item: Proposal) {
@@ -374,6 +615,21 @@ export function XlsxReviewWorkspace({
 
     function decide(item: Proposal, decision: Exclude<Decision, "pending">) {
         if (busy) return;
+        if (
+            decision === "accepted" &&
+            proposals.some(
+                (other) =>
+                    other.id !== item.id &&
+                    other.decision === "accepted" &&
+                    other.sheet === item.sheet &&
+                    other.cell === item.cell &&
+                    item.start < other.end &&
+                    other.start < item.end,
+            )
+        ) {
+            setError("Конфликт типов: принятые фрагменты пересекаются.");
+            return;
+        }
         const updated = proposals.map((proposal) =>
             proposal.label === item.label && proposal.text === item.text
                 ? { ...proposal, decision }
@@ -447,7 +703,47 @@ export function XlsxReviewWorkspace({
         }
     }
 
+    function postWorkbook(...args: Parameters<typeof postWorkbookRequest>) {
+        const [path, original, signal, message, options = {}, session] = args;
+        return postWorkbookRequest(
+            path,
+            original,
+            signal,
+            message,
+            { ...options, selectedTypes, analysisId: review?.analysis?.id },
+            session,
+        );
+    }
+
+    function changeTypes(labels: string[]) {
+        request.current?.abort();
+        request.current = null;
+        setBusy(false);
+        setSelectedTypes(labels);
+        setSearchLabel(labels.find((label) => label !== "amount") ?? "");
+        setReview(null);
+        setAssignments([]);
+        setMoneyDecisions({});
+        setSelectedMoney(null);
+        setProposals([]);
+        setMoneyPanel(false);
+        setDownload(null);
+        setMaskedPreview(null);
+        setDisplayPreview(null);
+        setImpact(null);
+        setImpactAcknowledged(false);
+        setError(null);
+        setPreviewError(null);
+        setDisplayPreviewError(null);
+        setPreviewMode("original");
+        setNotice(
+            "Набор типов изменён. Выполните анализ оригинала заново; прежние решения не перенесены.",
+        );
+        setStep("1");
+    }
+
     async function startReview() {
+        if (!selectedTypes?.length) return;
         if (review) {
             setStep("2");
             return;
@@ -455,10 +751,18 @@ export function XlsxReviewWorkspace({
         const fallback = "Не удалось проверить Excel.";
         await runRequest(fallback, async (signal) => {
             setJobProgress(null);
-            const response = await postWorkbook("/api/review-xlsx", file, signal, fallback, {
-                asyncReview: true,
-                assignments,
-            });
+            const response = await postWorkbook(
+                "/api/review-xlsx",
+                file,
+                signal,
+                fallback,
+                {
+                    asyncReview: true,
+                    assignments,
+                    includeAmounts,
+                },
+                reviewSessionId.current ?? undefined,
+            );
             let data: ReviewResponse;
             if (response.status === 202) {
                 const accepted = (await response.json()) as JobAccepted;
@@ -470,6 +774,9 @@ export function XlsxReviewWorkspace({
             }
             if (signal.aborted) return;
             setReview(data);
+            setMoneyPanel(data.proposals.length === 0 && Boolean(data.money_review));
+            if (data.proposals.length === 0 && data.money_review?.candidates[0])
+                selectMoney(data.money_review.candidates[0]);
             setProposals(
                 data.proposals.map((item) => ({
                     ...item,
@@ -484,14 +791,26 @@ export function XlsxReviewWorkspace({
     }
 
     async function assignType(target: XlsxTarget, label: string | null) {
+        if (label && !selectedTypes?.includes(label)) {
+            setError("Выбранный тип данных выключен для этого анализа.");
+            return;
+        }
         if (busy) return;
         const next = assignments.filter((item) => !sameAxis(item, target));
         if (label) next.push({ ...target, label });
         const fallback = "Не удалось назначить тип данным Excel.";
         await runRequest(fallback, async (signal) => {
-            const response = await postWorkbook("/api/review-xlsx", file, signal, fallback, {
-                assignments: next,
-            });
+            const response = await postWorkbook(
+                "/api/review-xlsx",
+                file,
+                signal,
+                fallback,
+                {
+                    assignments: next,
+                    includeAmounts,
+                },
+                reviewSessionId.current ?? undefined,
+            );
             const data = (await response.json()) as ReviewResponse;
             if (signal.aborted) return;
             const hits = data.proposals.filter(
@@ -549,16 +868,148 @@ export function XlsxReviewWorkspace({
         });
     }
 
+    async function runDocumentSearch() {
+        const query = searchText.trim();
+        if (!query || searchBusy || busy) return;
+        setSearchBusy(true);
+        setSearchMessage("");
+        setSearchHits([]);
+        setSelectedSearchHit(null);
+        try {
+            const hits = await searchXlsxText(file, query, reviewSessionId.current);
+            setSearchHits(hits);
+            setSelectedSearchHit(hits[0] ?? null);
+            setSelectedId(null);
+            if (hits[0]) setActiveSheet(hits[0].sheet);
+            setPreviewMode("original");
+            setSearchMessage(
+                hits.length
+                    ? `Найдено совпадений: ${hits.length}. Ячейки подсвечены в книге без учёта регистра.`
+                    : "Совпадений не найдено.",
+            );
+            setSearchExpanded(false);
+        } catch (reason) {
+            setSearchMessage(
+                reason instanceof Error ? reason.message : "Не удалось выполнить поиск.",
+            );
+        } finally {
+            setSearchBusy(false);
+        }
+    }
+
+    async function maskSearchMatches() {
+        if (!searchHits.length || searchBusy || busy) return;
+        setSearchBusy(true);
+        const fallback = "Не удалось добавить найденные совпадения.";
+        try {
+            const textAssignments: XlsxAssignment[] = searchHits.map((hit): XlsxAssignment => ({
+                sheet: hit.sheet,
+                axis: "text",
+                row: hit.row,
+                column: hit.column,
+                start: hit.start,
+                end: hit.end,
+                value: hit.value,
+                label: searchLabel,
+            }));
+            const searchKeys = new Set(
+                searchHits.map(
+                    (hit) => `${hit.sheet}\u0000${hit.cell}\u0000${hit.start}:${hit.end}`,
+                ),
+            );
+            const next = [
+                ...assignments.filter(
+                    (item) =>
+                        item.axis !== "text" ||
+                        !searchKeys.has(
+                            `${item.sheet}\u0000${item.column > 0 ? `${columnName(item.column)}${item.row}` : ""}\u0000${item.start}:${item.end}`,
+                        ),
+                ),
+                ...textAssignments,
+            ];
+            await runRequest(fallback, async (signal) => {
+                const response = await postWorkbook(
+                    "/api/review-xlsx",
+                    file,
+                    signal,
+                    fallback,
+                    { assignments: next, includeAmounts },
+                    reviewSessionId.current ?? undefined,
+                );
+                const data = (await response.json()) as ReviewResponse;
+                if (signal.aborted) return;
+                const previous = new Map(proposals.map((item) => [item.id, item]));
+                const matchedKeys = new Set(
+                    searchHits.map(
+                        (hit) => `${hit.sheet}\u0000${hit.cell}\u0000${hit.start}:${hit.end}`,
+                    ),
+                );
+                const updated = data.proposals.map((item): Proposal => {
+                    const isSearchMatch = matchedKeys.has(
+                        `${item.sheet}\u0000${item.cell}\u0000${item.start}:${item.end}`,
+                    );
+                    const old =
+                        previous.get(item.id) ??
+                        proposals.find(
+                            (proposal) =>
+                                proposal.sheet === item.sheet &&
+                                proposal.cell === item.cell &&
+                                proposal.start === item.start &&
+                                proposal.end === item.end &&
+                                proposal.text === item.text,
+                        );
+                    return {
+                        ...item,
+                        decision: isSearchMatch ? "accepted" : (old?.decision ?? item.decision),
+                        origin: isSearchMatch ? "manual" : (old?.origin ?? "automatic"),
+                        manuallyCorrected: isSearchMatch
+                            ? false
+                            : (old?.manuallyCorrected ?? false),
+                    };
+                });
+                const acceptedMatches = updated.filter(
+                    (item) =>
+                        item.decision === "accepted" &&
+                        matchedKeys.has(
+                            `${item.sheet}\u0000${item.cell}\u0000${item.start}:${item.end}`,
+                        ),
+                );
+                setAssignments(next);
+                setReview(data);
+                setProposals(updated);
+                setAcceptedExpanded(true);
+                setSelectedId(acceptedMatches[0]?.id ?? null);
+                setActiveSheet(acceptedMatches[0]?.sheet ?? activeSheet);
+                setDownload(null);
+                setSearchHits([]);
+                setSelectedSearchHit(null);
+                setSearchMessage(`Добавлено и принято совпадений: ${acceptedMatches.length}.`);
+                setSearchExpanded(false);
+            });
+        } finally {
+            setSearchBusy(false);
+        }
+    }
+
     async function exportAccepted(decisions = proposals) {
         const fallback = "Не удалось сформировать Excel.";
         await runRequest(fallback, async (signal) => {
-            const response = await postWorkbook("/api/apply-xlsx-review", file, signal, fallback, {
-                decisions,
-                assignments,
-            });
+            const response = await postWorkbook(
+                "/api/apply-xlsx-review",
+                file,
+                signal,
+                fallback,
+                {
+                    decisions,
+                    assignments,
+                    moneyReview: moneyExport,
+                },
+                reviewSessionId.current ?? undefined,
+            );
             const archive = await response.blob();
             const bundle = await unpackMaskArchive(archive);
-            if (!signal.aborted) setDownload({ archive, bundle });
+            const keysText = await bundle.keys.text();
+            if (!signal.aborted) setDownload({ archive, bundle, keysText });
         });
     }
 
@@ -583,7 +1034,13 @@ export function XlsxReviewWorkspace({
 
     function goToStep(next: Step, decisions = proposals) {
         if (busy || (next !== "1" && !review)) return;
-        if (next === "3" && decisions.some((item) => item.decision === "pending")) return;
+        if (
+            next === "3" &&
+            (moneyPending > 0 ||
+                !moneyExportReady ||
+                decisions.some((item) => item.decision === "pending"))
+        )
+            return;
         setError(null);
         setStep(next);
         if (next === "3") {
@@ -594,18 +1051,37 @@ export function XlsxReviewWorkspace({
 
     function acceptRemaining() {
         if (busy || pending === 0) return;
+        if (conflicts.size) {
+            setError("Конфликт типов: сначала отклоните пересекающиеся предложения.");
+            return;
+        }
         const updated = proposals.map((item): Proposal =>
             item.decision === "pending" ? { ...item, decision: "accepted" } : item,
         );
         setProposals(updated);
         setAcceptedExpanded(false);
         setDownload(null);
+        if (moneyPending > 0) {
+            setMoneyPanel(true);
+            setNotice(
+                `Осталось проверить сумм: ${moneyPending}. Примите или отклоните каждую сумму перед сохранением.`,
+            );
+            return;
+        }
+        if (hasMoneyMasks) {
+            setMoneyPanel(true);
+            setNotice(
+                "Проверьте план изменений расчётов, диаграмм и возможных повторов перед формированием файла.",
+            );
+            return;
+        }
         goToStep("3", updated);
     }
 
     const previewPane = review ? (
         <XlsxPreviewPane
             originalFile={file}
+            reviewSessionId={reviewSessionId.current}
             source={
                 step === "1" || previewMode === "original"
                     ? file
@@ -618,11 +1094,21 @@ export function XlsxReviewWorkspace({
             onSheetChange={setActiveSheet}
             mode={previewMode}
             onMode={setPreviewMode}
-            masked={currentPreview}
+            masked={
+                download
+                    ? { markers: currentPreview?.markers ?? {}, keys: download.keysText }
+                    : currentPreview
+            }
             previewError={previewMode === "keys" ? previewError : displayPreviewError}
             onRetry={() => setPreviewRetry((value) => value + 1)}
             selected={selected}
+            navigationToken={moneyNavigation}
+            selectionDetails={
+                moneyPanel && selectedMoney ? <XlsxMoneySelection item={selectedMoney} /> : null
+            }
             byCell={byCell}
+            searchHits={searchHits}
+            selectedSearchHit={selectedSearchHit}
             onSelect={(item) => {
                 const money = review.money_review?.candidates.find(
                     (candidate) => candidate.id === item.id,
@@ -634,8 +1120,14 @@ export function XlsxReviewWorkspace({
                 if (item.decision === "accepted") setAcceptedExpanded(true);
                 select(item);
             }}
+            onSearchHitSelect={(hit) => {
+                setSelectedId(null);
+                setSelectedSearchHit(hit);
+                setActiveSheet(hit.sheet);
+            }}
             assignments={assignments}
             onAssign={(target, label) => void assignType(target, label)}
+            allowedTypes={selectedTypes}
             busy={busy}
             pending={pending}
             loading={false}
@@ -645,6 +1137,7 @@ export function XlsxReviewWorkspace({
     ) : (
         <XlsxPreviewPane
             originalFile={file}
+            reviewSessionId={reviewSessionId.current}
             source={file}
             sheets={initialSheets}
             activeSheet={activeSheet || initialSheets[0]?.name || ""}
@@ -656,7 +1149,10 @@ export function XlsxReviewWorkspace({
             onRetry={() => setSourceRetry((value) => value + 1)}
             selected={null}
             byCell={new Map()}
+            searchHits={[]}
+            selectedSearchHit={null}
             onSelect={() => {}}
+            onSearchHitSelect={() => {}}
             assignments={[]}
             onAssign={() => {}}
             busy={sourceLoading}
@@ -676,6 +1172,25 @@ export function XlsxReviewWorkspace({
                     if (key === "1" || key === "2" || key === "3") goToStep(key);
                 }}
             >
+                {review ? (
+                    <p className="text-muted px-3 text-sm">
+                        Принято:{" "}
+                        {proposals.filter((item) => item.decision === "accepted").length +
+                            Object.values(moneyDecisions).filter((value) => value === "accepted")
+                                .length}{" "}
+                        · На проверке: {pending + moneyPending} · Отклонено:{" "}
+                        {proposals.filter((item) => item.decision === "rejected").length +
+                            Object.values(moneyDecisions).filter((value) => value === "rejected")
+                                .length}{" "}
+                        · Конфликтов: {conflicts.size}
+                    </p>
+                ) : null}
+                {conflicts.size > 0 ? (
+                    <p className="text-warning px-3 text-sm" role="alert">
+                        Конфликт типов: фрагменты пересекаются. Отклоните одно из пересекающихся
+                        предложений перед выгрузкой.
+                    </p>
+                ) : null}
                 <Card className="xlsx-review__step-card shrink-0">
                     <Card.Header className="xlsx-review__step-header flex flex-row flex-wrap items-center justify-between gap-3">
                         <div className="xlsx-review__step-control">
@@ -699,7 +1214,11 @@ export function XlsxReviewWorkspace({
                                         id="3"
                                         className="xlsx-review__step-tab"
                                         isDisabled={
-                                            !review || pending > 0 || (busy && step !== "3")
+                                            !review ||
+                                            pending > 0 ||
+                                            moneyPending > 0 ||
+                                            !moneyExportReady ||
+                                            (busy && step !== "3")
                                         }
                                     >
                                         Шаг 3 <Tabs.Indicator />
@@ -784,6 +1303,13 @@ export function XlsxReviewWorkspace({
                                     сохранением Excel.
                                 </Card.Description>
                             </Card.Header>
+                            <Card.Content className="min-w-0 flex-none">
+                                <ReviewTypePicker
+                                    format="xlsx"
+                                    value={selectedTypes}
+                                    onChange={changeTypes}
+                                />
+                            </Card.Content>
                             {sourceError ? (
                                 <Card.Content>
                                     <p className="text-danger text-sm" role="alert">
@@ -793,13 +1319,15 @@ export function XlsxReviewWorkspace({
                             ) : null}
                             {busy ? (
                                 <Card.Content>
-                                    <XlsxMoneyReview
-                                        decisions={{}}
-                                        selectedId={null}
-                                        busy
-                                        onSelect={() => {}}
-                                        onDecision={() => {}}
-                                    />
+                                    {includeAmounts ? (
+                                        <XlsxMoneyReview
+                                            decisions={{}}
+                                            selectedId={null}
+                                            busy
+                                            onSelect={() => {}}
+                                            onDecision={() => {}}
+                                        />
+                                    ) : null}
                                     <ProgressBar
                                         aria-label="Ход проверки книги Excel"
                                         color="accent"
@@ -851,7 +1379,7 @@ export function XlsxReviewWorkspace({
                                 <Button
                                     variant="primary"
                                     fullWidth
-                                    isDisabled={busy || sourceLoading}
+                                    isDisabled={busy || sourceLoading || !selectedTypes?.length}
                                     onPress={() => void startReview()}
                                 >
                                     {busy ? <Spinner size="sm" /> : null}
@@ -887,7 +1415,7 @@ export function XlsxReviewWorkspace({
                                     </Card.Title>
                                     <Card.Description>
                                         {moneyPanel ? (
-                                            "Отдельное ревью: без маскирования и изменения книги."
+                                            "Принятые суммы будут замаскированы. Перед выгрузкой проверьте влияние на расчёты и диаграммы."
                                         ) : (
                                             <>
                                                 Найдено: {proposals.length} · Осталось проверить:{" "}
@@ -901,24 +1429,26 @@ export function XlsxReviewWorkspace({
                                         )}
                                     </Card.Description>
                                 </Card.Header>
-                                <div className="flex gap-2 px-4 pb-2">
-                                    <Button
-                                        size="sm"
-                                        variant={moneyPanel ? "tertiary" : "secondary"}
-                                        aria-pressed={!moneyPanel}
-                                        onPress={() => setMoneyPanel(false)}
-                                    >
-                                        Маскировка данных
-                                    </Button>
-                                    <Button
-                                        size="sm"
-                                        variant={moneyPanel ? "secondary" : "tertiary"}
-                                        aria-pressed={moneyPanel}
-                                        onPress={() => setMoneyPanel(true)}
-                                    >
-                                        Поиск сумм
-                                    </Button>
-                                </div>
+                                {review.money_review ? (
+                                    <div className="flex gap-2 px-4 pb-2">
+                                        <Button
+                                            size="sm"
+                                            variant={moneyPanel ? "tertiary" : "secondary"}
+                                            aria-pressed={!moneyPanel}
+                                            onPress={() => setMoneyPanel(false)}
+                                        >
+                                            Маскировка данных
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            variant={moneyPanel ? "secondary" : "tertiary"}
+                                            aria-pressed={moneyPanel}
+                                            onPress={openMoneyPanel}
+                                        >
+                                            Поиск сумм
+                                        </Button>
+                                    </div>
+                                ) : null}
                                 {moneyPanel ? (
                                     <XlsxMoneyReview
                                         report={review.money_review}
@@ -926,16 +1456,237 @@ export function XlsxReviewWorkspace({
                                         selectedId={selectedMoney?.id ?? null}
                                         busy={busy}
                                         onSelect={selectMoney}
+                                        conflicts={conflicts}
                                         onDecision={(id, decision) => {
-                                            if (!busy)
-                                                setMoneyDecisions((current) => ({
-                                                    ...current,
-                                                    [id]: decision,
-                                                }));
+                                            if (decision !== "pending") decideMoney([id], decision);
                                         }}
                                     />
                                 ) : null}
                                 <div className={moneyPanel ? "hidden" : "contents"}>
+                                    <div className="px-4 pb-2">
+                                        <Button
+                                            size="sm"
+                                            variant="tertiary"
+                                            aria-expanded={searchExpanded}
+                                            aria-controls="xlsx-document-search"
+                                            onPress={() => setSearchExpanded((value) => !value)}
+                                        >
+                                            <Search aria-hidden="true" />
+                                            Поиск по документу
+                                            {searchHits.length ? (
+                                                <Chip size="sm" variant="soft">
+                                                    {searchHits.length}
+                                                </Chip>
+                                            ) : null}
+                                        </Button>
+                                        {searchExpanded ? (
+                                            <Card
+                                                id="xlsx-document-search"
+                                                className="mt-2"
+                                                variant="secondary"
+                                                role="region"
+                                                aria-label="Поиск по документу Excel"
+                                            >
+                                                <Card.Header>
+                                                    <Card.Title>Искать по книге</Card.Title>
+                                                    <Card.Description>
+                                                        Найдёт совпадения во всех листах без учёта
+                                                        регистра.
+                                                    </Card.Description>
+                                                </Card.Header>
+                                                <Card.Content className="flex flex-col gap-2">
+                                                    <Input
+                                                        aria-label="Искать текст по книге Excel"
+                                                        placeholder="Например, Каштанов"
+                                                        value={searchText}
+                                                        onChange={(event) => {
+                                                            setSearchText(event.target.value);
+                                                            setSearchHits([]);
+                                                            setSelectedSearchHit(null);
+                                                            setSearchMessage("");
+                                                        }}
+                                                        onKeyDown={(event) => {
+                                                            if (event.key === "Enter")
+                                                                void runDocumentSearch();
+                                                        }}
+                                                    />
+                                                    <Dropdown>
+                                                        <Button
+                                                            variant="tertiary"
+                                                            aria-label={`Тип найденных совпадений. ${LABEL_CATALOGUE.find((item) => item.id === searchLabel)?.title ?? searchLabel}`}
+                                                        >
+                                                            <span className="truncate">
+                                                                {LABEL_CATALOGUE.find(
+                                                                    (item) =>
+                                                                        item.id === searchLabel,
+                                                                )?.title ?? searchLabel}
+                                                            </span>
+                                                            <NavArrowDown aria-hidden="true" />
+                                                        </Button>
+                                                        <Dropdown.Popover>
+                                                            <Dropdown.Menu
+                                                                aria-label="Тип найденных совпадений"
+                                                                selectedKeys={
+                                                                    new Set([searchLabel])
+                                                                }
+                                                                selectionMode="single"
+                                                                disallowEmptySelection
+                                                                onSelectionChange={(keys) => {
+                                                                    if (keys === "all") return;
+                                                                    const [key] = keys;
+                                                                    if (key !== undefined)
+                                                                        setSearchLabel(String(key));
+                                                                }}
+                                                            >
+                                                                {LABEL_CATALOGUE.filter(
+                                                                    (item) => item.id !== "amount",
+                                                                ).map((item) => (
+                                                                    <Dropdown.Item
+                                                                        key={item.id}
+                                                                        id={item.id}
+                                                                        textValue={item.title}
+                                                                    >
+                                                                        {item.id === "person"
+                                                                            ? "ФИО"
+                                                                            : item.title}
+                                                                    </Dropdown.Item>
+                                                                ))}
+                                                            </Dropdown.Menu>
+                                                        </Dropdown.Popover>
+                                                    </Dropdown>
+                                                    <Button
+                                                        variant="primary"
+                                                        isDisabled={
+                                                            !searchText.trim() || searchBusy
+                                                        }
+                                                        onPress={() => void runDocumentSearch()}
+                                                    >
+                                                        {searchBusy ? "Ищем…" : "Найти"}
+                                                    </Button>
+                                                    {searchMessage ? (
+                                                        <Card.Description role="status">
+                                                            {searchMessage}
+                                                        </Card.Description>
+                                                    ) : null}
+                                                    {searchHits.length ? (
+                                                        <>
+                                                            <div className="flex max-h-40 flex-col gap-1 overflow-auto">
+                                                                {searchHits
+                                                                    .slice(0, 8)
+                                                                    .map((hit) => (
+                                                                        <Button
+                                                                            key={`${hit.sheet}:${hit.cell}:${hit.start}:${hit.end}`}
+                                                                            variant={
+                                                                                selectedSearchHit ===
+                                                                                hit
+                                                                                    ? "secondary"
+                                                                                    : "tertiary"
+                                                                            }
+                                                                            size="sm"
+                                                                            className="justify-start truncate"
+                                                                            onPress={() => {
+                                                                                setSelectedId(null);
+                                                                                setSelectedSearchHit(
+                                                                                    hit,
+                                                                                );
+                                                                                setActiveSheet(
+                                                                                    hit.sheet,
+                                                                                );
+                                                                            }}
+                                                                        >
+                                                                            {hit.sheet}!{hit.cell} ·{" "}
+                                                                            {hit.value}
+                                                                        </Button>
+                                                                    ))}
+                                                            </div>
+                                                            {searchHits.length > 8 ? (
+                                                                <Card.Description>
+                                                                    Показаны первые 8 из{" "}
+                                                                    {searchHits.length}; все
+                                                                    совпадения подсвечены.
+                                                                </Card.Description>
+                                                            ) : null}
+                                                            <Button
+                                                                variant="primary"
+                                                                fullWidth
+                                                                isDisabled={searchBusy || busy}
+                                                                onPress={() =>
+                                                                    void maskSearchMatches()
+                                                                }
+                                                            >
+                                                                Маскировать все совпадения (
+                                                                {searchHits.length})
+                                                            </Button>
+                                                        </>
+                                                    ) : null}
+                                                </Card.Content>
+                                            </Card>
+                                        ) : null}
+                                        {!searchExpanded && searchMessage ? (
+                                            <Card
+                                                className="mx-4 mb-2"
+                                                variant="secondary"
+                                                aria-label="Результаты поиска по книге Excel"
+                                            >
+                                                <Card.Content className="flex flex-col gap-2">
+                                                    <Card.Description role="status">
+                                                        {searchMessage}
+                                                    </Card.Description>
+                                                    {searchHits.length ? (
+                                                        <>
+                                                            <div className="flex max-h-32 flex-col gap-1 overflow-auto">
+                                                                {searchHits
+                                                                    .slice(0, 8)
+                                                                    .map((hit) => (
+                                                                        <Button
+                                                                            key={`${hit.sheet}:${hit.cell}:${hit.start}:${hit.end}`}
+                                                                            variant={
+                                                                                selectedSearchHit ===
+                                                                                hit
+                                                                                    ? "secondary"
+                                                                                    : "tertiary"
+                                                                            }
+                                                                            size="sm"
+                                                                            className="justify-start truncate"
+                                                                            onPress={() => {
+                                                                                setSelectedId(null);
+                                                                                setSelectedSearchHit(
+                                                                                    hit,
+                                                                                );
+                                                                                setActiveSheet(
+                                                                                    hit.sheet,
+                                                                                );
+                                                                            }}
+                                                                        >
+                                                                            {hit.sheet}!{hit.cell} ·{" "}
+                                                                            {hit.value}
+                                                                        </Button>
+                                                                    ))}
+                                                            </div>
+                                                            {searchHits.length > 8 ? (
+                                                                <Card.Description>
+                                                                    Показаны первые 8 из{" "}
+                                                                    {searchHits.length}; все
+                                                                    совпадения подсвечены.
+                                                                </Card.Description>
+                                                            ) : null}
+                                                            <Button
+                                                                variant="primary"
+                                                                fullWidth
+                                                                isDisabled={searchBusy || busy}
+                                                                onPress={() =>
+                                                                    void maskSearchMatches()
+                                                                }
+                                                            >
+                                                                Маскировать все совпадения (
+                                                                {searchHits.length})
+                                                            </Button>
+                                                        </>
+                                                    ) : null}
+                                                </Card.Content>
+                                            </Card>
+                                        ) : null}
+                                    </div>
                                     {accepted > 0 ? (
                                         <div className="review-accepted-stack">
                                             <AcceptedProposalsToggle
@@ -1103,13 +1854,81 @@ export function XlsxReviewWorkspace({
                                         </Button>
                                         <Button
                                             fullWidth
-                                            isDisabled={pending > 0 || busy}
+                                            isDisabled={
+                                                pending > 0 ||
+                                                moneyPending > 0 ||
+                                                !moneyExportReady ||
+                                                busy
+                                            }
                                             onPress={() => goToStep("3")}
                                         >
                                             Сформировать результат
                                         </Button>
                                     </Card.Footer>
                                 </div>
+                                {hasMoneyMasks && pending === 0 && moneyPending === 0 ? (
+                                    <XlsxMoneyImpact
+                                        report={currentImpact}
+                                        error={impactError}
+                                        acknowledged={impactAcknowledged}
+                                        onAcknowledge={setImpactAcknowledged}
+                                        onRetry={() => setImpactRetry((value) => value + 1)}
+                                        onGenerate={() => goToStep("3")}
+                                    />
+                                ) : null}
+                                {moneyPanel ? (
+                                    <Card.Footer className="shrink-0 flex-col gap-2">
+                                        <XlsxMoneyBulkAction
+                                            key={
+                                                review.analysis?.id ??
+                                                review.money_review?.source_sha256
+                                            }
+                                            report={review.money_review}
+                                            decisions={moneyDecisions}
+                                            conflicts={conflicts}
+                                            busy={busy}
+                                            onAccept={(ids) => decideMoney(ids, "accepted")}
+                                        />
+                                        <Card.Description>
+                                            Осталось проверить: {pending} находок и {moneyPending}{" "}
+                                            сумм.
+                                        </Card.Description>
+                                        {pending > 0 ? (
+                                            <Button
+                                                fullWidth
+                                                variant="tertiary"
+                                                onPress={() => setMoneyPanel(false)}
+                                            >
+                                                Проверить остальные данные ({pending})
+                                            </Button>
+                                        ) : null}
+                                        {pending === 0 && moneyPending === 0 && hasMoneyMasks ? (
+                                            <p role="status" className="text-muted text-sm">
+                                                {impactError
+                                                    ? "Не удалось подготовить комплект. Повторите проверку зависимостей выше."
+                                                    : !currentImpact
+                                                      ? "Решения сохранены. Проверяем формулы, итоги и диаграммы перед созданием комплекта…"
+                                                      : currentImpact.status === "blocked"
+                                                        ? "Выгрузка заблокирована. Причины указаны в плане выше."
+                                                        : !impactAcknowledged
+                                                          ? "Для перехода на шаг 3 подтвердите план изменений выше."
+                                                          : "Всё готово: сформируйте результат для просмотра статистики и скачивания."}
+                                            </p>
+                                        ) : null}
+                                        <Button
+                                            fullWidth
+                                            isDisabled={
+                                                pending > 0 ||
+                                                moneyPending > 0 ||
+                                                !moneyExportReady ||
+                                                busy
+                                            }
+                                            onPress={() => goToStep("3")}
+                                        >
+                                            Сформировать результат
+                                        </Button>
+                                    </Card.Footer>
+                                ) : null}
                             </Card>
                         </div>
                     ) : null}
@@ -1135,19 +1954,55 @@ export function XlsxReviewWorkspace({
                                 ) : null}
                             </Card.Header>
                             <Card.Content className="flex flex-col gap-3">
-                                {download ? <ReviewQualitySummary proposals={proposals} /> : null}
+                                {download ? (
+                                    <AppliedTypesSummary
+                                        counts={
+                                            download.bundle.manifest.statistics.occurrences_by_label
+                                        }
+                                    />
+                                ) : null}
+                                {download ? (
+                                    <ReviewQualitySummary
+                                        proposals={[
+                                            ...proposals,
+                                            ...(review?.money_review?.candidates ?? []).map(
+                                                (item) =>
+                                                    moneyPreviewProposal(
+                                                        item,
+                                                        moneyDecisions[item.id] ?? "pending",
+                                                    ),
+                                            ),
+                                        ]}
+                                    />
+                                ) : null}
                                 {busy ? (
-                                    <p className="flex items-center gap-2 text-sm" role="status">
-                                        <Spinner size="sm" />
-                                        {download
-                                            ? "Готовим книгу к печати…"
-                                            : "Формируем результат…"}
-                                    </p>
+                                    <ReviewPreparationProgress
+                                        label={
+                                            download
+                                                ? "Готовим книгу к печати…"
+                                                : "Формируем результат…"
+                                        }
+                                    />
                                 ) : !download ? (
                                     <Button onPress={() => void exportAccepted()}>
                                         Повторить формирование
                                     </Button>
                                 ) : null}
+                                <Button
+                                    variant="tertiary"
+                                    onPress={() => changeTypes(selectedTypes ?? [])}
+                                >
+                                    Создать ещё один вариант
+                                </Button>
+                                {selectedTypes?.includes("organization") ? (
+                                    <p className="text-warning text-sm">
+                                        Названия листов Excel не проверяются и не меняются.
+                                    </p>
+                                ) : null}
+                                <p className="text-foreground text-sm">
+                                    YAML содержит исходные данные для восстановления. Не передавайте
+                                    его вместе с замаскированным XLSX
+                                </p>
                                 <ReviewResultActions
                                     format="XLSX"
                                     ready={download !== null && !busy}

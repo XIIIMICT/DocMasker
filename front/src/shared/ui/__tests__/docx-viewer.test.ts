@@ -135,6 +135,51 @@ describe("applyReviewHighlights", () => {
         }
     });
 
+    it("keeps body paragraph indexes separate from headers and footers", () => {
+        const root = document.createElement("div");
+        root.innerHTML =
+            "<section><header><p>Тестовый реестр</p></header><article><p>Цена 1 250 руб.</p></article><footer><p>Страница 1</p></footer></section>";
+        applyReviewHighlights(root, [
+            {
+                id: "body-price",
+                part: "word/document.xml",
+                paragraphIndex: 0,
+                containerText: "Цена 1 250 руб.",
+                start: 5,
+                end: 10,
+                text: "1 250",
+                decision: "pending",
+                selected: true,
+            },
+        ]);
+        expect(root.querySelector("article mark")?.textContent).toBe("1 250");
+        expect(root.querySelectorAll("header mark, footer mark")).toHaveLength(0);
+    });
+
+    it("selects the second identical body paragraph across pages with repeated headers", () => {
+        const root = document.createElement("div");
+        root.innerHTML =
+            "<section><header><p>Цена 1 250 руб.</p></header><article><p>Цена 1 250 руб.</p></article></section><section><header><p>Цена 1 250 руб.</p></header><article><p>Цена 1 250 руб.</p></article></section>";
+        applyReviewHighlights(root, [
+            {
+                id: "second-price",
+                part: "word/document.xml",
+                paragraphIndex: 1,
+                containerText: "Цена 1 250 руб.",
+                start: 5,
+                end: 10,
+                text: "1 250",
+                decision: "pending",
+                selected: true,
+            },
+        ]);
+        expect(root.querySelectorAll("article")[0]?.querySelector("mark")).toBeNull();
+        expect(root.querySelectorAll("article")[1]?.querySelector("mark")?.textContent).toBe(
+            "1 250",
+        );
+        expect(root.querySelectorAll("header mark")).toHaveLength(0);
+    });
+
     it("does not guess when rendered paragraph text does not match the source", () => {
         const root = document.createElement("div");
         root.innerHTML = "<p>Иван Петров подписал изменённую версию.</p>";

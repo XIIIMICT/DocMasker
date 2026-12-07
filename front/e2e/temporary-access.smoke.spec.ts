@@ -26,6 +26,8 @@ test("temporary welcome enters without Telegram and logout returns to the public
         ).status(),
     ).toBe(403);
     await page.getByRole("button", { name: "Войти", exact: true }).click();
+    await expect(page.getByRole("dialog")).toContainText("Три шага");
+    await page.getByRole("button", { name: "Закрыть инструкцию" }).click();
     await expect(page.getByRole("tab", { name: /Excel/ })).toBeVisible();
     expect((await context.request.get("/api/labels")).status()).toBe(200);
     expect(requested.some((url) => /https?:\/\/[^/]*telegram\./i.test(url))).toBe(false);

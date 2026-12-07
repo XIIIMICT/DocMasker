@@ -218,9 +218,21 @@ export function DocxViewer({
     );
 }
 
+/** Rendered headers/footers repeat per page and belong to separate OPC parts. */
+function mainDocumentParagraphs(root: HTMLElement, paragraphs: HTMLParagraphElement[]) {
+    const hasArticles = root.querySelector("article") !== null;
+    return paragraphs.filter((paragraph) =>
+        hasArticles
+            ? paragraph.closest("article") !== null
+            : paragraph.closest("header, footer") === null,
+    );
+}
+
 /** Scroll to an exact structural or text-context match without painting the result. */
 export function scrollToReviewTarget(root: HTMLElement, target: DocxReviewNavigationTarget): void {
-    const paragraphs = Array.from(root.querySelectorAll<HTMLParagraphElement>("p"));
+    const rendered = Array.from(root.querySelectorAll<HTMLParagraphElement>("p"));
+    const paragraphs =
+        target.part === "word/document.xml" ? mainDocumentParagraphs(root, rendered) : rendered;
     let paragraph: HTMLParagraphElement | undefined;
     if (
         target.part === "word/document.xml" &&
@@ -274,9 +286,11 @@ export function applyReviewHighlights(root: HTMLElement, items: DocxReviewHighli
         while (mark.firstChild) parent.insertBefore(mark.firstChild, mark);
         parent.removeChild(mark);
     }
-    const paragraphs = Array.from(root.querySelectorAll("p"));
+    const rendered = Array.from(root.querySelectorAll("p"));
+    const bodyParagraphs = mainDocumentParagraphs(root, rendered);
     const byParagraph = new Map<HTMLParagraphElement, DocxReviewHighlight[]>();
     for (const item of items) {
+        const paragraphs = item.part === "word/document.xml" ? bodyParagraphs : rendered;
         const matches = paragraphs.filter(
             (paragraph) => paragraph.textContent === item.containerText,
         );

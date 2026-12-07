@@ -150,6 +150,18 @@ class XlsxTextAssignment(BaseModel):
     label: str = Field(min_length=1)
 
 
+class XlsxReviewSearchHit(BaseModel):
+    """A case-insensitive text match tied to its source workbook cell."""
+
+    sheet: str = Field(min_length=1)
+    cell: str = Field(min_length=1)
+    row: int = Field(strict=True, ge=1)
+    column: int = Field(strict=True, ge=1)
+    value: str = Field(min_length=1, max_length=32767)
+    start: int = Field(strict=True, ge=0)
+    end: int = Field(strict=True, ge=1)
+
+
 XlsxReviewAssignment = Annotated[XlsxAssignment | XlsxRangeAssignment | XlsxTextAssignment, Field(discriminator="axis")]
 
 

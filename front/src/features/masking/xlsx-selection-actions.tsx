@@ -20,6 +20,7 @@ export function XlsxTargetMenu({
     target,
     assignments,
     onAssign,
+    allowedTypes,
     disabled,
     children,
     isOpen,
@@ -28,6 +29,7 @@ export function XlsxTargetMenu({
     target: XlsxTarget;
     assignments: XlsxAssignment[];
     onAssign: AssignXlsx;
+    allowedTypes?: string[];
     disabled: boolean;
     children: ReactNode;
     isOpen?: boolean;
@@ -50,7 +52,11 @@ export function XlsxTargetMenu({
                     aria-label={"Тип маскировки · " + label}
                     onAction={(key) => onAssign(target, key === "clear" ? null : String(key))}
                 >
-                    {LABEL_CATALOGUE.filter((item) => item.id !== "amount").map((item) => (
+                    {LABEL_CATALOGUE.filter(
+                        (item) =>
+                            item.id !== "amount" &&
+                            (!allowedTypes || allowedTypes.includes(item.id)),
+                    ).map((item) => (
                         <Dropdown.Item key={item.id} id={item.id}>
                             <Label>{item.id === "person" ? "ФИО" : item.title}</Label>
                         </Dropdown.Item>
@@ -71,13 +77,17 @@ type TextMenu = { target: XlsxTextTarget; text: string; x: number; y: number };
 
 export function XlsxCellTextSelection({
     file,
+    sessionId,
     target,
     onAssign,
+    allowedTypes,
     busy,
 }: {
     file: File;
+    sessionId: string | null;
     target: XlsxCellRange;
     onAssign: AssignXlsx;
+    allowedTypes?: string[];
     busy: boolean;
 }) {
     const [cell, setCell] = useState<CellData | null>(null);
@@ -94,7 +104,8 @@ export function XlsxCellTextSelection({
         setError(null);
         const timer = window.setTimeout(() => {
             const form = new FormData();
-            form.append("file", file, file.name);
+            if (sessionId) form.append("session_id", sessionId);
+            else form.append("file", file, file.name);
             form.append("sheet", sheet);
             form.append("row", String(row));
             form.append("column", String(column));
@@ -119,7 +130,7 @@ export function XlsxCellTextSelection({
             window.clearTimeout(timer);
             controller.abort();
         };
-    }, [file, sheet, row, column, retry]);
+    }, [file, sessionId, sheet, row, column, retry]);
 
     function selectText(event: MouseEvent<HTMLParagraphElement>) {
         if (busy || !cell?.editable) return;
@@ -208,13 +219,15 @@ export function XlsxCellTextSelection({
                                     if (key !== "cancel") onAssign(target, String(key));
                                 }}
                             >
-                                {LABEL_CATALOGUE.filter((item) => item.id !== "amount").map(
-                                    (item) => (
-                                        <Menu.Item key={item.id} id={item.id}>
-                                            {item.title}
-                                        </Menu.Item>
-                                    ),
-                                )}
+                                {LABEL_CATALOGUE.filter(
+                                    (item) =>
+                                        item.id !== "amount" &&
+                                        (!allowedTypes || allowedTypes.includes(item.id)),
+                                ).map((item) => (
+                                    <Menu.Item key={item.id} id={item.id}>
+                                        {item.title}
+                                    </Menu.Item>
+                                ))}
                                 <Menu.Item id="cancel">Отменить выделение</Menu.Item>
                             </Menu>
                         </Popover.Dialog>

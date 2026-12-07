@@ -43,6 +43,13 @@ a real PostgreSQL/Valkey stand (`just db-stand` + `just seed`, then
 
 ### Frontend unit (`bun test` + happy-dom, `__tests__/` next to the code)
 
+Onboarding browser coverage: `e2e/welcome.smoke.spec.ts` verifies automatic
+opening after entry, CTA/close/Escape dismissal, focus return, reopening after
+switching Word/Excel, and phone layout in both themes. Screenshots wait for
+HeroUI's entrance animation to finish. Review tests dismiss onboarding before
+working with document controls; `temporary-access.smoke.spec.ts` covers real
+temporary login, guide dismissal, and logout together.
+
 `shared/__tests__/config.test.ts`, `shared/__tests__/mask-stats.test.ts`,
 `shared/api/__tests__/mask.test.ts`, `shared/api/__tests__/mask-archive.test.ts`,
 `shared/api/__tests__/jobs.test.ts`, `shared/api/__tests__/timeouts.test.ts`,
@@ -215,8 +222,11 @@ recorded pass. CI branch protection / `CI required` remains a GitHub-side
 setting and cannot be asserted from the repository.
 
 DOCX review coverage includes structural locator mapping across split runs,
-accepted-only rewriting, source-text revalidation, amount opt-in detection, and
-exact preview matching. The large-document smoke case verifies queue-backed
+accepted-only rewriting, source-text revalidation, opt-in sums in numeric and
+Russian word forms, paired digit/word ranges, simple financial table headers,
+amount residual-copy audit, and exact preview matching. The Playwright review
+regression verifies that word-left boundary edits leave the proposal pending
+until the separate accept action. The large-document smoke case verifies queue-backed
 proposal detection and export above the synchronous paragraph threshold. Run
 the existing smoke Playwright project against a running local stack to cover
 the end-to-end proposal/decision/export flow.
@@ -252,15 +262,16 @@ against a local front with `AUTH_APP_ORIGIN` and a disposable
 process; set `E2E_BASE_URL` to that front's loopback URL. It does not use the
 production Telegram session or any real document.
 
-## DOCX money MVP acceptance
+## DOCX money fix regressions
 
-The DOCX money specification is `docs/DOCX_MONEY_REVIEW.md`.
-`back/tests/test_money_review_regressions.py` verifies original code-point
-locators, exact selected occurrences, automatic/manual range validation,
-grapheme boundaries, shifted table rows, clean export and YAML restoration.
-`front/e2e/docx-money.smoke.spec.ts` verifies delayed-preview acceptance,
-manual pending edits, independent money decisions and actual DOCX download.
-Frontend unit regressions cover coordinates, viewer matching and copy warnings.
+Run `uv run --directory back pytest -q tests/test_money_review_regressions.py`
+for source/role/date/kopeck validation, direct bypass requests, exact occurrence
+export checks and supported-part coverage. Use `bun run --cwd front test:e2e
+--project=smoke e2e/docx-money.smoke.spec.ts` on a configured local stand for
+actual downloaded DOCX, emoji/combining sequences, run boundaries and rejected
+cross-container selections. Coordinates and remaining-copy rules also have
+frontend unit tests. Coverage details and honest limits are in
+[DOCX money review](DOCX_MONEY_REVIEW.md).
 
 ## XLSX money review MVP
 
@@ -277,3 +288,40 @@ confirmation, first-click acceptance, independent duplicates, exact source cell
 navigation and absence of money decisions in export requests. Existing XLSX
 and DOCX smoke suites remain the regression baseline. See
 [XLSX money review](XLSX_MONEY_REVIEW.md) for coverage and intentional exclusions.
+
+### XLSX monetary export cycle
+
+The full-cycle synthetic fixtures and commands are listed in
+[XLSX money export](XLSX_MONEY_EXPORT.md). `test_xlsx_money_export.py` exercises
+source binding, direct forged requests, overlaps and API opt-in gates;
+`test_xlsx_money_full_cycle.py` checks exact numeric/text recovery, preserved
+independent chart parts, old-cache removal and conservative refusals.
+`test_xlsx_money_formulas.py` specifies bounded arithmetic and refusal behavior.
+The Playwright cycle downloads actual XLSX/YAML and restores through the UI,
+including the 100-record VAT/summary/chart fixture. Test native recalculation
+on a disposable copy: saving the monetary bundle intentionally invalidates its
+recovery hash. Do not count openpyxl parsing or a browser render as Excel
+recalculation. Preserve actual commands, exit codes, skipped tests and engine
+name in the delivery report.
+
+## Attribute-selection regression
+
+Use an isolated PostgreSQL/Valkey stand and writable private `JOBS_DIR`; do not
+reuse a developer/production database. Fixtures in `front/e2e/fixtures` are
+synthetic. The full backend run must include branch coverage; skipped tests
+are not passed tests.
+
+```sh
+uv run --directory back pytest -q tests/test_review_types.py
+uv run --directory back pytest -q --cov=src --cov-branch
+bun run --cwd front test src/features/masking/__tests__/review-selection.test.ts
+E2E_BASE_URL=http://127.0.0.1:15002 AUTH_ACCESS_MODE=temporary AUTH_APP_ORIGIN=http://127.0.0.1:15002 bun run --cwd front test:e2e --project=smoke e2e/attribute-selection.smoke.spec.ts e2e/docx-money.smoke.spec.ts e2e/xlsx-money.smoke.spec.ts e2e/xlsx-money-cycle.smoke.spec.ts e2e/xlsx-delivery-progress.smoke.spec.ts
+E2E_BASE_URL=http://127.0.0.1:15002 AUTH_ACCESS_MODE=temporary AUTH_APP_ORIGIN=http://127.0.0.1:15002 bun run --cwd front test:e2e --project=xlsx-review
+```
+
+The new suite checks server presets/invalid sets, legacy omission, independent
+variants, disabled/rejected YAML sections, manual bypass/overlap, expired
+sources, stale responses, actual downloads and matching/foreign keys. Chart
+checks distinguish masking sections from the unchanged technical undo patch;
+check all output parts for protected value/old total/patch leakage, then verify
+restored chart parts. See [REVIEW_TYPE_SELECTION.md](REVIEW_TYPE_SELECTION.md).

@@ -10,6 +10,7 @@ import secrets
 from collections import defaultdict
 from copy import copy
 from dataclasses import dataclass
+from decimal import Decimal
 from io import BytesIO
 from math import isfinite
 from typing import TYPE_CHECKING, TypedDict, cast
@@ -21,10 +22,14 @@ from openpyxl.utils.cell import range_boundaries
 from .config import get_config
 from .mapping import MaskKeys
 from .review_cache import ReviewCache
+from .review_types import analysis_context, scoped_masker, validate_analysis
 from .rule_based import BANK_DETAILS, PERSON, PHONE, SNILS, Entity
 from .schemas import MaskedEntity, XlsxAssignment, XlsxRangeAssignment
 from .service import mask_text, unmask_text
+from .variant_keys import bind_variant, unbind_variant
 from .xlsx_money import review_money
+from .xlsx_money_export import MoneyExportReview, merge_export_ranges, resolve_money_export
+from .xlsx_money_package import MoneyPackage, restore_money_package
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -103,7 +108,7 @@ class XlsxProposal(TypedDict):
 class _MaskPlan:
     cells: dict[tuple[str, str], str]
     markers: dict[str, str]
-    keys: MaskKeys
+    keys: _XlsxMaskKeys
 
 
 @dataclass
@@ -119,15 +124,17 @@ class _XlsxMaskKeys(MaskKeys):
     def __init__(self) -> None:
         super().__init__()
         self._numeric_cells: list[str] = []
+        self.recovery_comment: str | None = None
 
     def remember_number(self, sheet_index: int, coordinate: str, masked: str) -> None:
         self._numeric_cells.append(f"{_NUMERIC_KEY_PREFIX}{sheet_index} {coordinate} {masked}")
 
     def to_yaml(self) -> str:
         document = super().to_yaml()
-        if not self._numeric_cells:
+        comments = [*self._numeric_cells, *([self.recovery_comment] if self.recovery_comment else [])]
+        if not comments:
             return document
-        return "\n".join([document.rstrip("\n"), *self._numeric_cells, ""])
+        return "\n".join([document.rstrip("\n"), *comments, ""])
 
 
 def _text_cell(cell: Cell) -> str | None:
@@ -283,6 +290,52 @@ def _manual_value(cell: Cell, *, allow_heading: bool = False) -> str:
     return _integer_cell_text(cell) or str(value)
 
 
+def search_xlsx_review_in_memory(source: bytes, *, text: str) -> list[dict[str, object]]:
+    """Find every case-insensitive query occurrence in editable workbook cells."""
+    query = text.strip().casefold()
+    if not query:
+        raise ValueError("Empty workbook search")
+    workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
+    hits: list[dict[str, object]] = []
+    try:
+        for worksheet in workbook.worksheets:
+            for row in worksheet.iter_rows():
+                for cell in row:
+                    value = _manual_value(cell, allow_heading=True)
+                    if not value:
+                        continue
+                    folded_parts: list[str] = []
+                    origins: list[int] = []
+                    for index, character in enumerate(value):
+                        folded = character.casefold()
+                        folded_parts.append(folded)
+                        origins.extend([index] * len(folded))
+                    folded_value = "".join(folded_parts)
+                    offset = 0
+                    while (found := folded_value.find(query, offset)) >= 0:
+                        end_folded = found + len(query)
+                        if found < len(origins) and end_folded <= len(origins):
+                            start = origins[found]
+                            end = origins[end_folded - 1] + 1
+                            hits.append(
+                                {
+                                    "sheet": worksheet.title,
+                                    "cell": cell.coordinate,
+                                    "row": cell.row,
+                                    "column": cell.column,
+                                    "value": value,
+                                    "start": start,
+                                    "end": end,
+                                }
+                            )
+                            if len(hits) > 10_000:
+                                raise ValueError("Too many workbook search matches")
+                        offset = found + max(1, len(query))
+    finally:
+        workbook.close()
+    return hits
+
+
 def _proposals(
     workbook: Workbook,
     masker: RuleBasedMasker,
@@ -369,7 +422,13 @@ def _proposals(
                         continue
                     value = selected.value
                     entity = Entity(selected.label, value[selected.start : selected.end], selected.start, selected.end)
-                    matches = [item for item in matches if item.end <= entity.start or item.start >= entity.end]
+                    matches = [
+                        item
+                        for item in matches
+                        if item.end <= entity.start
+                        or item.start >= entity.end
+                        or (getattr(masker, "review_selection_version", 0) and item.label != entity.label)
+                    ]
                     selected_entities = [
                         item for item in selected_entities if item.end <= entity.start or item.start >= entity.end
                     ]
@@ -472,9 +531,13 @@ def review_xlsx_in_memory(
     assignments: Sequence[XlsxReviewAssignment] = (),
     *,
     progress: Callable[[int], None] | None = None,
+    include_amounts: bool = True,
+    selected_types: tuple[str, ...] | None = None,
 ) -> dict[str, object]:
     """Return actual worksheet cells plus deterministic proposals, without edits."""
     workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
+    masker = scoped_masker(masker, selected_types)
+    _validate_selected_assignments(assignments, selected_types)
     proposals = _review_proposals(source, workbook, masker, assignments, progress=progress)
     if progress:
         progress(95)
@@ -490,10 +553,19 @@ def review_xlsx_in_memory(
         }
         for worksheet in workbook.worksheets
     ]
-    money_review = review_money(source, workbook)
+    money_review = (
+        review_money(source, workbook)
+        if ("amount" in selected_types if selected_types is not None else include_amounts)
+        else None
+    )
     if progress:
         progress(100)
-    return {"proposals": proposals, "sheets": sheets, "money_review": money_review}
+    result = {"proposals": proposals, "sheets": sheets, "money_review": money_review}
+    if selected_types is not None:
+        result["analysis"] = analysis_context(
+            source, "xlsx", selected_types, [item.model_dump() for item in assignments]
+        )
+    return result
 
 
 def _review_proposals(
@@ -506,7 +578,7 @@ def _review_proposals(
 ) -> list[XlsxProposal]:
     """Reuse only detections bound to exact source bytes, rules and assignments."""
     fingerprint = hmac.new(_REVIEW_CACHE_KEY, source, hashlib.sha256)
-    fingerprint.update(repr((masker.config, masker.labels)).encode())
+    fingerprint.update(repr((masker.config, masker.labels, getattr(masker, "review_selection_version", 0))).encode())
     base_fingerprint = fingerprint.copy()
     base_fingerprint.update(b"[]")
     fingerprint.update(json.dumps([item.model_dump() for item in assignments], sort_keys=True).encode())
@@ -571,6 +643,8 @@ def _resolve_review(
 
     previous_end: dict[tuple[str, str], int] = {}
     for item in sorted(resolved.values(), key=lambda entry: entry["start"]):
+        if getattr(masker, "review_selection_version", 0) and (include_rejected or item["decision"] == "rejected"):
+            continue
         cell = (item["sheet"], item["cell"])
         if item["start"] < previous_end.get(cell, 0):
             raise ValueError("Overlapping XLSX review ranges")
@@ -585,10 +659,32 @@ def apply_xlsx_review_in_memory(
     decisions: list[dict[str, object]],
     masker: RuleBasedMasker,
     assignments: Sequence[XlsxReviewAssignment] = (),
+    *,
+    money_review: MoneyExportReview | None = None,
+    selected_types: tuple[str, ...] | None = None,
+    analysis_id: str | None = None,
 ) -> tuple[bytes, MaskKeys, list[dict[str, str]]]:
     """Apply validated and completely resolved decisions to the original workbook."""
+    validate_analysis(source, "xlsx", selected_types, analysis_id, [item.model_dump() for item in assignments])
+    _validate_selected_assignments(assignments, selected_types)
+    if selected_types is not None and "amount" not in selected_types and money_review is not None:
+        raise ValueError("Суммы не входят в выбранный набор типов.")
+    masker = scoped_masker(masker, selected_types)
     workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
-    return _export_masked_workbook(workbook, _resolve_review(workbook, decisions, masker, assignments))
+    accepted = merge_export_ranges(
+        _resolve_review(workbook, decisions, masker, assignments),
+        resolve_money_export(source, workbook, money_review, preview=False),
+    )
+    if any(item["label"] == "amount" for item in accepted):
+        masked, plan, _report = _money_package_result(source, workbook, accepted)
+        keys = plan.keys
+        if selected_types is not None:
+            masked, keys = bind_variant(masked, keys, analysis_id or "", selected_types)
+        return masked, keys, [{"label": item["label"], "text": item["text"]} for item in accepted]
+    masked, keys, entities = _export_masked_workbook(workbook, accepted)
+    if selected_types is not None:
+        masked, keys = bind_variant(masked, keys, analysis_id or "", selected_types)
+    return masked, keys, entities
 
 
 def preview_xlsx_in_memory(
@@ -596,8 +692,17 @@ def preview_xlsx_in_memory(
     decisions: list[dict[str, object]],
     masker: RuleBasedMasker,
     assignments: Sequence[XlsxReviewAssignment] = (),
+    *,
+    money_review: MoneyExportReview | None = None,
+    selected_types: tuple[str, ...] | None = None,
+    analysis_id: str | None = None,
 ) -> dict[str, object]:
     """Return the exact export placeholders and keys, provisionally applying pending decisions."""
+    validate_analysis(source, "xlsx", selected_types, analysis_id, [item.model_dump() for item in assignments])
+    _validate_selected_assignments(assignments, selected_types)
+    if selected_types is not None and "amount" not in selected_types and money_review is not None:
+        raise ValueError("Суммы не входят в выбранный набор типов.")
+    masker = scoped_masker(masker, selected_types)
     workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
     masked = _resolve_review(
         workbook,
@@ -607,7 +712,11 @@ def preview_xlsx_in_memory(
         preview=True,
         known_proposals=_review_proposals(source, workbook, masker, assignments),
     )
-    plan = _mask_plan(workbook, masked)
+    masked = merge_export_ranges(masked, resolve_money_export(source, workbook, money_review, preview=True))
+    plan = _mask_plan(workbook, masked, allow_amounts=money_review is not None)
+    if any(item["label"] == "amount" for item in masked):
+        _result, plan, report = _money_package_result(source, workbook, masked)
+        return {"markers": plan.markers, "keys": plan.keys.to_yaml(), "money_safety": report}
     return {"markers": plan.markers, "keys": plan.keys.to_yaml()}
 
 
@@ -619,8 +728,16 @@ def review_xlsx_preview_in_memory(
     *,
     masked: bool = False,
     decorate: bool = True,
+    money_review: MoneyExportReview | None = None,
+    selected_types: tuple[str, ...] | None = None,
+    analysis_id: str | None = None,
 ) -> bytes:
     """Return a display-only workbook with review state marked on affected cells."""
+    validate_analysis(source, "xlsx", selected_types, analysis_id, [item.model_dump() for item in assignments])
+    _validate_selected_assignments(assignments, selected_types)
+    if selected_types is not None and "amount" not in selected_types and money_review is not None:
+        raise ValueError("Суммы не входят в выбранный набор типов.")
+    masker = scoped_masker(masker, selected_types)
     workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
     resolved = _resolve_review(
         workbook,
@@ -632,8 +749,13 @@ def review_xlsx_preview_in_memory(
         known_proposals=_review_proposals(source, workbook, masker, assignments),
     )
 
+    money = resolve_money_export(source, workbook, money_review, preview=True)
+    resolved = merge_export_ranges(resolved, money) if masked else resolved + money
+    if masked and money:
+        result, _plan, _report = _money_package_result(source, workbook, resolved)
+        return result
     if masked:
-        plan = _mask_plan(workbook, resolved)
+        plan = _mask_plan(workbook, resolved, allow_amounts=money_review is not None)
         for (sheet_name, coordinate), value in plan.cells.items():
             cell = workbook[sheet_name][coordinate]
             cell.value = value
@@ -654,8 +776,8 @@ def review_xlsx_preview_in_memory(
     return output.getvalue()
 
 
-def _mask_plan(workbook: Workbook, accepted: list[XlsxProposal]) -> _MaskPlan:
-    if any(item["label"] == "amount" for item in accepted):
+def _mask_plan(workbook: Workbook, accepted: list[XlsxProposal], *, allow_amounts: bool = False) -> _MaskPlan:
+    if not allow_amounts and any(item["label"] == "amount" for item in accepted):
         raise ValueError("Money review decisions cannot be exported")
     by_cell: dict[tuple[str, str], list[XlsxProposal]] = defaultdict(list)
     for item in accepted:
@@ -680,16 +802,124 @@ def _mask_plan(workbook: Workbook, accepted: list[XlsxProposal]) -> _MaskPlan:
     return _MaskPlan(cells, markers, keys)
 
 
+def _money_package_result(
+    source: bytes, workbook: Workbook, accepted: list[XlsxProposal]
+) -> tuple[bytes, _MaskPlan, dict[str, object]]:
+    package, plan, report = _prepare_money_package(source, workbook, accepted)
+    result, recovery = package.export()
+    plan.keys.recovery_comment = recovery
+    return result, plan, report
+
+
+def _prepare_money_package(
+    source: bytes, workbook: Workbook, accepted: list[XlsxProposal]
+) -> tuple[MoneyPackage, _MaskPlan, dict[str, object]]:
+    plan = _mask_plan(workbook, accepted, allow_amounts=True)
+    original = review_money(source, workbook)
+    selected_ids = {item["id"] for item in accepted if item["label"] == "amount"}
+    selected = [item for item in original["candidates"] if item["id"] in selected_ids]
+    protected = {
+        Decimal(str(item["normalized_amount"])) for item in selected if item.get("normalized_amount") is not None
+    }
+    protected.update(Decimal(str(item["source_value"])) for item in selected if item["source_type"] == "n")
+    package = MoneyPackage(source)
+    report = package.build(plan.cells, _money_replacement_ranges(accepted, plan), protected_values=protected)
+    selected_rows = {(item["sheet"], item["row"]) for item in selected}
+    for item in original["candidates"]:
+        if item["id"] in selected_ids:
+            continue
+        fixed_total = item["role"] == "total" and item["source_type"] == "n"
+        fixed_vat = item["role"] == "vat_amount" and (item["sheet"], item["row"]) in selected_rows
+        if fixed_total or fixed_vat:
+            package.block(
+                f"{item['sheet']}!{item['cell']}",
+                "Непринятый итог или НДС сохранён константой. Его зависимость от скрываемой суммы нельзя проверить. Маскируйте его явно либо используйте исходную проверяемую формулу.",
+            )
+    if package.blockers:
+        report["status"] = "blocked"
+    return package, plan, report
+
+
+def _money_replacement_ranges(
+    accepted: list[XlsxProposal], plan: _MaskPlan
+) -> dict[tuple[str, str], list[tuple[int, int, str]]]:
+    result: dict[tuple[str, str], list[tuple[int, int, str]]] = defaultdict(list)
+    for item in accepted:
+        result[(item["sheet"], item["cell"])].append((item["start"], item["end"], plan.markers[item["id"]]))
+    return result
+
+
+def xlsx_money_export_impact(
+    source: bytes,
+    decisions: list[dict[str, object]],
+    masker: RuleBasedMasker,
+    assignments: Sequence[XlsxReviewAssignment] = (),
+    *,
+    money_review: MoneyExportReview | None = None,
+    selected_types: tuple[str, ...] | None = None,
+    analysis_id: str | None = None,
+) -> dict[str, object]:
+    """Explain confirmed changes and conservative refusals before producing files."""
+    validate_analysis(source, "xlsx", selected_types, analysis_id, [item.model_dump() for item in assignments])
+    _validate_selected_assignments(assignments, selected_types)
+    if selected_types is not None and "amount" not in selected_types and money_review is not None:
+        raise ValueError("Суммы не входят в выбранный набор типов.")
+    masker = scoped_masker(masker, selected_types)
+    workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
+    legacy = _resolve_review(workbook, decisions, masker, assignments, preview=True)
+    legacy = [item for item in legacy if item["decision"] == "accepted"]
+    money = resolve_money_export(source, workbook, money_review, preview=True)
+    if not money:
+        return {"status": "ready", "cells": [], "charts": [], "blockers": [], "copies": [], "limitations": []}
+    accepted = merge_export_ranges(legacy, money)
+    _package, _plan, report = _prepare_money_package(source, workbook, accepted)
+    original = review_money(source, workbook)
+    chosen = {item["id"] for item in money}
+    matching = {
+        (item.get("normalized_amount"), item.get("currency")): item
+        for item in original["candidates"]
+        if item["id"] in chosen and item.get("normalized_amount") is not None
+    }
+    copies = []
+    raw_matching = {
+        (item.get("source_value"), item.get("currency")): item
+        for item in original["candidates"]
+        if item["id"] in chosen
+    }
+    for item in original["candidates"]:
+        first = matching.get((item.get("normalized_amount"), item.get("currency")))
+        if first is None:
+            first = raw_matching.get((item.get("source_value"), item.get("currency")))
+        if first is not None and item["id"] not in chosen:
+            copies.append(
+                {
+                    "sheet": item["sheet"],
+                    "cell": item["cell"],
+                    "start": item["start"],
+                    "end": item["end"],
+                    "source_sheet": first["sheet"],
+                    "source_cell": first["cell"],
+                    "reason": "Непринятое вхождение того же номинала. Проверьте, не является ли оно копией скрываемой суммы.",
+                }
+            )
+    report["copies"] = copies
+    return report
+
+
 def _export_masked_workbook(
-    workbook: Workbook, accepted: list[XlsxProposal]
+    workbook: Workbook, accepted: list[XlsxProposal], *, allow_amounts: bool = False
 ) -> tuple[bytes, MaskKeys, list[dict[str, str]]]:
-    plan = _mask_plan(workbook, accepted)
+    plan = _mask_plan(workbook, accepted, allow_amounts=allow_amounts)
     for (sheet_name, coordinate), masked in plan.cells.items():
         cell = workbook[sheet_name][coordinate]
         cell.value = masked
         cell.data_type = "s"
     output = BytesIO()
     workbook.save(output)
+    if allow_amounts:
+        verified = load_workbook(BytesIO(output.getvalue()), data_only=False, read_only=False)
+        if any(verified[sheet][coordinate].value != value for (sheet, coordinate), value in plan.cells.items()):
+            raise ValueError("Money export cell verification failed")
     return output.getvalue(), plan.keys, [{"label": item["label"], "text": item["text"]} for item in accepted]
 
 
@@ -711,6 +941,10 @@ def _restored_number(value: str) -> int | float | None:
 
 def unmask_xlsx_in_memory(source: bytes, placeholders: dict[str, str], *, keys_yaml: str = "") -> bytes:
     """Restore cell values and known numeric types without evaluating formulas."""
+    source, keys_yaml = unbind_variant(source, keys_yaml)
+    monetary = restore_money_package(source, keys_yaml)
+    if monetary is not None:
+        return monetary
     numeric_cells = {(int(sheet), coordinate): masked for sheet, coordinate, masked in _NUMERIC_KEY.findall(keys_yaml)}
     workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
     for sheet_index, worksheet in enumerate(workbook.worksheets):
@@ -732,3 +966,8 @@ def unmask_xlsx_in_memory(source: bytes, placeholders: dict[str, str], *, keys_y
     output = BytesIO()
     workbook.save(output)
     return output.getvalue()
+
+
+def _validate_selected_assignments(assignments: Sequence[XlsxReviewAssignment], labels: tuple[str, ...] | None) -> None:
+    if labels is not None and any(item.label not in labels for item in assignments):
+        raise ValueError("Ручное назначение относится к отключённому типу данных.")

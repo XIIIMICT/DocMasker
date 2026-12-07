@@ -9,9 +9,13 @@ test.beforeEach(async ({ context, page }) => {
         maxRedirects: 0,
     });
     expect(response.status()).toBe(303);
+    await page.addLocatorHandler(
+        page.getByRole("button", { name: "Закрыть инструкцию" }),
+        async () => {
+            await page.getByRole("button", { name: "Закрыть инструкцию" }).click();
+        },
+    );
     await page.goto("/");
-    const guide = page.getByRole("button", { name: "Закрыть инструкцию" });
-    if (await guide.count()) await guide.click();
     await page.getByRole("tab", { name: /Excel/ }).click();
     await page.setInputFiles('input[type="file"][accept*=".xlsx"]', {
         name: "money-synthetic.xlsx",
@@ -38,6 +42,7 @@ test("XLSX money: delayed analysis, exact navigation, independent decisions and 
             exportBodies.push(request.postData() ?? "");
     });
     try {
+        await page.getByText("Суммы", { exact: true }).click();
         await page.getByRole("button", { name: "Начать проверку предложений" }).click();
         await expect(
             page.getByRole("status").filter({ hasText: "Готовим анализ сумм…" }),
@@ -84,12 +89,54 @@ test("XLSX money: delayed analysis, exact navigation, independent decisions and 
             fullPage: true,
         });
         await page.getByRole("tab", { name: "Светлая", exact: true }).click();
+        // This fixture intentionally contains unsupported monetary dependencies.
+        // Reject money to verify that the legacy non-money exporter is unchanged.
+        const cards = page.locator("[data-money-id]");
+        for (const card of await cards.all())
+            await card.getByRole("button", { name: "Отклонить", exact: true }).click();
         await page.getByRole("button", { name: "Маскировка данных" }).click();
         await page.getByRole("button", { name: "Принять все оставшиеся" }).click();
         await expect(page.getByRole("button", { name: /^Только XLSX/ })).toBeEnabled();
         expect(exportBodies.length).toBeGreaterThan(0);
-        for (const body of exportBodies) expect(body).not.toContain('"id":"money:');
+        for (const body of exportBodies) {
+            const legacy = body.match(/name="decisions"\r?\n\r?\n([^\r\n]*)/)?.[1];
+            expect(legacy).toBeDefined();
+            expect(legacy).not.toContain('"id":"money:');
+        }
     } finally {
         release();
     }
+});
+
+test("XLSX money decisions are cleared by opt-out, reanalysis and a new source", async ({
+    page,
+}) => {
+    await page.getByText("Суммы", { exact: true }).click();
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page.getByRole("button", { name: "Поиск сумм", exact: true }).click();
+    const first = page.getByLabel("Сумма Смета!B2", { exact: true });
+    await first.getByRole("button", { name: "Подтвердить", exact: true }).click();
+    await expect(first).toContainText("Подтверждена");
+    await page.getByRole("tab", { name: "Шаг 1", exact: true }).click();
+    await page.getByText("Суммы", { exact: true }).click();
+    await expect(page.getByRole("checkbox", { name: "Суммы", exact: true })).not.toBeChecked();
+    const result = page.waitForRequest((request) => request.url().endsWith("/api/review-xlsx"));
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    expect((await result).postData()).toMatch(/name="include_amounts"\r?\n\r?\nfalse/);
+    await expect(page.getByRole("button", { name: "Принять все оставшиеся" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Поиск сумм", exact: true })).toHaveCount(0);
+    await page.getByRole("tab", { name: "Шаг 1", exact: true }).click();
+    await page.getByText("Суммы", { exact: true }).click();
+    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page.getByRole("button", { name: "Поиск сумм", exact: true }).click();
+    await expect(first).toContainText("На проверке");
+    await page.getByRole("button", { name: "Выбрать другой файл", exact: true }).click();
+    await page.getByRole("tab", { name: /Excel/ }).click();
+    await page.setInputFiles('input[type="file"][accept*=".xlsx"]', {
+        name: "new-synthetic.xlsx",
+        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        buffer: await readFile(new URL("./fixtures/xlsx-money-simple-cycle.xlsx", import.meta.url)),
+    });
+    await expect(page.getByRole("checkbox", { name: "Суммы", exact: true })).not.toBeChecked();
+    await expect(page.locator("[data-money-id]")).toHaveCount(0);
 });

@@ -32,7 +32,7 @@ CACHE_ENTRY_VERSION = 1
 #: Increment these release-checklist constants when the corresponding behavior
 #: changes output (brief §4.3). The values live in Settings so operators can
 #: bump them via env without a code deploy; these defaults document the floor.
-ENGINE_COMPAT_VERSION = 2
+ENGINE_COMPAT_VERSION = 3
 
 
 @dataclass(frozen=True, slots=True)

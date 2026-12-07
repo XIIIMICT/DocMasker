@@ -1,9 +1,12 @@
 "use client";
 
-import { Button, Input, Spinner, Tabs } from "@heroui/react";
+import { Button, Input, Tabs } from "@heroui/react";
 import type { XlsxSelectionState, XlsxViewer } from "@silurus/ooxml/xlsx";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import type { XlsxSearchHit } from "@/shared/api/xlsx-review";
+
+import { ReviewPreparationProgress } from "./review-preparation-progress";
 import {
     axisTitle,
     cellKey,
@@ -44,6 +47,7 @@ function AxisPicker({
     selectedAxis,
     assignments,
     onAssign,
+    allowedTypes,
     busy,
     onManualInput,
     menuOpen,
@@ -53,6 +57,7 @@ function AxisPicker({
     selectedAxis: XlsxTarget | null;
     assignments: XlsxAssignment[];
     onAssign: Assign;
+    allowedTypes?: string[];
     busy: boolean;
     onManualInput: () => void;
     menuOpen: boolean;
@@ -71,6 +76,7 @@ function AxisPicker({
                     target={target}
                     assignments={assignments}
                     onAssign={onAssign}
+                    allowedTypes={allowedTypes}
                     disabled={busy}
                     isOpen={menuOpen}
                     onOpenChange={onMenuOpenChange}
@@ -105,9 +111,11 @@ type ViewerCallbacks = {
     interactive: boolean;
     activeSheet: string;
     byCell: Map<string, XlsxProposal[]>;
+    searchHits: XlsxSearchHit[];
     selected: XlsxProposal | null;
     onSheetChange: (sheet: string) => void;
     onSelect: (proposal: XlsxProposal) => void;
+    onSearchHitSelect: (hit: XlsxSearchHit) => void;
 };
 
 function activeArea(selection: XlsxSelectionState | null) {
@@ -117,6 +125,7 @@ function activeArea(selection: XlsxSelectionState | null) {
 export function XlsxPreviewPane({
     source,
     originalFile,
+    reviewSessionId,
     sheets,
     activeSheet,
     onSheetChange,
@@ -127,17 +136,24 @@ export function XlsxPreviewPane({
     onRetry,
     selected,
     byCell,
+    searchHits,
+    selectedSearchHit,
     onSelect,
+    onSearchHitSelect,
     assignments,
     onAssign,
+    allowedTypes,
     busy,
     pending,
     loading,
     loadError,
     interactive,
+    selectionDetails,
+    navigationToken = 0,
 }: {
     source: Blob | null;
     originalFile: File;
+    reviewSessionId: string | null;
     sheets: SheetPreview[];
     activeSheet: string;
     onSheetChange: (sheet: string) => void;
@@ -148,14 +164,20 @@ export function XlsxPreviewPane({
     onRetry: () => void;
     selected: XlsxProposal | null;
     byCell: Map<string, XlsxProposal[]>;
+    searchHits: XlsxSearchHit[];
+    selectedSearchHit: XlsxSearchHit | null;
     onSelect: (proposal: XlsxProposal) => void;
+    onSearchHitSelect: (hit: XlsxSearchHit) => void;
     assignments: XlsxAssignment[];
     onAssign: Assign;
+    allowedTypes?: string[];
     busy: boolean;
     pending: number;
     loading: boolean;
     loadError: string | null;
     interactive: boolean;
+    selectionDetails?: ReactNode;
+    navigationToken?: number;
 }) {
     const original = mode === "original";
     const hostRef = useRef<HTMLDivElement>(null);
@@ -175,17 +197,21 @@ export function XlsxPreviewPane({
         interactive: interactive && original,
         activeSheet,
         byCell,
+        searchHits,
         selected,
         onSheetChange,
         onSelect,
+        onSearchHitSelect,
     });
     callbacksRef.current = {
         interactive: interactive && original,
         activeSheet,
         byCell,
+        searchHits,
         selected,
         onSheetChange,
         onSelect,
+        onSearchHitSelect,
     };
 
     const sheet = useMemo(
@@ -207,6 +233,7 @@ export function XlsxPreviewPane({
                     layer,
                     callbacksRef.current.byCell,
                     callbacksRef.current.selected?.id ?? null,
+                    callbacksRef.current.searchHits,
                 );
         });
     }
@@ -279,6 +306,10 @@ export function XlsxPreviewPane({
                         const proposals = callbacksRef.current.byCell.get(
                             cellKey(sheetName, coordinate),
                         );
+                        const searchHit = callbacksRef.current.searchHits.find(
+                            (item) => item.sheet === sheetName && item.cell === coordinate,
+                        );
+                        if (searchHit) callbacksRef.current.onSearchHitSelect(searchHit);
                         const proposal =
                             proposals?.find(
                                 (item) => item.id === callbacksRef.current.selected?.id,
@@ -360,7 +391,7 @@ export function XlsxPreviewPane({
 
     useEffect(() => {
         scheduleHighlights();
-    }, [byCell, selected?.id, readySource]);
+    }, [byCell, selected?.id, searchHits, readySource]);
 
     useEffect(() => {
         const viewer = viewerRef.current;
@@ -399,7 +430,34 @@ export function XlsxPreviewPane({
         return () => {
             cancelled = true;
         };
-    }, [selected?.id, mode, source, readySource]);
+    }, [selected?.id, mode, source, readySource, navigationToken]);
+
+    useEffect(() => {
+        const viewer = viewerRef.current;
+        if (!viewer || readySource !== source || !selectedSearchHit || mode !== "original") return;
+        const sheetIndex = viewer.sheetNames.indexOf(selectedSearchHit.sheet);
+        if (sheetIndex < 0) return;
+        let cancelled = false;
+        const generation = ++navigationGeneration.current;
+        navigatingRef.current = true;
+        void (async () => {
+            if (viewer.sheetIndex !== sheetIndex) await viewer.goToSheet(sheetIndex);
+            if (cancelled || generation !== navigationGeneration.current) return;
+            viewer.setSelection(selectedSearchHit.cell);
+            await viewer.scrollToCell(selectedSearchHit.cell, { align: "center" });
+            scheduleHighlights();
+        })()
+            .catch(() => {
+                if (!cancelled) setViewerError("Не удалось перейти к совпадению в Excel.");
+            })
+            .finally(() => {
+                if (!cancelled && generation === navigationGeneration.current)
+                    navigatingRef.current = false;
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [selectedSearchHit?.sheet, selectedSearchHit?.cell, mode, source, readySource]);
 
     return (
         <div className="xlsx-review__preview" aria-label="Предпросмотр Excel">
@@ -435,11 +493,12 @@ export function XlsxPreviewPane({
                     id={mode}
                     className="flex min-h-0 min-w-0 flex-1 flex-col gap-2 overflow-hidden"
                 >
+                    {original ? selectionDetails : null}
                     {!sheets.length ? (
                         loading || viewerLoading ? (
-                            <p className="m-auto flex items-center gap-2 text-sm" role="status">
-                                <Spinner size="sm" /> Загружаем предпросмотр книги…
-                            </p>
+                            <div className="m-auto w-full max-w-sm px-4">
+                                <ReviewPreparationProgress label="Загружаем предпросмотр книги…" />
+                            </div>
                         ) : (
                             <div className="m-auto flex flex-col items-center gap-2 text-center">
                                 <p role="alert" className="text-danger text-sm">
@@ -478,30 +537,28 @@ export function XlsxPreviewPane({
                                     {masked.keys}
                                 </pre>
                             ) : previewError ? null : (
-                                <p className="flex items-center gap-2 text-sm" role="status">
-                                    <Spinner size="sm" /> Готовим ключи демаскировки…
-                                </p>
+                                <ReviewPreparationProgress label="Готовим ключи демаскировки…" />
                             )}
                         </div>
                     ) : !source ? (
-                        <div className="m-auto flex flex-col items-center gap-2 text-center">
-                            <p className="text-muted text-sm" role="status">
-                                {previewError ?? "Готовим предпросмотр книги…"}
-                            </p>
+                        <div className="m-auto flex w-full max-w-sm flex-col items-center gap-2 px-4 text-center">
+                            {previewError ? (
+                                <p className="text-danger text-sm" role="alert">
+                                    {previewError}
+                                </p>
+                            ) : null}
                             {previewError ? (
                                 <Button variant="secondary" size="sm" onPress={onRetry}>
                                     Повторить
                                 </Button>
                             ) : (
-                                <Spinner size="sm" />
+                                <ReviewPreparationProgress label="Готовим предпросмотр книги…" />
                             )}
                         </div>
                     ) : (
                         <>
                             {viewerLoading ? (
-                                <p className="flex items-center gap-2 text-sm" role="status">
-                                    <Spinner size="sm" /> Отображаем книгу…
-                                </p>
+                                <ReviewPreparationProgress label="Отображаем книгу…" />
                             ) : sourceError ? (
                                 <div className="flex items-center gap-2">
                                     <p role="alert" className="text-danger text-sm">
@@ -529,6 +586,7 @@ export function XlsxPreviewPane({
                                         assignments={assignments}
                                         busy={busy}
                                         onAssign={onAssign}
+                                        allowedTypes={allowedTypes}
                                         onManualInput={() => setSelectedAxis(null)}
                                         menuOpen={targetMenuOpen}
                                         onMenuOpenChange={setTargetMenuOpen}
@@ -592,8 +650,10 @@ export function XlsxPreviewPane({
                                 <XlsxCellTextSelection
                                     key={`${selectedAxis.sheet}:${selectedAxis.top}:${selectedAxis.left}`}
                                     file={originalFile}
+                                    sessionId={reviewSessionId}
                                     target={selectedAxis}
                                     onAssign={onAssign}
+                                    allowedTypes={allowedTypes}
                                     busy={busy}
                                 />
                             ) : null}

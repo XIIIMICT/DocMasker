@@ -17,6 +17,7 @@ import {
 } from "@/shared/ui/panes";
 import { SupportButton } from "@/shared/ui/support-button";
 import { ThemeSwitcher } from "@/shared/ui/theme-switcher";
+import { WelcomeGuide } from "@/shared/ui/welcome-guide";
 import { WorkflowGuide } from "@/shared/ui/workflow-guide";
 
 export function MaskerPage({ supportMail }: { supportMail: string }) {
@@ -54,6 +55,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                     >
                         <Brand mode={w.mode} onModeChange={w.onModeChange} />
                         {info}
+                        <WelcomeGuide />
                         {!inReview ? (
                             <Tabs
                                 className="shrink-0"
@@ -152,12 +154,14 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                         file={reviewFile}
                         resultFile={w.maskedFile?.result ?? null}
                         resultKeys={w.keys}
+                        appliedCounts={w.stats?.byLabel}
                         onPrepare={w.onReviewPrepare}
                         review={reviewState}
                         busy={w.busy}
                         error={w.error}
                         surfaceRef={w.sourceDocRef}
-                        onIncludeAmounts={w.onReviewIncludeAmounts}
+                        onTypesChange={w.onReviewTypesChange}
+                        onAnotherVariant={w.onReviewAnotherVariant}
                         onStart={w.startDocxReview}
                         onSelect={w.onReviewSelect}
                         onEdit={w.onReviewEdit}

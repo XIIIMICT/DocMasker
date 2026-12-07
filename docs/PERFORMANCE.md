@@ -68,7 +68,7 @@ per-paragraph cost dominates:
 | F-03 DOCX cross-paragraph dedupe undercount | dedupe removed; 5,000 identical occurrences report 5,000 | done |
 | F-04 upload validation | `docx_validation.py`: OPC/ZIP structure, entry count, uncompressed size, compression ratio, encryption → 413/415 with Russian details; text/keys char limits | done |
 | F-05 unused keys in header | restore ZIP manifest `{"unused_keys": [...]}` in the body | done |
-| F-07 multiple full copies in memory | proxy responses streamed (`new Response(response.body)`, no `arrayBuffer`), job inputs/results spooled to files; **python-docx still builds an in-memory DOM** | partial |
+| F-07 multiple full copies in memory / repeated uploads | proxy responses streamed (`new Response(response.body)`, no `arrayBuffer`), job inputs/results and interactive review sources spooled to private files; review uploads once per session and reuses the opaque ID for search, previews, selection, and export; **OOXML transforms still require bounded in-memory source bytes** | partial |
 | F-08 long work over one HTTP request | durable job API + worker, threshold → 202, bounded per-route timeouts, UI polling with backoff; global `0`/`0` undici timeouts and `maxDuration = 3600` removed | done |
 | F-09 raw PII in JSON | `stats` is aggregate-only (`total`, `occurrences_by_label`, `unique_by_label`) | done |
 
@@ -92,6 +92,13 @@ tracks re-measurement.
 | `JOBS_LEASE_SECONDS` | 30 | claim lease / heartbeat |
 | `JOBS_POLL_SECONDS` | 1 | worker poll interval |
 | `JOBS_TTL_SECONDS` | 3600 | result expiry / sweep |
+
+Interactive DOCX/XLSX review sessions use the private jobs volume and expire
+after `JOBS_TTL_SECONDS` without activity. Each action refreshes that idle TTL.
+Repeated review calls no longer transmit the complete workbook/document over
+the frontend proxy; processing still reads the source bytes for OOXML/openpyxl
+operations, so the existing upload size and uncompressed-package limits remain
+necessary.
 
 The thresholds come from the stage-1 measurements and are deliberately
 conservative: they keep small inputs on the synchronous path and move large

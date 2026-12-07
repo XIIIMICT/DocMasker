@@ -23,6 +23,7 @@ from src.masking.xlsx_service import (
     preview_xlsx_in_memory,
     review_xlsx_in_memory,
     review_xlsx_preview_in_memory,
+    search_xlsx_review_in_memory,
     unmask_xlsx_in_memory,
 )
 
@@ -60,6 +61,28 @@ def test_review_marks_configured_dictionary_matches_in_workbook() -> None:
     dictionary_hits = [item for item in proposals if item["dictionary_match"]]
     assert len(dictionary_hits) == 1
     assert "Росхим" in dictionary_hits[0]["text"]
+
+
+def test_xlsx_search_returns_casefolded_matches_with_cell_offsets() -> None:
+    workbook = Workbook()
+    first = workbook.active
+    assert first is not None
+    first.title = "Контакты"
+    first["A1"] = "КашТаноВ / Каштанов"
+    first["B1"] = '="Каштанов"'
+    second = workbook.create_sheet("Архив")
+    second["C4"] = "КАШТАНОВ"
+    second.sheet_state = "hidden"
+    output = BytesIO()
+    workbook.save(output)
+
+    hits = search_xlsx_review_in_memory(output.getvalue(), text="каштанов")
+
+    assert [(item["sheet"], item["cell"], item["start"], item["end"]) for item in hits] == [
+        ("Контакты", "A1", 0, 8),
+        ("Контакты", "A1", 11, 19),
+        ("Архив", "C4", 0, 8),
+    ]
 
 
 def test_preview_reuses_detections_but_export_revalidates_source_and_decisions(monkeypatch) -> None:

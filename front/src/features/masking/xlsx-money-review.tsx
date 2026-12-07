@@ -1,6 +1,7 @@
 "use client";
 
-import { Button, Card, Chip } from "@heroui/react";
+import { Button, Card, Chip, Modal } from "@heroui/react";
+import { useState } from "react";
 
 import type { Decision, XlsxProposal } from "./xlsx-review-data";
 
@@ -55,6 +56,10 @@ export type MoneyReview = {
         limitations: string[];
     }[];
 };
+export type MoneyExportReview = {
+    source_sha256: string;
+    decisions: { id: string; decision: Decision }[];
+};
 const ROLES: Record<string, string> = {
     unit_price: "Цена за единицу",
     line_amount: "Сумма строки",
@@ -68,7 +73,151 @@ const ROLES: Record<string, string> = {
 };
 const STATUS = { pending: "На проверке", accepted: "Подтверждена", rejected: "Отклонена" };
 
-/** A display-only adapter; its id is deliberately invalid for masking APIs. */
+/** Show original code-point ranges; canvas geometry cannot highlight text substrings. */
+export function XlsxMoneySelection({ item }: { item: MoneyItem }) {
+    const characters = Array.from(item.source_value);
+    const numeric = item.source_type === "n";
+    const exact = numeric || characters.slice(item.start, item.end).join("") === item.text;
+    return (
+        <Card variant="secondary" className="shrink-0" aria-label="Что будет замаскировано">
+            <Card.Content className="gap-1 text-sm [overflow-wrap:anywhere]">
+                <strong>
+                    {item.sheet}!{item.cell}
+                </strong>
+                <p>
+                    {numeric
+                        ? "Будет заменена вся числовая ячейка."
+                        : "Будет заменён только выделенный фрагмент текста."}
+                </p>
+                {exact ? (
+                    <p className="whitespace-pre-wrap" aria-label="Исходный фрагмент суммы">
+                        {numeric ? null : characters.slice(0, item.start).join("")}
+                        <mark className="bg-warning/20 text-foreground">
+                            {numeric ? item.source_value : item.text}
+                        </mark>
+                        {numeric ? null : characters.slice(item.end).join("")}
+                    </p>
+                ) : (
+                    <p role="alert" className="text-danger">
+                        Не удалось точно сопоставить фрагмент. Повторите анализ оригинала.
+                    </p>
+                )}
+                <p className="text-muted">
+                    После подтверждения этот фрагмент получит маску [AMOUNT_…]. Пока решение не
+                    принято, исходная книга не меняется.
+                </p>
+                {item.hidden ? (
+                    <p role="status">
+                        Место скрыто в исходной книге. Просмотрщик может его не показать; проверьте{" "}
+                        {item.sheet}!{item.cell} в Excel.
+                    </p>
+                ) : null}
+            </Card.Content>
+        </Card>
+    );
+}
+
+/** Bulk acceptance is an explicit action after listing all affected occurrences. */
+export function XlsxMoneyBulkAction({
+    report,
+    decisions,
+    conflicts,
+    busy,
+    onAccept,
+}: {
+    report?: MoneyReview;
+    decisions: Record<string, Decision>;
+    conflicts: Set<string>;
+    busy: boolean;
+    onAccept: (ids: string[]) => void;
+}) {
+    const [listed, setListed] = useState<MoneyItem[] | null>(null);
+    const pending = (report?.candidates ?? []).filter(
+        (item) => (decisions[item.id] ?? "pending") === "pending" && !conflicts.has(item.id),
+    );
+    const currentIds = new Set(pending.map((item) => item.id));
+    const stillCurrent = listed?.every((item) => currentIds.has(item.id)) ?? false;
+    return (
+        <>
+            <Button
+                fullWidth
+                variant="secondary"
+                isDisabled={busy || !pending.length}
+                onPress={() => setListed(pending)}
+            >
+                Принять все оставшиеся суммы ({pending.length})
+            </Button>
+            <Modal
+                isOpen={listed !== null}
+                onOpenChange={(open) => {
+                    if (!open) setListed(null);
+                }}
+            >
+                <Modal.Backdrop>
+                    <Modal.Container size="lg">
+                        <Modal.Dialog aria-label="Принять оставшиеся суммы">
+                            <Modal.CloseTrigger aria-label="Закрыть список сумм" />
+                            <Modal.Header>
+                                <Modal.Heading>
+                                    Принять оставшиеся суммы: {listed?.length ?? 0}
+                                </Modal.Heading>
+                            </Modal.Header>
+                            <Modal.Body className="max-h-[55vh] gap-3 overflow-auto text-sm">
+                                <p>
+                                    Будут подтверждены только перечисленные вхождения. Отклонённые
+                                    суммы, конфликты и расчётные ячейки не меняются. Повторы
+                                    перечислены отдельно. Перед выгрузкой потребуется проверить план
+                                    изменений расчётов и диаграмм.
+                                </p>
+                                <ul className="list-disc space-y-2 pl-5">
+                                    {listed?.map((item) => (
+                                        <li key={item.id} className="[overflow-wrap:anywhere]">
+                                            <strong>
+                                                {item.sheet}!{item.cell}
+                                            </strong>{" "}
+                                            · {item.text} · {ROLES[item.role] ?? ROLES.other} ·{" "}
+                                            {item.currency ?? "валюта не определена"}
+                                            {item.hidden ? " · скрытое место" : ""}
+                                            {item.warnings.length ? (
+                                                <p className="text-warning">
+                                                    {item.warnings.join(" · ")}
+                                                </p>
+                                            ) : null}
+                                        </li>
+                                    ))}
+                                </ul>
+                                {!stillCurrent ? (
+                                    <p role="alert">
+                                        Список изменился. Закройте окно и проверьте актуальные
+                                        суммы.
+                                    </p>
+                                ) : null}
+                            </Modal.Body>
+                            <Modal.Footer>
+                                <Button variant="tertiary" slot="close">
+                                    Отмена
+                                </Button>
+                                <Button
+                                    isDisabled={busy || !listed?.length || !stillCurrent}
+                                    onPress={() => {
+                                        if (listed && stillCurrent) {
+                                            onAccept(listed.map((item) => item.id));
+                                            setListed(null);
+                                        }
+                                    }}
+                                >
+                                    Подтвердить перечисленные суммы
+                                </Button>
+                            </Modal.Footer>
+                        </Modal.Dialog>
+                    </Modal.Container>
+                </Modal.Backdrop>
+            </Modal>
+        </>
+    );
+}
+
+/** Display adapter; export uses a separate, source-bound monetary payload. */
 export function moneyPreviewProposal(item: MoneyItem, decision: Decision): XlsxProposal {
     return {
         id: item.id,
@@ -93,6 +242,7 @@ export function XlsxMoneyReview({
     busy,
     onSelect,
     onDecision,
+    conflicts = new Set<string>(),
 }: {
     report?: MoneyReview;
     decisions: Record<string, Decision>;
@@ -100,16 +250,15 @@ export function XlsxMoneyReview({
     busy: boolean;
     onSelect: (item: MoneyItem) => void;
     onDecision: (id: string, decision: Decision) => void;
+    conflicts?: Set<string>;
 }) {
     return (
         <Card.Content
             className="min-h-0 gap-3 overflow-auto"
             aria-label="Рецензирование сумм Excel"
         >
-            <Card.Title>Поиск сумм. Книга не изменяется</Card.Title>
             <Card.Description>
-                Решения относятся только к проверке сумм. Они не создают маски и ключи YAML и не
-                изменяют экспорт.
+                Повторы проверяются независимо. Расчётные ячейки показаны отдельно.
             </Card.Description>
             {busy || !report ? (
                 <>
@@ -134,6 +283,12 @@ export function XlsxMoneyReview({
                                 variant={selectedId === item.id ? "secondary" : "default"}
                                 className="shrink-0"
                                 aria-label={`Сумма ${item.sheet}!${item.cell}`}
+                                data-money-id={item.id}
+                                onMouseEnter={() => onSelect(item)}
+                                onClick={(event) => {
+                                    if (!(event.target as HTMLElement).closest("button"))
+                                        onSelect(item);
+                                }}
                             >
                                 <Card.Header>
                                     <Button
@@ -191,6 +346,12 @@ export function XlsxMoneyReview({
                                             отобразить. Проверьте {item.sheet}!{item.cell} в Excel.
                                         </p>
                                     ) : null}
+                                    {conflicts.has(item.id) ? (
+                                        <p role="alert" className="text-danger">
+                                            Конфликт с другим активным фрагментом. Проверьте границы
+                                            и отклоните лишнюю находку.
+                                        </p>
+                                    ) : null}
                                     {item.warnings.map((w, index) => (
                                         <p key={index} className="text-warning">
                                             {w}
@@ -200,7 +361,7 @@ export function XlsxMoneyReview({
                                 <Card.Footer>
                                     <Button
                                         size="sm"
-                                        isDisabled={busy}
+                                        isDisabled={busy || conflicts.has(item.id)}
                                         onPress={() => onDecision(item.id, "accepted")}
                                     >
                                         Подтвердить

@@ -1,5 +1,7 @@
 import type { XlsxViewer } from "@silurus/ooxml/xlsx";
 
+import type { XlsxSearchHit } from "@/shared/api/xlsx-review";
+
 import type { XlsxProposal } from "./xlsx-review-data";
 
 /** Paint exact viewport cell bounds without changing or reloading the workbook. */
@@ -8,6 +10,7 @@ export function paintXlsxReviewHighlights(
     layer: HTMLDivElement,
     byCell: Map<string, XlsxProposal[]>,
     selectedId: string | null,
+    searchHits: XlsxSearchHit[] = [],
 ) {
     const canvas = viewer.canvasElement;
     const host = layer.parentElement;
@@ -63,6 +66,37 @@ export function paintXlsxReviewHighlights(
             width: `${rect.width}px`,
             height: `${rect.height}px`,
             border: `${active ? 2 : 1}px ${dictionaryMatch ? "dashed" : "solid"} var(--${color})`,
+        });
+        fragment.append(mark);
+    }
+    const searchCells = new Set<string>();
+    for (const hit of searchHits) {
+        if (hit.sheet !== sheet || searchCells.has(hit.cell)) continue;
+        searchCells.add(hit.cell);
+        const rect = viewer.getCellViewportRect(hit.cell);
+        if (
+            !rect ||
+            rect.width <= 0 ||
+            rect.height <= 0 ||
+            rect.x >= canvasRect.width ||
+            rect.y >= canvasRect.height ||
+            rect.x + rect.width <= 0 ||
+            rect.y + rect.height <= 0
+        )
+            continue;
+        const mark = document.createElement("div");
+        mark.dataset.searchCell = hit.cell;
+        Object.assign(mark.style, {
+            position: "absolute",
+            boxSizing: "border-box",
+            left: `${rect.x + 2}px`,
+            top: `${rect.y + 2}px`,
+            width: `${Math.max(0, rect.width - 4)}px`,
+            height: `${Math.max(0, rect.height - 4)}px`,
+            background: "color-mix(in srgb, var(--warning) 16%, transparent)",
+            outline: "2px dashed var(--warning)",
+            outlineOffset: "-2px",
+            pointerEvents: "none",
         });
         fragment.append(mark);
     }

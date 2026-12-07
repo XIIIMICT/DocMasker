@@ -130,3 +130,25 @@ without an ignored action. `front/e2e/docx-money.smoke.spec.ts` holds the real
 `/api/apply-review` response to verify disabled controls and the waiting status,
 then releases it and verifies that a single click places the same card into
 the accepted stack with «Принято» status. XLSX behavior is unchanged.
+
+### Preview paragraph scope with page headers
+
+The DOCX main-part paragraph index counts body/table paragraphs, independently
+of header/footer OPC parts. In the rendered viewer, enumerate paragraphs inside
+`article` for main-part review highlighting and result navigation. Page headers
+and footers repeat in the DOM and must not shift those indexes; appended notes
+are outside the body scope as well. Text and code-point range checks remain
+exact: a mismatched body paragraph is still refused rather than replaced by the
+first same-text match. Unit regressions cover repeated headers and duplicate
+body paragraphs across pages. The synthetic browser scenario in
+`docx-money.smoke.spec.ts` selects the second identical amount with a repeated
+header, rejects the first, downloads the final DOCX and checks the exact two
+source paragraph positions.
+
+On step 2 in the original-with-marks view, hovering or focusing any review card
+centers and highlights its exact source fragment. Hover uses separate preview
+state: it does not reorder cards, change the selected review decision, accept
+anything or request a new server preview. Returning to the same card after
+manual scrolling centers it again. A click still opens the card's editing
+controls. The cached source paragraph/range validation remains authoritative;
+hover never substitutes another equal-text occurrence.

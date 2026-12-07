@@ -127,8 +127,8 @@ round-trips and sync/job manifest parity live in `test_ooxml.py`.
   compares each rewritten source container to the exact expected serialized
   replacement result; do not use aggregate `.count()` as location proof.
   Automatic decisions require the complete recomputed range set; manual ones
-  use the exact whole span without stale ranges. See `docs/DOCX_MONEY_REVIEW.md`. XLSX money
-  handling is a later release. Keep `amount` in the canonical label catalogue
+  use the exact whole span without stale ranges. See `docs/DOCX_MONEY_REVIEW.md`. XLSX detection/review and explicit opt-in export use the separate
+  source-bound contract in `docs/XLSX_MONEY_EXPORT.md`. Keep `amount` in the canonical label catalogue
   and regenerate the frontend catalogue with `bun run --cwd front gen:labels`.
 - `snils` matches eleven ASCII digits with optional single spaces, tabs,
   non-breaking/narrow non-breaking spaces, or hyphens between digits. It runs
@@ -156,10 +156,32 @@ all accepted card and mask-range checks, including flags/modifiers across runs.
 ## XLSX money review boundary
 
 `xlsx_money.py` supplements the already-loaded openpyxl workbook with exact
-OOXML numeric lexemes and formula/cache metadata. Its money review is separate
-from `XlsxProposal`, assignments, mask plans and YAML. Do not route money
-confirmation into export. Keep the explicit amount guards in `xlsx_service.py`;
-see `docs/XLSX_MONEY_REVIEW.md` for the canonical contract, format limitations,
-coverage and regression matrix. Do not change DOCX coordinates for this feature.
+OOXML numeric lexemes and formula/cache metadata. Monetary review remains
+separate from ordinary entity decisions/assignments. Its accepted export path
+is the validated opt-in flow in `docs/XLSX_MONEY_EXPORT.md`; the earlier
+read-only phase and detection limits are in `docs/XLSX_MONEY_REVIEW.md`.
+Do not change DOCX coordinates for this feature.
 Formula ownership must include declared array/dataTable ranges, not just cells
 with an explicit `<f>`; the canonical range/cache rules are in that document.
+
+## XLSX monetary export
+
+- Keep `money_review` separate from ordinary entity decisions. Recompute the
+  complete source-bound candidate set on export; no client-supplied values or
+  coordinates are trusted. New-file UI opt-in is off. No accepted money keeps
+  the legacy exporter unchanged.
+- `xlsx_money_package.py` owns reversible OPC edits and conservative dependency
+  refusals; `xlsx_money_formulas.py` is a bounded arithmetic subset, never an
+  Excel engine. Preserve independent chart parts. See
+  `docs/XLSX_MONEY_EXPORT.md` for the canonical support/refusal table and
+  recovery binding; do not duplicate that schema here.
+- Run the monetary export/full-cycle tests plus the original XLSX and DOCX
+  suites. Use only synthetic fixtures, including saved chart caches.
+
+## Attribute selection and independent variants
+
+`review_types.py` owns format policy/routed providers/analysis identity;
+`variant_keys.py` binds exact selective downloads to separate keys. Preserve
+legacy omission, reject explicit empty/unknown sets, validate active manual
+and export types on the original. Do not expand the accepted chart undo patch
+or embed it in XLSX. Canonical contract: `docs/REVIEW_TYPE_SELECTION.md`.

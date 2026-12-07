@@ -1,3 +1,8 @@
+import type {
+    CorrectionSelection,
+    CorrectionSnapshot,
+    MaskedEntity,
+} from "@/features/masking/corrections";
 /**
  * State and value types for the masking/demasking workflows.
  *
@@ -5,13 +10,8 @@
  * switching flows never discards either. Extracted from `masker-page.tsx`
  * during the stage-5 frontend decomposition.
  */
-
-import type {
-    CorrectionSelection,
-    CorrectionSnapshot,
-    MaskedEntity,
-} from "@/features/masking/corrections";
 import type { JobAccepted } from "@/shared/api/jobs";
+import type { ReviewAnalysis } from "@/shared/api/review-types";
 import type { MaskStats } from "@/shared/mask-stats";
 import type { AppMode } from "@/shared/ui/brand";
 
@@ -64,7 +64,8 @@ export interface DocxReviewState {
     proposals: DocxReviewProposal[];
     selectedId: string | null;
     filter: string;
-    includeAmounts: boolean;
+    selectedTypes?: string[];
+    analysis?: ReviewAnalysis;
 }
 
 export const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
