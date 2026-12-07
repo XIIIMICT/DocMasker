@@ -36,11 +36,14 @@ import {
 import type { JobStatus } from "@/shared/api/jobs";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { keyEntries, placeholdersFromKeys } from "@/shared/api/mask";
+import { codePointSlice } from "@/shared/ui/docx-coordinates";
 import {
     DocxViewer,
     type DocxReviewHighlight,
     type DocxReviewNavigationTarget,
 } from "@/shared/ui/docx-viewer";
+
+import { remainingMoneyCopies } from "./docx-money-review";
 
 function LabelMenu({
     label,
@@ -151,6 +154,7 @@ export function DocxReviewWorkspace({
     onPrint,
     onEmail,
     onManualAdd,
+    sessionId,
     onSearchAdd,
     onChooseAnotherFile,
 }: {
@@ -178,6 +182,7 @@ export function DocxReviewWorkspace({
     onPrint: () => void;
     onEmail: () => void;
     onManualAdd: (selection: ReviewTextSelection, label: string) => Promise<void>;
+    sessionId: string | null;
     onSearchAdd: (
         candidates: ReviewCandidate[],
         label: string,
@@ -201,6 +206,7 @@ export function DocxReviewWorkspace({
     const previousStep = useRef(1);
     const explicitPreviewChoice = useRef(false);
     const proposals = review.proposals;
+    const remainingCopies = useMemo(() => remainingMoneyCopies(proposals), [proposals]);
     const selected = proposals.find((item) => item.id === review.selectedId) ?? null;
     const filtered = proposals.filter(
         (item) => review.filter === "all" || item.label === review.filter,
@@ -244,7 +250,9 @@ export function DocxReviewWorkspace({
         const remainingPending = proposals.filter(
             (item) =>
                 item.decision === "pending" &&
-                !(item.label === target.label && item.text === target.text),
+                !(target.label === "amount"
+                    ? item.id === target.id
+                    : item.label === target.label && item.text === target.text),
         );
         onDecision(id, decision, remainingPending[0]?.id);
         if (remainingPending.length === 0) {
@@ -287,31 +295,44 @@ export function DocxReviewWorkspace({
     const activeResultPlaceholder = useMemo(() => {
         if (!selected) return null;
         const prefix = `[${selected.label.toUpperCase()}_`;
+        const activeValue = selected.mask_ranges?.[0]
+            ? codePointSlice(
+                  selected.container_text,
+                  selected.mask_ranges[0].start,
+                  selected.mask_ranges[0].end,
+              )
+            : selected.text;
         return (
             keyEntries(resultKeys).find(
-                ([placeholder, value]) => placeholder.startsWith(prefix) && value === selected.text,
+                ([placeholder, value]) => placeholder.startsWith(prefix) && value === activeValue,
             )?.[0] ?? null
         );
     }, [resultKeys, selected]);
     const highlights = useMemo<DocxReviewHighlight[]>(
         () =>
-            proposals.map((item) => ({
-                id: item.id,
-                part: item.part,
-                paragraphIndex: item.paragraph_index,
-                containerText: item.container_text,
-                start: item.start,
-                end: item.end,
-                decision: item.decision,
-                dictionaryMatch: item.dictionary_match,
-                selected:
-                    searchCandidates.length === 0
-                        ? item.id === review.selectedId
-                        : searchCandidates[0]?.part === item.part &&
-                          searchCandidates[0]?.container_index === item.container_index &&
-                          searchCandidates[0].start < item.end &&
-                          item.start < searchCandidates[0].end,
-            })),
+            proposals.flatMap((item) =>
+                (item.label === "amount" && item.mask_ranges?.length
+                    ? item.mask_ranges
+                    : [{ start: item.start, end: item.end }]
+                ).map((range) => ({
+                    id: item.id,
+                    text: codePointSlice(item.container_text, range.start, range.end),
+                    part: item.part,
+                    paragraphIndex: item.paragraph_index,
+                    containerText: item.container_text,
+                    start: range.start,
+                    end: range.end,
+                    decision: item.decision,
+                    dictionaryMatch: item.dictionary_match,
+                    selected:
+                        searchCandidates.length === 0
+                            ? item.id === review.selectedId
+                            : searchCandidates[0]?.part === item.part &&
+                              searchCandidates[0]?.container_index === item.container_index &&
+                              searchCandidates[0].start < item.end &&
+                              item.start < searchCandidates[0].end,
+                })),
+            ),
         [proposals, review.selectedId, searchCandidates.length],
     );
     const searchHighlights = useMemo<DocxReviewHighlight[]>(
@@ -383,7 +404,12 @@ export function DocxReviewWorkspace({
         setSearchMessage("");
         setSearchCandidates([]);
         try {
-            const matches = await searchReviewText(file, query, searchLabel);
+            const matches = await searchReviewText(
+                file,
+                query,
+                searchLabel,
+                sessionId ?? undefined,
+            );
             setSearchCandidates(matches);
             setSearchResultLabel(searchLabel);
             setPreviewMode("source");
@@ -432,7 +458,7 @@ export function DocxReviewWorkspace({
                 other.part === item.part &&
                 other.container_index === item.container_index &&
                 other.start >= item.end &&
-                /^\s+$/.test(item.container_text.slice(item.end, other.start)),
+                /^\s+$/.test(codePointSlice(item.container_text, item.end, other.start)),
         );
     }
 
@@ -599,9 +625,71 @@ export function DocxReviewWorkspace({
                             }
                             navigationTarget={navigationTarget}
                             onReviewSelect={selectProposal}
-                            onManualSelection={!showingResult ? setManualMenu : undefined}
+                            onManualSelection={
+                                !showingResult && activeStep === 2 ? setManualMenu : undefined
+                            }
                         />
                     )}
+                    {review.loaded ? (
+                        <Card
+                            variant="secondary"
+                            className="m-3 p-3"
+                            aria-label="Охват проверки DOCX"
+                        >
+                            <Card.Content className="text-sm">
+                                Проверяются доступные текстовые контейнеры DOCX. Комментарии,
+                                удалённые правки и текстовые метаданные удаляются при экспорте.
+                                Произвольное содержимое customXml не проверяется полностью.
+                                Изображения не проверяются OCR; неподдерживаемые бинарные вложения
+                                отклоняются.
+                            </Card.Content>
+                        </Card>
+                    ) : null}
+                    {remainingCopies.length ? (
+                        <Card
+                            variant="secondary"
+                            className="m-3 p-3"
+                            role="status"
+                            aria-label="Возможные оставшиеся копии суммы"
+                        >
+                            <Card.Header>
+                                <Card.Title>
+                                    Возможные оставшиеся копии суммы: {remainingCopies.length}
+                                </Card.Title>
+                            </Card.Header>
+                            <Card.Content>
+                                <p className="text-sm">
+                                    Совпадают значение, валюта и совместимый денежный контекст. Эти
+                                    вхождения не приняты автоматически.
+                                </p>
+                                {remainingCopies.map((item) => (
+                                    <Button
+                                        key={item.id}
+                                        variant="tertiary"
+                                        size="sm"
+                                        onPress={() => {
+                                            goToStep(2);
+                                            setPreviewMode("source");
+                                            selectProposal(item.id);
+                                        }}
+                                    >
+                                        {proposalLocation(item)} · {item.text}
+                                    </Button>
+                                ))}
+                            </Card.Content>
+                        </Card>
+                    ) : null}
+                    {proposals.some(
+                        (item) =>
+                            item.label === "amount" &&
+                            item.manuallyCorrected &&
+                            item.decision === "accepted",
+                    ) ? (
+                        <Card.Description className="px-3">
+                            После ручного изменения суммы проверьте возможные повторы поиском:
+                            автоматические денежные сведения изменённой карточки сброшены.
+                        </Card.Description>
+                    ) : null}
                     <Card.Footer className="docx-review__document-footer">
                         {showingKeys ? (
                             <span>Предпросмотр YAML-файла ключей демаскировки.</span>
@@ -952,11 +1040,14 @@ export function DocxReviewWorkspace({
                                                 )?.title ?? item.label;
                                             const adjacent = mergeCandidate(item);
                                             const range = { start: item.start, end: item.end };
-                                            const matchingCount = proposals.filter(
-                                                (proposal) =>
-                                                    proposal.label === item.label &&
-                                                    proposal.text === item.text,
-                                            ).length;
+                                            const matchingCount =
+                                                item.label === "amount"
+                                                    ? 1
+                                                    : proposals.filter(
+                                                          (proposal) =>
+                                                              proposal.label === item.label &&
+                                                              proposal.text === item.text,
+                                                      ).length;
                                             const typeDraft =
                                                 typeChange?.id === item.id
                                                     ? typeChange.label
@@ -1114,10 +1205,78 @@ export function DocxReviewWorkspace({
                                                                             ? ` · Совпадающих вхождений: ${matchingCount}; решение применится ко всем.`
                                                                             : ""}
                                                                     </p>
+                                                                    {item.label === "amount" ? (
+                                                                        <Card
+                                                                            className="review-card__money-info"
+                                                                            variant="secondary"
+                                                                        >
+                                                                            <Card.Content>
+                                                                                <div className="review-card__money-meta">
+                                                                                    <Chip
+                                                                                        size="sm"
+                                                                                        variant="soft"
+                                                                                        color={
+                                                                                            item.money_status?.startsWith(
+                                                                                                "явное",
+                                                                                            ) ||
+                                                                                            item.money_status?.includes(
+                                                                                                "совпадают",
+                                                                                            )
+                                                                                                ? "success"
+                                                                                                : "warning"
+                                                                                        }
+                                                                                    >
+                                                                                        {item.money_status ??
+                                                                                            "Денежный кандидат"}
+                                                                                    </Chip>
+                                                                                    {item.money_currency ? (
+                                                                                        <Chip
+                                                                                            size="sm"
+                                                                                            variant="soft"
+                                                                                            color="accent"
+                                                                                        >
+                                                                                            {
+                                                                                                item.money_currency
+                                                                                            }
+                                                                                        </Chip>
+                                                                                    ) : null}
+                                                                                </div>
+                                                                                <p>
+                                                                                    Основание:{" "}
+                                                                                    {item.money_reason ??
+                                                                                        "денежный контекст"}
+                                                                                    {item.money_role
+                                                                                        ? ` · ${item.money_role}`
+                                                                                        : ""}
+                                                                                </p>
+                                                                                {item.mask_ranges &&
+                                                                                item.mask_ranges
+                                                                                    .length > 1 ? (
+                                                                                    <p>
+                                                                                        При принятии
+                                                                                        заменятся
+                                                                                        числовые
+                                                                                        части,
+                                                                                        обозначения
+                                                                                        валюты
+                                                                                        сохранятся.
+                                                                                    </p>
+                                                                                ) : null}
+                                                                                {item.money_warning ? (
+                                                                                    <p className="review-card__money-warning">
+                                                                                        {
+                                                                                            item.money_warning
+                                                                                        }
+                                                                                    </p>
+                                                                                ) : null}
+                                                                            </Card.Content>
+                                                                        </Card>
+                                                                    ) : null}
                                                                     <div className="review-card__actions">
                                                                         <Button
                                                                             size="sm"
                                                                             variant="primary"
+                                                                            isDisabled={busy}
                                                                             onPress={() =>
                                                                                 decide(
                                                                                     item.id,
@@ -1177,7 +1336,9 @@ export function DocxReviewWorkspace({
                                                                                         adjust(
                                                                                             item,
                                                                                             expandWordLeft(
-                                                                                                item.container_text,
+                                                                                                Array.from(
+                                                                                                    item.container_text,
+                                                                                                ),
                                                                                                 range,
                                                                                             ),
                                                                                         )
@@ -1192,7 +1353,9 @@ export function DocxReviewWorkspace({
                                                                                         adjust(
                                                                                             item,
                                                                                             shrinkWordLeft(
-                                                                                                item.container_text,
+                                                                                                Array.from(
+                                                                                                    item.container_text,
+                                                                                                ),
                                                                                                 range,
                                                                                             ),
                                                                                         )
@@ -1207,7 +1370,9 @@ export function DocxReviewWorkspace({
                                                                                         adjust(
                                                                                             item,
                                                                                             expandWordRight(
-                                                                                                item.container_text,
+                                                                                                Array.from(
+                                                                                                    item.container_text,
+                                                                                                ),
                                                                                                 range,
                                                                                             ),
                                                                                         )
@@ -1222,7 +1387,9 @@ export function DocxReviewWorkspace({
                                                                                         adjust(
                                                                                             item,
                                                                                             shrinkWordRight(
-                                                                                                item.container_text,
+                                                                                                Array.from(
+                                                                                                    item.container_text,
+                                                                                                ),
                                                                                                 range,
                                                                                             ),
                                                                                         )
@@ -1314,10 +1481,16 @@ export function DocxReviewWorkspace({
                                         })}
                                     </div>
                                     <div className="docx-review__footer-actions">
+                                        {busy ? (
+                                            <Card.Description role="status" aria-live="polite">
+                                                Готовим предпросмотр…
+                                            </Card.Description>
+                                        ) : null}
                                         <Button
                                             variant="tertiary"
                                             fullWidth
                                             isDisabled={
+                                                busy ||
                                                 !filtered.some(
                                                     (item) => item.decision === "pending",
                                                 )

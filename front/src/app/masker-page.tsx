@@ -173,6 +173,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                         onPrint={w.onReviewPrint}
                         onEmail={w.onReviewEmail}
                         onManualAdd={w.onReviewManualAdd}
+                        sessionId={w.docxReviewSessionId}
                         onSearchAdd={w.onReviewSearchAdd}
                         onChooseAnotherFile={chooseAnotherFile}
                     />

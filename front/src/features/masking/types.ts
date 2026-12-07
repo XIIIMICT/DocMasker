@@ -41,6 +41,13 @@ export interface DocxReviewProposal {
     text: string;
     start: number;
     end: number;
+    mask_ranges?: Array<{ start: number; end: number }>;
+    money_reason?: string | null;
+    money_role?: string | null;
+    money_status?: string | null;
+    money_canonical?: string | null;
+    money_currency?: string | null;
+    money_warning?: string | null;
     checksum_valid?: boolean | null;
     context_found?: boolean | null;
     detail_kind?: string | null;

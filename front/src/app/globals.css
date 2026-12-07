@@ -1534,6 +1534,31 @@ html {
     font-size: 0.86rem;
 }
 
+.review-card__money-info {
+    margin-bottom: 0.75rem;
+}
+
+.review-card__money-info [data-slot="content"] {
+    display: grid;
+    gap: 0.4rem;
+}
+
+.review-card__money-info p {
+    margin: 0;
+    color: var(--muted);
+    font-size: 0.84rem;
+}
+
+.review-card__money-meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.35rem;
+}
+
+.review-card__money-info .review-card__money-warning {
+    color: var(--warning-foreground);
+}
+
 .review-card__actions,
 .review-card__editor,
 .review-card__adjust-row {

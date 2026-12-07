@@ -101,17 +101,35 @@ round-trips and sync/job manifest parity live in `test_ooxml.py`.
   locators carry OPC part/container coordinates and per-text-node slices.
   Manual selection must exactly match one unique OOXML paragraph; apply
   revalidates accepted ranges against the uploaded original bytes.
+- Interactive DOCX/XLSX review creates one opaque source session in the private
+  `jobs-data/review-sessions` spool, uses `JOBS_TTL_SECONDS` as an inactivity
+  TTL, and reuses it for subsequent operations. Do not put document contents,
+  filenames, keys or decisions in session metadata, PostgreSQL, Valkey or logs.
+  Legacy direct-file endpoints remain supported. The worker sweeps expired
+  session files; keep the directory on the same private jobs volume.
 - Manual document search casefold-matches every editable text container and
   returns the exact original spelling and structural locator for each hit.
   Keep the 10,000-result cap and never log query or matched text.
+- XLSX text search scans editable cell values server-side from the private review
+  session, including hidden worksheets, and returns exact cell coordinates and
+  Unicode offsets. Skip formula cells, cap results at 10,000, and never log the
+  query or matched values. Keep legacy file-upload callers compatible.
 - Review is bounded by the existing sync DOCX limits. Do not log proposal text,
   file content, or decisions. Export strips revision/comment history and
   document-property text before building the existing compatible archive.
   Large review jobs report monotonic progress from main-document paragraph
   traversal; keep the synchronous proposal response unchanged.
-- `amount` is an opt-in review detector only (`include_amounts=True`); ordinary
-  masking remains unchanged. Keep it in the canonical label catalogue and
-  regenerate the frontend catalogue with `bun run --cwd front gen:labels`.
+- `amount` is an opt-in DOCX review detector only (`include_amounts=True`);
+  ordinary masking remains unchanged. It parses explicit currency values and
+  bounded Russian cardinal phrases, exposes exact numeric replacement slices,
+  and uses simple unmerged table headings for context. Keep ambiguity visible
+  for operator review; never infer confidence or a substitute amount. Export
+  compares each rewritten source container to the exact expected serialized
+  replacement result; do not use aggregate `.count()` as location proof.
+  Automatic decisions require the complete recomputed range set; manual ones
+  use the exact whole span without stale ranges. See `docs/DOCX_MONEY_REVIEW.md`. XLSX money
+  handling is a later release. Keep `amount` in the canonical label catalogue
+  and regenerate the frontend catalogue with `bun run --cwd front gen:labels`.
 - `snils` matches eleven ASCII digits with optional single spaces, tabs,
   non-breaking/narrow non-breaking spaces, or hyphens between digits. It runs
   before phone detection and masks every format match regardless of checksum.
@@ -125,3 +143,12 @@ round-trips and sync/job manifest parity live in `test_ooxml.py`.
   and hyphens are preserved. Review exposes the subtype via `detail_kind`; no
   Luhn or probability claim is made. Keep the provider before phone handling
   so explicitly labelled card values retain the bank-details category.
+
+## DOCX follow-up guards
+
+Do not infer amount columns from physical cell indexes when Word rows use
+`gridBefore`/`gridAfter`: skip shifted data rows, or the whole heading inference
+when its first row is shifted. See `docs/DOCX_MONEY_REVIEW.md`.
+`review_ranges.py` uses Python 3.15 grapheme segments over the complete source
+paragraph. Compute its boundary set once per export container and reuse it for
+all accepted card and mask-range checks, including flags/modifiers across runs.

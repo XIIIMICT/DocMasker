@@ -6,6 +6,14 @@ import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useSta
 import type { ReviewTextSelection } from "@/shared/api/docx-review";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 
+import {
+    codePointToUtf16,
+    exactCodePointRange,
+    codePointSlice,
+    resolveDocxSelection,
+    DOCX_BINDING_ERROR,
+} from "./docx-coordinates";
+
 export interface DocxReviewHighlight {
     id: string;
     part: string;
@@ -16,6 +24,7 @@ export interface DocxReviewHighlight {
     decision: "pending" | "accepted" | "rejected";
     selected: boolean;
     dictionaryMatch?: boolean;
+    text?: string;
 }
 
 export type DocxReviewNavigationTarget = Pick<
@@ -109,9 +118,13 @@ export function DocxViewer({
             } else if (navigationTargetRef.current) {
                 scrollToReviewTarget(container, navigationTargetRef.current);
             }
-        } catch {
+        } catch (error) {
             if (generation !== generationRef.current) return;
-            setLocalError("Не удалось отобразить предпросмотр документа.");
+            setLocalError(
+                error instanceof Error && error.message === DOCX_BINDING_ERROR
+                    ? error.message
+                    : "Не удалось отобразить предпросмотр документа.",
+            );
         }
     }, [blob, surfaceRef]);
 
@@ -134,7 +147,12 @@ export function DocxViewer({
         if (!container || !renderedRef.current) return;
         if (lastAppliedRef.current !== generationRef.current) return;
         highlightTexts(container, highlight, activeHighlight, highlightPlaceholders);
-        applyReviewHighlights(container, reviewHighlights);
+        try {
+            applyReviewHighlights(container, reviewHighlights);
+            setLocalError(null);
+        } catch {
+            setLocalError(DOCX_BINDING_ERROR);
+        }
         if (activeHighlight) {
             scrollToMarker(container, "mark.docx-marker.is-selected");
         } else if (navigationTarget) scrollToReviewTarget(container, navigationTarget);
@@ -154,39 +172,25 @@ export function DocxViewer({
             if (!surface) return null;
             const selection = window.getSelection();
             if (!selection || selection.isCollapsed || selection.rangeCount === 0) return null;
-            const range = selection.getRangeAt(0);
-            const closestParagraph = (node: Node) => {
-                const element =
-                    node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
-                return element?.closest("p") ?? null;
-            };
-            const startParagraph = closestParagraph(range.startContainer);
-            const endParagraph = closestParagraph(range.endContainer);
-            if (
-                !startParagraph ||
-                startParagraph !== endParagraph ||
-                !surface.contains(startParagraph)
-            )
+            try {
+                const resolved = resolveDocxSelection(surface, selection);
+                setLocalError(null);
+                return resolved ? { ...resolved, x, y } : null;
+            } catch (error) {
+                setLocalError(error instanceof Error ? error.message : DOCX_BINDING_ERROR);
                 return null;
-            const text = range.toString();
-            const containerText = startParagraph.textContent ?? "";
-            const offsetAt = (node: Node, offset: number) => {
-                const before = document.createRange();
-                before.selectNodeContents(startParagraph);
-                before.setEnd(node, offset);
-                return before.toString().length;
-            };
-            const start = offsetAt(range.startContainer, range.startOffset);
-            const end = offsetAt(range.endContainer, range.endOffset);
-            if (!text.trim() || containerText.slice(start, end) !== text) return null;
-            return { text, containerText, start, end, x, y };
+            }
         },
         [surfaceRef],
     );
 
     return (
         <div className="docx-viewer">
-            {localError ? <div className="docx-viewer__error">{localError}</div> : null}
+            {localError ? (
+                <div role="alert" className="docx-viewer__error">
+                    {localError}
+                </div>
+            ) : null}
             <div
                 ref={surfaceRef}
                 className="docx-viewer__surface"
@@ -225,8 +229,8 @@ export function scrollToReviewTarget(root: HTMLElement, target: DocxReviewNaviga
     ) {
         paragraph = paragraphs[target.paragraphIndex];
     } else {
-        const prefix = target.containerText.slice(0, target.start);
-        const suffix = target.containerText.slice(target.end);
+        const prefix = codePointSlice(target.containerText, 0, target.start);
+        const suffix = codePointSlice(target.containerText, target.end);
         const matches = paragraphs.filter((candidate) => {
             const text = candidate.textContent ?? "";
             if (text === target.containerText) return true;
@@ -283,23 +287,35 @@ export function applyReviewHighlights(root: HTMLElement, items: DocxReviewHighli
             paragraphs[item.paragraphIndex]?.textContent === item.containerText
         ) {
             paragraph = paragraphs[item.paragraphIndex];
-        } else if (matches.length === 1) {
+        } else if (item.part !== "word/document.xml" && matches.length === 1) {
             paragraph = matches[0];
         }
         if (
             !paragraph ||
             item.start < 0 ||
             item.end <= item.start ||
-            item.end > item.containerText.length
+            item.end > Array.from(item.containerText).length
         ) {
+            if (item.selected) throw new Error(DOCX_BINDING_ERROR);
             continue;
         }
+        if (
+            !exactCodePointRange(
+                item.containerText,
+                item.start,
+                item.end,
+                item.text ?? codePointSlice(item.containerText, item.start, item.end),
+            )
+        )
+            throw new Error(DOCX_BINDING_ERROR);
         const list = byParagraph.get(paragraph) ?? [];
         list.push(item);
         byParagraph.set(paragraph, list);
     }
     for (const [paragraph, spans] of byParagraph) {
         for (const item of spans.sort((a, b) => b.start - a.start)) {
+            const start = codePointToUtf16(item.containerText, item.start)!;
+            const end = codePointToUtf16(item.containerText, item.end)!;
             const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
             let cursor = 0;
             let startNode: Text | null = null;
@@ -309,17 +325,13 @@ export function applyReviewHighlights(root: HTMLElement, items: DocxReviewHighli
             let current = walker.nextNode() as Text | null;
             while (current) {
                 const text = current.textContent ?? "";
-                if (
-                    startNode === null &&
-                    item.start >= cursor &&
-                    item.start <= cursor + text.length
-                ) {
+                if (startNode === null && start >= cursor && start <= cursor + text.length) {
                     startNode = current;
-                    startOffset = item.start - cursor;
+                    startOffset = start - cursor;
                 }
-                if (item.end >= cursor && item.end <= cursor + text.length) {
+                if (end >= cursor && end <= cursor + text.length) {
                     endNode = current;
-                    endOffset = item.end - cursor;
+                    endOffset = end - cursor;
                     break;
                 }
                 cursor += text.length;

@@ -211,9 +211,26 @@ fingerprint (they are HMAC'd so predictable PII cannot be guessed).
 `amount` («Суммы») is a separate catalogue category and is excluded from
 ordinary masking and review by default. DOCX review can opt in using the
 `include_amounts` field on `/api/review-file`; the UI exposes this as an
-explicit checkbox. Its deterministic currency pattern covers examples such as
-`150 000 руб.` and `$2,500`. It is not classified as personal data, and the
-usual keys YAML label section preserves reversible export behavior.
+explicit checkbox. The DOCX MVP detects explicit currency values (for example,
+`150 000 руб.`, `1.250,00 ₽`, and `$2,500`), Russian cardinal amounts ending
+in a currency word, and digit-plus-words pairs in parentheses. It can use
+amount context from a single current-column heading in a simple unmerged
+Word table, such as price, VAT, or total. Column role/currency never inherit
+neighbouring headings. Full dotted and ISO date ranges are protected; signed
+rubles and kopeks are combined with Decimal before the sign is applied. Percentage rates, common units, and labelled identifiers are
+excluded. A single comma or dot followed by three digits is treated as
+ambiguous and is shown for review only when money context exists; the detector
+does not guess a locale. For paired digits and words, one decision replaces
+both numeric portions while preserving currency words and punctuation; a
+mismatch is shown as two candidates with a warning. Explicit quantity × price
+= total text and simple tables containing quantity, price, and VAT/total show
+a formula reconstruction warning. Explicit VAT rates alongside «с НДС», «без
+НДС», «НДС сверху» or «в том числе НДС» also show a review warning; the card
+identifies amounts labelled as VAT without calculating a replacement. The
+detector never claims that hidden amounts cannot be inferred from remaining context. It is not classified as
+personal data, and the usual keys YAML label section preserves reversible
+export behavior. This first release covers DOCX only; XLSX amount detection is
+a separate later stage.
 
 ### СНИЛС
 

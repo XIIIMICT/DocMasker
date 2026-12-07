@@ -24,6 +24,7 @@ from src.jobs.routing import (
     needs_job,
 )
 from src.masking.config import SCHEMA_VERSION, get_config
+from src.uploads import UploadTooLargeError, cleanup, stage_upload
 
 from .archives import mask_archive, mask_xlsx_archive, restore_archive, restore_xlsx_archive
 from .docx_service import (
@@ -36,10 +37,11 @@ from .docx_service import (
     search_docx_review_text,
     unmask_docx_in_memory,
 )
-from .docx_validation import DocxValidationError, upload_limits, validate_docx_package
+from .docx_validation import DocxValidationError, upload_limits, validate_docx_package, validate_docx_package_path
 from .executor import ExecutorBusyError, run_blocking, run_cpu
 from .mapping import KeysValidationError, MaskKeys, placeholders_from_document, validate_keys_yaml
 from .ooxml.manifest import build_mask_manifest, build_unmask_manifest
+from .review_sessions import ReviewSessionError, review_session_store, validate_xlsx_path
 from .rule_based import get_masker
 from .schemas import (
     LabelsResponse,
@@ -82,6 +84,71 @@ _DOCX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.wordprocessi
 _ZIP_CONTENT_TYPE = "application/zip"
 _XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 _XLSX_ASSIGNMENTS = TypeAdapter(list[XlsxReviewAssignment])
+
+
+@router.post("/review-session")
+async def create_review_session(file: Annotated[UploadFile, File(description="DOCX or XLSX file")]) -> dict[str, str]:
+    """Store a validated review source once in the private TTL spool."""
+    name = (file.filename or "").lower()
+    extension = "docx" if name.endswith(".docx") else "xlsx" if name.endswith(".xlsx") else ""
+    if not extension:
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail="Поддерживаются только файлы .docx и .xlsx.",
+        )
+    try:
+        staged = await stage_upload(file)
+    except UploadTooLargeError as error:
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(error)) from error
+    try:
+        try:
+            if extension == "docx":
+                await run_blocking(validate_docx_package_path, staged.path, upload_limits())
+            else:
+                await run_blocking(
+                    validate_xlsx_path,
+                    staged.path,
+                    get_settings().max_upload_mb * 1024 * 1024,
+                )
+            store = review_session_store()
+            await run_blocking(store.cleanup_expired)
+            session_id = await run_blocking(store.create, staged.path, extension)
+        except (DocxValidationError, ReviewSessionError) as error:
+            code = (
+                error.http_status if isinstance(error, DocxValidationError) else status.HTTP_422_UNPROCESSABLE_CONTENT
+            )
+            raise HTTPException(status_code=code, detail=str(error)) from error
+        else:
+            return {"session_id": session_id}
+    finally:
+        await run_blocking(cleanup, staged)
+
+
+async def _review_source(
+    file: UploadFile | None,
+    session_id: str | None,
+    extension: str,
+) -> bytes:
+    """Resolve a review source from its private session or the legacy upload."""
+    if session_id:
+        try:
+            return await run_blocking(review_session_store().read, session_id, extension)
+        except ReviewSessionError as error:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from error
+    if file is None:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Документ не выбран.")
+    expected = f".{extension}"
+    if not file.filename or not file.filename.lower().endswith(expected):
+        raise HTTPException(
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
+            detail=f"Файл должен иметь расширение {expected}.",
+        )
+    limit = get_settings().max_upload_mb * 1024 * 1024
+    source = await file.read(limit + 1)
+    if len(source) > limit:
+        detail = "Файл Excel превышает допустимый размер." if extension == "xlsx" else "Файл больше допустимого."
+        raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=detail)
+    return source
 
 
 def _parse_xlsx_assignments(raw: str) -> list[XlsxReviewAssignment]:
@@ -440,28 +507,27 @@ def _build_mask_archive(
 
 @router.post("/review-file")
 async def review_file_endpoint(
-    file: Annotated[UploadFile, File(description="DOCX file to review")],
+    file: Annotated[UploadFile | None, File(description="DOCX file to review")] = None,
     include_amounts: Annotated[bool, Form()] = False,
+    session_id: Annotated[str | None, Form()] = None,
+    filename: Annotated[str, Form()] = "document.docx",
 ) -> Any:  # noqa: ANN401 - synchronous proposal list or durable job acceptance
     """Detect review candidates with stable OPC/text-node positions; do not modify the source."""
-    if not file.filename or not file.filename.lower().endswith(".docx"):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл должен иметь расширение .docx."
-        )
-    source = await file.read()
+    source = await _review_source(file, session_id, "docx")
     if not source:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
-    try:
-        await _validate_docx_async(source)
-    except DocxValidationError as error:
-        raise HTTPException(status_code=error.http_status, detail=str(error)) from error
+    if not session_id:
+        try:
+            await _validate_docx_async(source)
+        except DocxValidationError as error:
+            raise HTTPException(status_code=error.http_status, detail=str(error)) from error
     paragraph_count = await _count_paragraphs_async(source)
     if len(source) > get_settings().sync_max_docx_bytes or paragraph_count > get_settings().sync_max_docx_paragraphs:
         try:
             accepted = await run_blocking(
                 enqueue_docx_review,
                 input_bytes=source,
-                filename=file.filename,
+                filename=filename if session_id else (file.filename if file and file.filename else filename),
                 include_amounts=include_amounts,
                 paragraph_count=paragraph_count,
             )
@@ -481,25 +547,25 @@ async def review_file_endpoint(
 
 @router.post("/review-selection", response_model=ReviewProposal)
 async def review_selection_endpoint(
-    file: Annotated[UploadFile, File(description="Original DOCX file")],
     container_text: Annotated[str, Form()],
     text: Annotated[str, Form()],
     start: Annotated[int, Form(ge=0)],
     end: Annotated[int, Form(gt=0)],
     label: Annotated[str, Form()],
+    file: Annotated[UploadFile | None, File(description="Original DOCX file")] = None,
+    part: Annotated[str | None, Form()] = None,
+    container_index: Annotated[int | None, Form(ge=0)] = None,
+    session_id: Annotated[str | None, Form()] = None,
 ) -> dict[str, object]:
     """Resolve a user-added span against an exact source paragraph and OOXML nodes."""
-    if not file.filename or not file.filename.lower().endswith(".docx"):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл должен иметь расширение .docx."
-        )
-    source = await file.read()
+    source = await _review_source(file, session_id, "docx")
     if not source:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
-    try:
-        await _validate_docx_async(source)
-    except DocxValidationError as error:
-        raise HTTPException(status_code=error.http_status, detail=str(error)) from error
+    if not session_id:
+        try:
+            await _validate_docx_async(source)
+        except DocxValidationError as error:
+            raise HTTPException(status_code=error.http_status, detail=str(error)) from error
     try:
         return await run_cpu(
             locate_docx_review_selection,
@@ -509,6 +575,8 @@ async def review_selection_endpoint(
             start=start,
             end=end,
             label=label,
+            part=part,
+            container_index=container_index,
         )
     except ExecutorBusyError as error:
         raise _busy() from error
@@ -518,22 +586,20 @@ async def review_selection_endpoint(
 
 @router.post("/review-search", response_model=list[ReviewProposal])
 async def review_search_endpoint(
-    file: Annotated[UploadFile, File(description="Original DOCX file")],
     text: Annotated[str, Form(min_length=1, max_length=200)],
     label: Annotated[str, Form()],
+    file: Annotated[UploadFile | None, File(description="Original DOCX file")] = None,
+    session_id: Annotated[str | None, Form()] = None,
 ) -> list[dict[str, object]]:
     """Find every case-insensitive occurrence with verified OOXML positions."""
-    if not file.filename or not file.filename.lower().endswith(".docx"):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл должен иметь расширение .docx."
-        )
-    source = await file.read()
+    source = await _review_source(file, session_id, "docx")
     if not source:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
-    try:
-        await _validate_docx_async(source)
-    except DocxValidationError as error:
-        raise HTTPException(status_code=error.http_status, detail=str(error)) from error
+    if not session_id:
+        try:
+            await _validate_docx_async(source)
+        except DocxValidationError as error:
+            raise HTTPException(status_code=error.http_status, detail=str(error)) from error
     try:
         return await run_cpu(search_docx_review_text, source, text=text, label=label)
     except ExecutorBusyError as error:
@@ -544,14 +610,12 @@ async def review_search_endpoint(
 
 @router.post("/apply-review")
 async def apply_review_endpoint(
-    file: Annotated[UploadFile, File(description="Original DOCX file")],
     decisions: Annotated[str, Form(description="Review decisions as JSON")],
+    file: Annotated[UploadFile | None, File(description="Original DOCX file")] = None,
+    session_id: Annotated[str | None, Form()] = None,
+    filename: Annotated[str, Form()] = "document.docx",
 ) -> Any:  # noqa: ANN401 - synchronous archive or durable job acceptance
     """Apply accepted decisions to a fresh source copy and return the legacy result archive."""
-    if not file.filename or not file.filename.lower().endswith(".docx"):
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл должен иметь расширение .docx."
-        )
     try:
         parsed = TypeAdapter(list[ReviewDecision]).validate_json(decisions)
     except (ValidationError, ValueError) as error:
@@ -562,13 +626,14 @@ async def apply_review_endpoint(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Список решений содержит дубликаты."
         )
-    source = await file.read()
+    source = await _review_source(file, session_id, "docx")
     if not source:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
-    try:
-        await _validate_docx_async(source)
-    except DocxValidationError as error:
-        raise HTTPException(status_code=error.http_status, detail=str(error)) from error
+    if not session_id:
+        try:
+            await _validate_docx_async(source)
+        except DocxValidationError as error:
+            raise HTTPException(status_code=error.http_status, detail=str(error)) from error
     if (
         len(source) > get_settings().sync_max_docx_bytes
         or await _count_paragraphs_async(source) > get_settings().sync_max_docx_paragraphs
@@ -577,7 +642,7 @@ async def apply_review_endpoint(
             accepted = await run_blocking(
                 enqueue_docx_review_apply,
                 input_bytes=source,
-                filename=file.filename,
+                filename=filename if session_id else (file.filename if file else filename),
                 decisions=json.dumps([item.model_dump() for item in parsed], ensure_ascii=False).encode("utf-8"),
             )
             return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=accepted.model_dump())
@@ -595,7 +660,7 @@ async def apply_review_endpoint(
         raise _busy() from error
     except (OoxmlPackageError, ValueError) as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
-    base = Path(file.filename).stem
+    base = Path(filename if session_id else (file.filename if file and file.filename else filename)).stem
     archive, headers = await run_blocking(
         _build_mask_archive,
         source=source,

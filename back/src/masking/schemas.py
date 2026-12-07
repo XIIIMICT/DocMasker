@@ -63,6 +63,11 @@ class ReviewNodeRange(BaseModel):
     end: int
 
 
+class ReviewSpan(BaseModel):
+    start: int = Field(ge=0)
+    end: int = Field(gt=0)
+
+
 class ReviewProposal(BaseModel):
     id: str
     part: str
@@ -83,6 +88,15 @@ class ReviewProposal(BaseModel):
     dictionary_match: bool = Field(
         default=False, description="The span matches a configured always-mask dictionary rule."
     )
+    mask_ranges: list[ReviewSpan] = Field(
+        default_factory=list, description="Exact source ranges replaced on acceptance."
+    )
+    money_reason: str | None = None
+    money_role: str | None = None
+    money_status: str | None = None
+    money_canonical: str | None = None
+    money_currency: str | None = None
+    money_warning: str | None = None
 
 
 class ReviewDecision(BaseModel):
@@ -94,6 +108,8 @@ class ReviewDecision(BaseModel):
     start: int = Field(ge=0)
     end: int = Field(gt=0)
     accepted: bool
+    mask_ranges: list[ReviewSpan] = Field(default_factory=list)
+    review_kind: Literal["automatic", "manual"] | None = None
 
 
 class XlsxAssignment(BaseModel):

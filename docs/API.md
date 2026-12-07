@@ -278,14 +278,28 @@ thresholds → `202 + JobAccepted`.
 ## DOCX review workflow
 
 Review is a compatible two-step addition to the existing file API. The browser
-keeps the original `File` and decisions in page state until export; the server
-does not persist review decisions. The original upload is held in the private
-job artifact spool only while background detection/export is running and under
-the normal job TTL after completion.
+keeps decisions in page state until export. The source document is uploaded once
+to the private `jobs-data/review-sessions/` spool; subsequent review, search,
+manual-selection, preview and export calls refer to its opaque `session_id`
+instead of retransmitting the file. Session files use `JOBS_TTL_SECONDS` as an
+idle TTL, refreshed by each access, and the worker removes expired files during
+its regular sweep. The normal direct-file API remains available for compatible
+clients. Review decisions remain client-side and are not persisted as session
+data.
+
+### `POST /api/review-session`
+
+Multipart: `file` (`.docx` or `.xlsx`). The upload is streamed with the regular
+size limit, validated, and moved atomically into the private session spool.
+Returns `{session_id}` with a random UUIDv4; the original filename and document
+contents are not stored in PostgreSQL, Valkey or logs. The session expires after
+the configured inactivity TTL (`JOBS_TTL_SECONDS`, default 3600 seconds).
 
 ### `POST /api/review-file`
 
-Multipart: `file` (`.docx`) and optional `include_amounts` (`false` by default).
+Multipart: either `file` (`.docx`) or an existing `session_id`, plus optional
+`filename` (used only to name the result) and `include_amounts` (`false` by
+default).
 Returns a JSON array of real detector proposals, each with a stable source
 locator (`part`, `container_index`, `paragraph_index`, exact container text,
 and text-node ranges), label, candidate text, and offsets within that
@@ -305,6 +319,16 @@ expired jobs use the normal safe job status contract. Bank-detail proposals
 expose `detail_kind` (`БИК`, `КПП`, `Счёт`, `Карта` or `ИНН`) and only match a
 number with its corresponding nearby label; the subtype is informational and
 does not represent a confidence score.
+When `include_amounts=true`, proposals may include `mask_ranges` (the exact
+numeric slices within the displayed source span) and `money_reason`,
+`money_role`, `money_status`, `money_currency`, `money_canonical`, and
+`money_warning`. These are deterministic explanations and review warnings,
+not confidence scores. A numeral with its matching parenthetical Russian
+wording is one proposal with multiple `mask_ranges`; accepting it replaces
+both amount values while keeping currency words and punctuation. Mismatches
+remain separate proposals with a warning. Table and explicit VAT-relation
+warnings describe possible formula reconstruction; they do not infer a rate
+or calculate a replacement amount.
 Review proposals also include `dictionary_match`: `true` when the detected span
 contains a configured `always_mask` literal of the same type. The UI uses this
 boolean for a separate highlight and an aggregate per-document count. It is not
@@ -319,18 +343,22 @@ indeterminate preparation indicator while that request is in flight.
 
 ### `POST /api/review-selection`
 
-Multipart: the unchanged `file`, selected `text`, its exact paragraph
+Multipart: either `session_id` or the legacy unchanged `file`, selected `text`, its exact paragraph
 `container_text`, zero-based `start`/`end` offsets, and a canonical `label`.
 Used when an operator selects text that the detector missed and chooses a type
 from the preview's context menu. The backend returns a normal review proposal
 only if the selected substring matches exactly one editable OOXML paragraph;
-ambiguous or stale selections fail with 422. The result carries the same
+ambiguous or stale selections fail with 422. Optional `part` and `container_index`
+bind a known source locator, which must also match the complete original
+paragraph text. Manual amount acceptance may refresh canonical/currency/role
+metadata from a unique supported amount inside the selected span, without
+restoring automatic mask ranges. The result carries the same
 structural and text-node locator as detector proposals, so apply-time
 validation remains identical.
 
 ### `POST /api/review-search`
 
-Multipart: the unchanged `file`, a non-empty `text` query (up to 200
+Multipart: either `session_id` or the legacy unchanged `file`, a non-empty `text` query (up to 200
 characters), and a canonical `label`. Searches every editable OOXML text
 container case-insensitively and returns one normal review proposal per
 non-overlapping occurrence, preserving original casing and exact structural
@@ -342,10 +370,23 @@ and matched document text are never logged.
 
 ### `POST /api/apply-review`
 
-Multipart: the unchanged original `file` and `decisions` as a JSON form field
-(`id`, `part`, `container_index`, `label`, `text`, `start`, `end`, `accepted`).
+Multipart: either `session_id` or the legacy unchanged original `file`,
+`decisions` as a JSON form field, and optional `filename` for the output name
+(`id`, `part`, `container_index`, `label`, `text`, `start`, `end`, `accepted`,
+optional `mask_ranges`, `review_kind: automatic | manual`).
 Only accepted ranges are rewritten. The server verifies each accepted span
-against the source text and rejects mismatched or overlapping decisions. The
+against the source text and rejects mismatched or overlapping decisions.
+For `review_kind=automatic`, recompute the original money proposal once per
+container and require the complete exact `mask_ranges` set. Empty, shortened,
+modified or overlapping sets fail. For `review_kind=manual`, validate the exact
+whole source span without requiring detector recognition; stale automatic
+ranges are forbidden. Legacy decisions without the field keep their full-span
+behavior when no range set is supplied. Every rewritten result container must
+exactly equal the validated replacement plan after serialization, rather than
+merely having fewer occurrences of the source value. Equal rejected copies can
+remain. All API offsets use original Unicode code points; no source text is
+normalized to calculate them. See [DOCX money review](DOCX_MONEY_REVIEW.md) for
+selection, warnings, coverage and regressions. The
 response is the existing flat mask ZIP (masked DOCX, compatible keys YAML,
 manifest), so the current demasking endpoint and old result clients continue
 to work. Above the sync thresholds, it returns `JobAccepted`; the worker

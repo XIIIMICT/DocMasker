@@ -492,3 +492,20 @@ on the generated DOCX with its preview-only placeholder highlights; its tabs
 can still switch to the marked source or demasking keys. The
 filename subtitle remains neutral while the reviewer moves between steps.
 Center «Каштанка» beneath the brand descriptor.
+
+
+
+## DOCX money source coordinates
+
+`shared/ui/docx-coordinates.ts` owns original code-point ↔ DOM UTF-16 offsets,
+exact substring and grapheme-boundary checks. Use it for Word selection,
+highlights and boundary edits; never normalize source offsets or pick a nearby
+occurrence. Cross-paragraph/cell selections show an error. Automatic amount
+marks use exact `mask_ranges`; manual edits clear those ranges and money fields,
+remain pending, and send `review_kind=manual`. Conflicts preserve decisions.
+Only amount proposals have independent per-occurrence accept/reject decisions;
+other entity grouping and XLSX behavior stay unchanged. `docx-money-review.ts`
+provides location warnings for compatible nonaccepted canonical copies. The
+coverage notice and source/result binding limits are specified in
+`docs/DOCX_MONEY_REVIEW.md`. Regression: `e2e/docx-money.smoke.spec.ts` downloads
+and inspects the actual DOCX, not just its preview.

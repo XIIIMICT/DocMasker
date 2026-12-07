@@ -8,6 +8,7 @@ a supported part is silently skipped. No real PII is used.
 import io
 import json
 import zipfile
+from typing import cast
 
 import pytest
 
@@ -358,6 +359,100 @@ def test_bank_details_review_proposal_exposes_subtype() -> None:
     assert main["text"] == "123456789"
     assert main["label"] == "bank_details"
     assert main["detail_kind"] == "БИК"
+
+
+def test_amount_review_masks_digits_and_words_reversibly_and_allows_equal_unaccepted_sum() -> None:
+    source = _build_package()
+    with zipfile.ZipFile(io.BytesIO(source)) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    paragraph = "Итого: 1 250 руб. (одна тысяча двести пятьдесят рублей)"
+    second = "Аванс: 1 250 руб."
+    entries["word/document.xml"] = (
+        entries["word/document.xml"]
+        .replace(f"<w:t>{_PERSON}</w:t>".encode(), f"<w:t>{paragraph}</w:t>".encode(), 1)
+        .replace(
+            b"</w:document>",
+            f"<w:p><w:r><w:t>{second}</w:t></w:r></w:p></w:document>".encode(),
+            1,
+        )
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, payload in entries.items():
+            archive.writestr(name, payload)
+
+    source = buffer.getvalue()
+    proposals, _coverage = review_docx_in_memory(source, RuleBasedMasker.for_labels(["amount"]), include_amounts=True)
+    main = [item for item in proposals if item["part"] == "word/document.xml"]
+    first_value = paragraph.removeprefix("Итого: ")
+    assert [item["text"] for item in main] == [first_value, "1 250 руб."]
+    assert len(cast("list[dict[str, int]]", main[0]["mask_ranges"])) == 2
+    decision = {**main[0], "accepted": True}
+    result, _entities, keys, _coverage = apply_docx_review_in_memory(source, [decision], MaskKeys())
+    rendered = _all_text(result)
+    assert "[AMOUNT_1]" in rendered
+    assert first_value not in rendered
+    assert second in rendered
+    placeholders = placeholders_from_document(parse_keys_yaml(keys.to_yaml()))
+    assert placeholders == {
+        "[AMOUNT_1]": "1 250",
+        "[AMOUNT_2]": "одна тысяча двести пятьдесят",
+    }
+    restored, unused, _coverage = unmask_docx_in_memory(result, placeholders)
+    assert unused == []
+    assert first_value in _all_text(restored)
+
+
+def test_amount_review_uses_word_table_headers_and_warns_about_reconstruction() -> None:
+    source = _build_package()
+    with zipfile.ZipFile(io.BytesIO(source)) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    headers = ["Количество", "Цена за ед., руб.", "НДС, руб.", "Итого, руб."]
+    values = ["2", "1 000", "400", "2 400"]
+
+    def row(cells: list[str]) -> str:
+        return "<w:tr>" + "".join(f"<w:tc><w:p><w:r><w:t>{cell}</w:t></w:r></w:p></w:tc>" for cell in cells) + "</w:tr>"
+
+    table = "<w:tbl>" + row(headers) + row(values) + "</w:tbl>"
+    entries["word/document.xml"] = entries["word/document.xml"].replace(
+        b"</w:document>", f"{table}</w:document>".encode(), 1
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, payload in entries.items():
+            archive.writestr(name, payload)
+
+    proposals, _coverage = review_docx_in_memory(
+        buffer.getvalue(), RuleBasedMasker.for_labels(["amount"]), include_amounts=True
+    )
+    table_amounts = [item for item in proposals if item["part"] == "word/document.xml"]
+    assert [item["text"] for item in table_amounts] == ["1 000", "400", "2 400"]
+    assert all("проверьте, можно ли восстановить сумму" in str(item["money_warning"]) for item in table_amounts)
+
+
+def test_amount_review_rejects_ranges_that_would_leave_the_numeric_value_visible() -> None:
+    source = _build_package()
+    with zipfile.ZipFile(io.BytesIO(source)) as archive:
+        entries = {name: archive.read(name) for name in archive.namelist()}
+    entries["word/document.xml"] = entries["word/document.xml"].replace(
+        f"<w:t>{_PERSON}</w:t>".encode(), "<w:t>Итого: 1 250 руб.</w:t>".encode(), 1
+    )
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, payload in entries.items():
+            archive.writestr(name, payload)
+
+    source = buffer.getvalue()
+    proposals, _coverage = review_docx_in_memory(source, RuleBasedMasker.for_labels(["amount"]), include_amounts=True)
+    target = next(item for item in proposals if item["part"] == "word/document.xml")
+    target_end = cast("int", target["end"])
+    decision = {
+        **target,
+        "accepted": True,
+        "mask_ranges": [{"start": target_end - len("руб."), "end": target_end}],
+    }
+    with pytest.raises(ValueError, match="не соответствуют исходному предложению"):
+        apply_docx_review_in_memory(source, [decision], MaskKeys())
 
 
 def test_docx_review_separates_address_from_following_organization() -> None:

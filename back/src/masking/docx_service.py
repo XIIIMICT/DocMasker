@@ -101,6 +101,8 @@ def locate_docx_review_selection(
     start: int,
     end: int,
     label: str,
+    part: str | None = None,
+    container_index: int | None = None,
 ) -> dict[str, object]:
     """Resolve user-selected text to an exact source document locator."""
     proposal = locate_review_selection(
@@ -110,6 +112,8 @@ def locate_docx_review_selection(
         start=start,
         end=end,
         label=label,
+        part_name=part,
+        container_index=container_index,
     )
     if label == "passport_ru":
         proposal["context_found"] = passport_context_found(str(proposal["container_text"]), start, end)

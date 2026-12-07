@@ -25,6 +25,7 @@ from src.config import get_settings
 
 from .config import ExceptionValue, MaskingConfig, get_config
 from .detectors import DETECTORS
+from .money import detect_money
 from .windowed import dedupe_boundary_spans, iter_windows
 
 # --- Label vocabulary --------------------------------------------------------
@@ -94,13 +95,6 @@ _ADDRESS_STOP_RE = re.compile(
     r"|\bс\s+другой\s+стороны\b"
     r"|\bвместе\s+именуемые\b"
     r"|\bзаключили\s+настоящий\b",
-    re.IGNORECASE,
-)
-_AMOUNT_RE = re.compile(
-    r"(?<!\w)(?:"
-    r"(?:[$€£]\s*\d[\d,\u00a0 ]*(?:[.,]\d{1,2})?)"
-    r"|(?:\d[\d,\u00a0 ]*(?:[.,]\d{1,2})?\s*(?:руб(?:\.|лей|ля)?|₽|RUB|USD|EUR))"
-    r")(?!\w)",
     re.IGNORECASE,
 )
 _SNILS_RE = re.compile(r"(?<![0-9])(?:[0-9][ \t\u00a0\u202f-]?){10}[0-9](?![0-9])")
@@ -233,6 +227,13 @@ class Entity:
     context_found: bool | None = None
     detail_kind: str | None = None
     dictionary_match: bool = False
+    mask_ranges: tuple[tuple[int, int], ...] = ()
+    money_reason: str | None = None
+    money_role: str | None = None
+    money_status: str | None = None
+    money_canonical: str | None = None
+    money_currency: str | None = None
+    money_warning: str | None = None
 
 
 class Span(Protocol):
@@ -604,14 +605,25 @@ class RuleBasedMasker:
                 yield Entity(ORGANIZATION, match.group(0), match.start(), match.end())
         yield from self._find_full_forms(text)
 
-    def _find_amounts(self, text: str) -> Iterator[Entity]:
-        """Find explicit currency amounts; this category is opt-in per review."""
+    def _find_amounts(self, text: str, *, table_header: str = "", table_context: str = "") -> Iterator[Entity]:
+        """Find conservative review-only money candidates with precise replacement slices."""
         if AMOUNT not in self.labels:
             return
-        for match in _AMOUNT_RE.finditer(text):
-            value = match.group(0).strip()
-            start = match.start() + len(match.group(0)) - len(match.group(0).lstrip())
-            yield Entity(AMOUNT, value, start, start + len(value))
+        for candidate in detect_money(text, table_header=table_header, table_context=table_context):
+            value = text[candidate.start : candidate.end]
+            yield Entity(
+                AMOUNT,
+                value,
+                candidate.start,
+                candidate.end,
+                mask_ranges=candidate.mask_ranges,
+                money_reason=candidate.reason,
+                money_role=candidate.role,
+                money_status=candidate.status,
+                money_canonical=candidate.canonical,
+                money_currency=candidate.currency,
+                money_warning=candidate.warning,
+            )
 
     def _find_full_forms(self, text: str) -> Iterator[Entity]:
         morph = self._morph
@@ -690,6 +702,8 @@ class RuleBasedMasker:
         checkpoint: Callable[[], None] | None = None,
         prefilter: bool = False,
         include_amounts: bool = False,
+        amount_context: str = "",
+        amount_table_context: str = "",
     ) -> list[Entity]:
         """
         Non-overlapping entities, with never_mask suppression and force-mask.
@@ -708,7 +722,11 @@ class RuleBasedMasker:
         # always_mask runs over the FULL text, never a window / prefiltered
         # subset: a configured value must never be suppressed by this shortcut.
         optional = (
-            [entity for entity in self._find_amounts(text) if not _suppressed(entity, self._never_patterns)]
+            [
+                entity
+                for entity in self._find_amounts(text, table_header=amount_context, table_context=amount_table_context)
+                if not _suppressed(entity, self._never_patterns)
+            ]
             if include_amounts
             else []
         )

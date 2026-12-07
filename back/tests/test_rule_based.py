@@ -123,6 +123,56 @@ def test_currency_amount_detection_is_opt_in() -> None:
     assert amounts == ["150 000 руб.", "$2,500"]
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Итого: 150 000 руб.", "150 000 руб."),
+        ("К оплате USD 1,234.50", "USD 1,234.50"),
+        ("Сумма: 1.250,00 ₽", "1.250,00 ₽"),
+        ("Сумма: один миллион двести тысяч рублей", "один миллион двести тысяч рублей"),
+        ("Сумма: две тысячи рублей пятьдесят копеек", "две тысячи рублей пятьдесят копеек"),
+    ],
+)
+def test_money_detector_supports_numeric_and_spelled_russian_sums(text: str, expected: str) -> None:
+    entities = [entity for entity in _masker().detect(text, include_amounts=True) if entity.label == "amount"]
+    assert [entity.text for entity in entities] == [expected]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "НДС 20%",
+        "Площадь 304,5 м²",
+        "Количество: 1 200 шт.",
+        "ИНН 7707083893",
+        "Номер договора 2026",
+    ],
+)
+def test_money_detector_skips_rates_units_and_identifiers(text: str) -> None:
+    assert not [entity for entity in _masker().detect(text, include_amounts=True) if entity.label == "amount"]
+
+
+def test_money_detector_pairs_matching_number_and_words_and_warns_on_mismatch() -> None:
+    masker = _masker()
+    match = "1 250 руб. (одна тысяча двести пятьдесят рублей)"
+    entities = [entity for entity in masker.detect(match, include_amounts=True) if entity.label == "amount"]
+    assert len(entities) == 1
+    assert entities[0].text == match
+    assert len(entities[0].mask_ranges) == 2
+    mismatch = "1 250 руб. (одна тысяча рублей)"
+    candidates = [entity for entity in masker.detect(mismatch, include_amounts=True) if entity.label == "amount"]
+    assert len(candidates) == 2
+    assert all(entity.money_warning for entity in candidates)
+
+
+def test_money_detector_identifies_vat_amounts_and_formula_reconstruction_warning() -> None:
+    text = "Сумма без НДС 1 000 руб.; НДС сверху 20% — 200 руб."
+    entities = [entity for entity in _masker().detect(text, include_amounts=True) if entity.label == "amount"]
+    assert [entity.text for entity in entities] == ["1 000 руб.", "200 руб."]
+    assert [entity.money_role for entity in entities] == ["base", "vat_amount"]
+    assert all("НДС" in (entity.money_warning or "") for entity in entities)
+
+
 def test_snils_detects_supported_spacing_and_reports_exact_offsets() -> None:
     text = "A 11223344595; 112-233-445 95; 112\u00a0233\u202f445\t95 Z"
     entities = [entity for entity in RuleBasedMasker.for_labels(["snils"]).detect(text, prefilter=True)]

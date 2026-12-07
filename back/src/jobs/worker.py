@@ -21,6 +21,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from src.config import Settings, get_settings
+from src.masking.review_sessions import review_session_store
 from src.masking.warmup import warm_detector_slot
 
 from . import dependencies
@@ -257,6 +258,7 @@ class Worker:
             cleanup_artifacts(self._store, expired)
             self._repo.remove_expired([job.id for job in expired])
             LOGGER.info("swept %d expired jobs", len(expired))
+        review_session_store().cleanup_expired()
 
     def _sweep_safe(self) -> None:
         """GC must never kill the worker on a transient DB outage (§3.9)."""

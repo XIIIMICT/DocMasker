@@ -99,6 +99,20 @@ uses the configured sync DOCX size and paragraph thresholds. The returned
 DOCX removes tracked deletions/changes and comments and clears `docProps` text,
 so these sources do not retain discarded values in the export.
 
+Optional sums are available only in the DOCX review flow in the first release.
+They include numeric currency values, Russian cardinal amounts with currency
+words, paired numeric/word forms, and values in simple unmerged Word tables
+whose headers identify monetary columns. The reviewer must explicitly enable
+the separate «Суммы» category. Paired forms are replaced in both exact numeric
+slices. A detected mismatch or a simple quantity/price/VAT/total relationship
+is shown as a warning for manual review; the system does not guess whether an
+amount is reconstructible or calculate a substitute. Before export, the original decisions and complete automatic range sets are
+validated, then each changed result container is compared with the exact
+expected replacement string. This does not claim semantic residual-copy or OCR
+coverage. Amount decisions are independent; remaining compatible canonical
+copies receive a location warning without automatic acceptance.
+See [DOCX money review](DOCX_MONEY_REVIEW.md) for the full coverage table.
+
 The three steps use neutral HeroUI cards and a compact segmented step switcher
 above the Word/Excel review workspace, matching the Excel placement. Switching
 steps animates Kashtanka across the three segments and leaves a fading paw
@@ -107,3 +121,12 @@ step 2, the type filters and selectors are rounded dropdown buttons. The
 accept, reject and edit buttons use the library's primary, danger-soft and
 tertiary variants. Step 3 groups document and key downloads on the standard
 sidebar card. Masked values remain highlighted in the on-screen DOCX preview.
+
+During DOCX preview preparation, disable the individual «Принять» buttons and
+«Принять оставшиеся предложения» using HeroUI's disabled state. Show the live
+status «Готовим предпросмотр…» beside the sidebar actions. Enable acceptance
+when preparation finishes, so the first click accepts the selected proposal
+without an ignored action. `front/e2e/docx-money.smoke.spec.ts` holds the real
+`/api/apply-review` response to verify disabled controls and the waiting status,
+then releases it and verifies that a single click places the same card into
+the accepted stack with «Принято» status. XLSX behavior is unchanged.

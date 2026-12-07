@@ -21,6 +21,7 @@ import {
 } from "@/features/masking/types";
 import {
     applyReviewDecisions,
+    createReviewSession,
     fetchReviewCandidates,
     locateManualReviewSelection,
     type ReviewCandidate,
@@ -53,29 +54,8 @@ import {
     statsFromManifest,
 } from "@/shared/mask-stats";
 import type { AppMode } from "@/shared/ui/brand";
+import { codePointSlice, exactCodePointRange } from "@/shared/ui/docx-coordinates";
 import type { DragHandlers } from "@/shared/ui/panes";
-
-function closestTextRange(
-    containerText: string,
-    value: string,
-    preferredStart: number,
-): { start: number; end: number } | null {
-    if (!value) return null;
-    let bestStart = -1;
-    let bestDistance = Number.POSITIVE_INFINITY;
-    let offset = 0;
-    while (offset <= containerText.length - value.length) {
-        const found = containerText.indexOf(value, offset);
-        if (found < 0) break;
-        const distance = Math.abs(found - preferredStart);
-        if (distance < bestDistance) {
-            bestStart = found;
-            bestDistance = distance;
-        }
-        offset = found + 1;
-    }
-    return bestStart < 0 ? null : { start: bestStart, end: bestStart + value.length };
-}
 
 function conflictsWithOtherProposal(
     proposals: DocxReviewProposal[],
@@ -86,7 +66,11 @@ function conflictsWithOtherProposal(
     return proposals.some(
         (item) =>
             item.id !== candidate.id &&
-            !(item.label === candidate.label && item.text === groupedText) &&
+            !(
+                candidate.label !== "amount" &&
+                item.label === candidate.label &&
+                item.text === groupedText
+            ) &&
             item.part === candidate.part &&
             item.container_index === candidate.container_index &&
             range.start < item.end &&
@@ -95,6 +79,8 @@ function conflictsWithOtherProposal(
 }
 
 export function useMaskerWorkflow() {
+    const docxReviewSession = useRef<string | null>(null);
+    const [docxReviewSessionId, setDocxReviewSessionId] = useState<string | null>(null);
     const [mode, setMode] = useState<AppMode>("mask");
     const inMaskMode = mode === "mask";
 
@@ -470,6 +456,8 @@ export function useMaskerWorkflow() {
             return;
         }
         if (kind === "xlsx") {
+            docxReviewSession.current = null;
+            setDocxReviewSessionId(null);
             resetResult();
             update({
                 input: "",
@@ -482,6 +470,8 @@ export function useMaskerWorkflow() {
         }
         resetResult();
         if (kind === "docx") {
+            docxReviewSession.current = null;
+            setDocxReviewSessionId(null);
             update({
                 input: "",
                 textBaseName: null,
@@ -605,10 +595,15 @@ export function useMaskerWorkflow() {
         if (!selectedFile || !docxReview || busy) return;
         update({ busy: true, error: null });
         try {
+            if (!docxReviewSession.current) {
+                docxReviewSession.current = await createReviewSession(selectedFile);
+                setDocxReviewSessionId(docxReviewSession.current);
+            }
             const candidates = await fetchReviewCandidates(
                 selectedFile,
                 docxReview.includeAmounts,
                 onProgress,
+                docxReviewSession.current,
             );
             const proposals: DocxReviewProposal[] = candidates.map((item) => ({
                 ...item,
@@ -708,17 +703,72 @@ export function useMaskerWorkflow() {
         });
     }
 
-    function onReviewDecision(id: string, decision: "accepted" | "rejected", nextId?: string) {
+    async function onReviewDecision(
+        id: string,
+        decision: "accepted" | "rejected",
+        nextId?: string,
+    ) {
         const target = docxReview?.proposals.find((item) => item.id === id);
-        if (!target) return;
+        if (!target || busy) return;
+        const sourceSession = docxReviewSession.current;
+        let refreshed: Partial<DocxReviewProposal> = {};
+        if (
+            target.label === "amount" &&
+            target.manuallyCorrected &&
+            decision === "accepted" &&
+            selectedFile
+        ) {
+            update({ busy: true, error: null });
+            try {
+                const candidate = await locateManualReviewSelection(
+                    selectedFile,
+                    {
+                        text: target.text,
+                        containerText: target.container_text,
+                        start: target.start,
+                        end: target.end,
+                        part: target.part,
+                        containerIndex: target.container_index,
+                        x: 0,
+                        y: 0,
+                    },
+                    "amount",
+                    docxReviewSession.current ?? undefined,
+                );
+                if (docxReviewSession.current !== sourceSession) return;
+                refreshed = {
+                    money_canonical: candidate.money_canonical,
+                    money_currency: candidate.money_currency,
+                    money_role: candidate.money_role,
+                    money_reason: candidate.money_reason,
+                    money_status: candidate.money_status,
+                    money_warning: candidate.money_warning,
+                };
+            } catch (error) {
+                if (docxReviewSession.current !== sourceSession) return;
+                update({
+                    error:
+                        error instanceof Error
+                            ? error.message
+                            : "Не удалось проверить исходный фрагмент.",
+                    busy: false,
+                });
+                return;
+            }
+            update({ busy: false });
+        }
         updateReviewProposals(
             (items) =>
                 items.map((item) => ({
                     ...item,
-                    decision:
-                        item.label === target.label && item.text === target.text
-                            ? decision
-                            : item.decision,
+                    ...(item.id === target.id ? refreshed : {}),
+                    decision: (
+                        target.label === "amount"
+                            ? item.id === target.id
+                            : item.label === target.label && item.text === target.text
+                    )
+                        ? decision
+                        : item.decision,
                     editing: false,
                 })),
             nextId,
@@ -742,7 +792,8 @@ export function useMaskerWorkflow() {
     function onReviewRange(id: string, start: number, end: number) {
         if (!docxReview) return;
         const target = docxReview.proposals.find((item) => item.id === id);
-        if (!target || start < 0 || end <= start || end > target.container_text.length) return;
+        if (!target || start < 0 || end <= start || end > Array.from(target.container_text).length)
+            return;
         const overlaps = docxReview.proposals.some(
             (item) =>
                 item.id !== id &&
@@ -751,22 +802,48 @@ export function useMaskerWorkflow() {
                 start < item.end &&
                 item.start < end,
         );
-        if (overlaps) return;
-        const text = target.container_text.slice(start, end);
+        if (overlaps) {
+            update({
+                error: "Конфликт: фрагмент пересекается с соседней карточкой. Уточните границы; решения сохранены.",
+            });
+            return;
+        }
+        const text = codePointSlice(target.container_text, start, end);
+        if (!exactCodePointRange(target.container_text, start, end, text)) {
+            update({ error: "Выделите целый символ с комбинирующим знаком." });
+            return;
+        }
         updateReviewProposals((items) =>
             items.map((item) => {
-                if (item.label !== target.label || item.text !== target.text) return item;
+                if (
+                    target.label === "amount"
+                        ? item.id !== target.id
+                        : item.label !== target.label || item.text !== target.text
+                )
+                    return item;
                 const nextRange =
                     item.id === id
                         ? { start, end }
-                        : closestTextRange(item.container_text, text, item.start);
-                if (!nextRange && item.id !== id) return item;
+                        : {
+                              start: item.start + start - target.start,
+                              end: item.end + end - target.end,
+                          };
+                if (!exactCodePointRange(item.container_text, nextRange.start, nextRange.end, text))
+                    return item;
                 return nextRange && !conflictsWithOtherProposal(items, item, nextRange, target.text)
                     ? {
                           ...item,
                           ...nextRange,
                           text,
                           decision: "pending",
+                          manuallyCorrected: true,
+                          mask_ranges: undefined,
+                          money_reason: undefined,
+                          money_role: undefined,
+                          money_status: undefined,
+                          money_canonical: undefined,
+                          money_currency: undefined,
+                          money_warning: undefined,
                       }
                     : item;
             }),
@@ -780,7 +857,11 @@ export function useMaskerWorkflow() {
         if (target.label === label) return true;
         const groupIds = new Set(
             docxReview.proposals
-                .filter((item) => item.label === target.label && item.text === target.text)
+                .filter((item) =>
+                    target.label === "amount"
+                        ? item.id === target.id
+                        : item.label === target.label && item.text === target.text,
+                )
                 .map((item) => item.id),
         );
         const hasOverlap = docxReview.proposals.some(
@@ -803,7 +884,21 @@ export function useMaskerWorkflow() {
         }
         updateReviewProposals((items) =>
             items.map((item) =>
-                groupIds.has(item.id) ? { ...item, label, decision: "pending" } : item,
+                groupIds.has(item.id)
+                    ? {
+                          ...item,
+                          label,
+                          decision: "pending",
+                          manuallyCorrected: true,
+                          mask_ranges: undefined,
+                          money_reason: undefined,
+                          money_role: undefined,
+                          money_status: undefined,
+                          money_canonical: undefined,
+                          money_currency: undefined,
+                          money_warning: undefined,
+                      }
+                    : item,
             ),
         );
         return true;
@@ -831,8 +926,17 @@ export function useMaskerWorkflow() {
                 start < item.end &&
                 item.start < end,
         );
-        if (overlaps) return;
-        const text = target.container_text.slice(start, end);
+        if (overlaps) {
+            update({
+                error: "Конфликт: фрагмент пересекается с соседней карточкой. Уточните границы; решения сохранены.",
+            });
+            return;
+        }
+        const text = codePointSlice(target.container_text, start, end);
+        if (!exactCodePointRange(target.container_text, start, end, text)) {
+            update({ error: "Выделите целый символ с комбинирующим знаком." });
+            return;
+        }
         update({
             docxReview: {
                 ...docxReview,
@@ -840,11 +944,19 @@ export function useMaskerWorkflow() {
                 proposals: docxReview.proposals
                     .filter((item) => item.id !== otherId)
                     .map((item) => {
-                        if (item.label !== target.label || item.text !== target.text) return item;
+                        if (
+                            target.label === "amount"
+                                ? item.id !== target.id
+                                : item.label !== target.label || item.text !== target.text
+                        )
+                            return item;
                         const nextRange =
                             item.id === id
                                 ? { start, end }
-                                : closestTextRange(item.container_text, text, item.start);
+                                : {
+                                      start: item.start + start - target.start,
+                                      end: item.end + end - target.end,
+                                  };
                         return nextRange &&
                             !conflictsWithOtherProposal(
                                 docxReview.proposals,
@@ -856,6 +968,13 @@ export function useMaskerWorkflow() {
                                   ...item,
                                   ...nextRange,
                                   text,
+                                  mask_ranges: undefined,
+                                  money_reason: undefined,
+                                  money_role: undefined,
+                                  money_status: undefined,
+                                  money_canonical: undefined,
+                                  money_currency: undefined,
+                                  money_warning: undefined,
                                   decision: "pending" as const,
                                   editing: item.id === id,
                                   manuallyCorrected:
@@ -887,7 +1006,12 @@ export function useMaskerWorkflow() {
         if (!selectedFile || !docxReview?.loaded || busy) return;
         update({ busy: true, error: null });
         try {
-            const candidate = await locateManualReviewSelection(selectedFile, selection, label);
+            const candidate = await locateManualReviewSelection(
+                selectedFile,
+                selection,
+                label,
+                docxReviewSession.current ?? undefined,
+            );
             const overlap = docxReview.proposals.find(
                 (item) =>
                     item.part === candidate.part &&
@@ -949,6 +1073,10 @@ export function useMaskerWorkflow() {
                 decision: "accepted",
                 editing: false,
             };
+            if (label === "amount") {
+                acceptedProposal.decision = "pending";
+                acceptedProposal.origin = "manual";
+            }
             if (existingIndex >= 0) {
                 const existing = proposals[existingIndex];
                 proposals[existingIndex] = {
@@ -1009,7 +1137,11 @@ export function useMaskerWorkflow() {
             ...item,
             decision: item.decision === "pending" ? ("accepted" as const) : item.decision,
         }));
-        const archive = await applyReviewDecisions(file, previewDecisions);
+        const archive = await applyReviewDecisions(
+            file,
+            previewDecisions,
+            docxReviewSession.current ?? undefined,
+        );
         const bundle = await unpackMaskArchive(archive);
         const keysYaml = await bundle.keys.text();
         update(
@@ -1386,6 +1518,7 @@ export function useMaskerWorkflow() {
         selectedFile,
         maskingFile: stateByMode.mask.selectedFile,
         docxReview,
+        docxReviewSessionId,
         startDocxReview,
         onReviewPrepare,
         onReviewManualAdd,

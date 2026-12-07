@@ -148,7 +148,12 @@ def test_prefilter_does_not_suppress_always_mask(monkeypatch: pytest.MonkeyPatch
     forced = Entity("organization", literal, 0, len(literal))
     monkeypatch.setattr(masker, "_find_always_masked", lambda _text: iter([forced]))
     result = masker.detect("ничего подозрительного здесь", prefilter=True)
-    assert forced in result
+    assert any(
+        entity.label == forced.label
+        and entity.text == forced.text
+        and (entity.start, entity.end) == (forced.start, forced.end)
+        for entity in result
+    )
 
 
 # --- thread-local masker (§9.2) ----------------------------------------------

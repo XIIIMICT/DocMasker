@@ -138,18 +138,20 @@ describe("applyReviewHighlights", () => {
     it("does not guess when rendered paragraph text does not match the source", () => {
         const root = document.createElement("div");
         root.innerHTML = "<p>Иван Петров подписал изменённую версию.</p>";
-        applyReviewHighlights(root, [
-            {
-                id: "candidate-1",
-                part: "word/document.xml",
-                paragraphIndex: 4,
-                containerText: "Иван Петров подписал.",
-                start: 0,
-                end: 11,
-                decision: "pending",
-                selected: true,
-            },
-        ]);
+        expect(() =>
+            applyReviewHighlights(root, [
+                {
+                    id: "candidate-1",
+                    part: "word/document.xml",
+                    paragraphIndex: 4,
+                    containerText: "Иван Петров подписал.",
+                    start: 0,
+                    end: 11,
+                    decision: "pending",
+                    selected: true,
+                },
+            ]),
+        ).toThrow("Не удалось точно сопоставить");
         expect(root.querySelectorAll("mark.docx-review-marker")).toHaveLength(0);
     });
 });

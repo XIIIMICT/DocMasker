@@ -251,3 +251,13 @@ against a local front with `AUTH_APP_ORIGIN` and a disposable
 `AUTH_SESSION_SECRET` set to the same values in the front process and the test
 process; set `E2E_BASE_URL` to that front's loopback URL. It does not use the
 production Telegram session or any real document.
+
+## DOCX money MVP acceptance
+
+The DOCX money specification is `docs/DOCX_MONEY_REVIEW.md`.
+`back/tests/test_money_review_regressions.py` verifies original code-point
+locators, exact selected occurrences, automatic/manual range validation,
+grapheme boundaries, shifted table rows, clean export and YAML restoration.
+`front/e2e/docx-money.smoke.spec.ts` verifies delayed-preview acceptance,
+manual pending edits, independent money decisions and actual DOCX download.
+Frontend unit regressions cover coordinates, viewer matching and copy warnings.

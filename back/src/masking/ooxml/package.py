@@ -11,6 +11,7 @@ modified ZIP entries are re-serialized — all other entries are copied verbatim
 
 import io
 import itertools
+import re
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -19,6 +20,8 @@ from typing import Any, Protocol
 from defusedxml.lxml import fromstring as safe_fromstring
 
 from src.masking.config import get_config
+from src.masking.money import detect_money
+from src.masking.review_ranges import source_grapheme_boundaries, validate_source_range
 
 # lxml ships no PEP 561 type information; a dynamic import keeps static type
 # checkers quiet while still using lxml's serializer/QName helpers at runtime.
@@ -99,7 +102,15 @@ class OoxmlPackageError(ValueError):
 
 
 class _ReviewMasker(Protocol):
-    def detect(self, text: str, *, prefilter: bool, include_amounts: bool) -> list[Any]: ...
+    def detect(
+        self,
+        text: str,
+        *,
+        prefilter: bool,
+        include_amounts: bool,
+        amount_context: str = "",
+        amount_table_context: str = "",
+    ) -> list[Any]: ...
 
 
 class _ReviewKeys(Protocol):
@@ -314,9 +325,98 @@ class _Container:
     part_name: str
     category: str
     paragraph_index: int | None = None
+    amount_context: str = ""
+    amount_table_context: str = ""
 
     def text(self) -> str:
         return "".join(ref.get() for ref in self.refs)
+
+
+def _paragraph_amount_context(root: etree._Element, *, review_mode: bool) -> dict[etree._Element, tuple[str, str]]:
+    """Map simple, unmerged table data-cell paragraphs to their column heading."""
+    contexts: dict[etree._Element, tuple[str, str]] = {}
+
+    def row_text(cells: list[etree._Element]) -> list[str]:
+        values: list[str] = []
+        for cell in cells:
+            pieces: list[str] = []
+            for paragraph in (item for item in cell.iter() if item.tag == _PARAGRAPH_TAG):
+                for descendant in paragraph.iter():
+                    if descendant.tag not in _TEXT_TAGS or not descendant.text:
+                        continue
+                    if review_mode and _in_deleted_revision(descendant):
+                        continue
+                    pieces.append(descendant.text)
+            values.append(" ".join("".join(pieces).split()))
+        return values
+
+    def shifted_row(row: etree._Element) -> bool:
+        return any(
+            element.tag in {f"{{{W}}}gridBefore", f"{{{W}}}gridAfter"}
+            for properties in row
+            if properties.tag == f"{{{W}}}trPr"
+            for element in properties.iter()
+        )
+
+    for table in (element for element in root.iter() if element.tag == f"{{{W}}}tbl"):
+        rows = [child for child in table if child.tag == f"{{{W}}}tr"]
+        if any(
+            element.tag in {f"{{{W}}}gridSpan", f"{{{W}}}vMerge"}
+            or (element.tag == f"{{{W}}}tbl" and element is not table)
+            for element in table.iter()
+        ):
+            continue
+        if len(rows) < 2:
+            continue
+        row_cells = [[child for child in row if child.tag == f"{{{W}}}tc"] for row in rows]
+        if not row_cells or not row_cells[0]:
+            continue
+        if shifted_row(rows[0]):
+            continue
+        first_row = row_cells[0]
+        header_values: list[list[str]] = []
+        for row_index, header_row in enumerate(row_cells[:2]):
+            if shifted_row(rows[row_index]) or len(header_row) != len(first_row):
+                break
+            if any(
+                any(descendant.tag in {f"{{{W}}}gridSpan", f"{{{W}}}vMerge"} for descendant in cell.iter())
+                or any(descendant.tag == f"{{{W}}}tbl" for descendant in cell.iter() if descendant is not cell)
+                for cell in header_row
+            ):
+                break
+            texts = row_text(header_row)
+            if row_index > 0 and (
+                any(re.search(r"\d", value) for value in texts)
+                or not any(
+                    re.search(r"(?i)цена|сумм|стоимост|итого|всего|ндс|кол-?во|количество", value) for value in texts
+                )
+            ):
+                break
+            header_values.append(texts)
+        if not header_values:
+            continue
+        combined = [
+            " ".join(row[index] for row in header_values if row[index]).strip() for index in range(len(first_row))
+        ]
+        monetary = sum(
+            bool(re.search(r"(?i)цена|сумм|стоимост|итого|всего|к оплате|ндс", value))
+            and not bool(re.search(r"(?i)%|ставк|кол-?во|количество|единиц|описани|номер|^№", value))
+            for value in combined
+        )
+        if monetary < 1:
+            continue
+        for source_row, row in zip(rows[len(header_values) :], row_cells[len(header_values) :], strict=True):
+            if shifted_row(source_row) or len(row) != len(combined):
+                continue
+            for index, cell in enumerate(row):
+                heading = combined[index]
+                if not heading or not re.search(r"(?i)цена|сумм|стоимост|итого|всего|к оплате|ндс", heading):
+                    continue
+                if re.search(r"(?i)%|ставк|кол-?во|количество|единиц|описани|номер|^№", heading):
+                    continue
+                for paragraph in (item for item in cell.iter() if item.tag == _PARAGRAPH_TAG):
+                    contexts[paragraph] = (heading, " | ".join(value for value in combined if value))
+    return contexts
 
 
 def _containers(root: etree._Element, part_name: str, category: str, *, review_mode: bool = False) -> list[_Container]:
@@ -332,6 +432,7 @@ def _containers(root: etree._Element, part_name: str, category: str, *, review_m
     paragraph_ordinals = {
         element: index for index, element in enumerate(item for item in root.iter() if item.tag == _PARAGRAPH_TAG)
     }
+    amount_contexts = _paragraph_amount_context(root, review_mode=review_mode)
     standalone: list[_TextRef] = []
 
     for element in root.iter():
@@ -368,6 +469,8 @@ def _containers(root: etree._Element, part_name: str, category: str, *, review_m
                     part_name=part_name,
                     category=category,
                     paragraph_index=paragraph_ordinals.get(para),
+                    amount_context=amount_contexts.get(para, ("", ""))[0],
+                    amount_table_context=amount_contexts.get(para, ("", ""))[1],
                 )
             )
     # Standalone refs are INDEPENDENT values (docProps fields, external
@@ -412,6 +515,8 @@ def review_package(
 ) -> tuple[list[dict[str, Any]], CoverageReport]:
     """Detect candidates without modifying the source OPC package."""
     parts, coverage = build_inventory(data)
+    if any(part.name.startswith("customXml/") and part.is_xml for part in parts):
+        coverage.unprocessed_text_parts.append("custom_xml")
     if coverage.rejected_parts:
         msg = "Документ содержит неподдерживаемое вложенное содержимое, которое нельзя безопасно обработать."
         raise OoxmlPackageError(msg)
@@ -432,10 +537,18 @@ def review_package(
                 if value > last_progress:
                     progress(value)
                     last_progress = value
+            if container.paragraph_index is None:
+                continue
             text = container.text()
             if not text.strip():
                 continue
-            for entity in masker.detect(text, prefilter=True, include_amounts=include_amounts):
+            for entity in masker.detect(
+                text,
+                prefilter=True,
+                include_amounts=include_amounts,
+                amount_context=container.amount_context,
+                amount_table_context=container.amount_table_context,
+            ):
                 proposal_id = f"{part.name}:{container_index}:{entity.start}:{entity.end}"
                 proposals.append(
                     {
@@ -454,11 +567,52 @@ def review_package(
                         "context_found": entity.context_found,
                         "detail_kind": entity.detail_kind,
                         "dictionary_match": entity.dictionary_match,
+                        "mask_ranges": [
+                            {"start": start, "end": end}
+                            for start, end in (entity.mask_ranges or ((entity.start, entity.end),))
+                        ],
+                        "money_reason": entity.money_reason,
+                        "money_role": entity.money_role,
+                        "money_status": entity.money_status,
+                        "money_canonical": entity.money_canonical,
+                        "money_currency": entity.money_currency,
+                        "money_warning": entity.money_warning,
                     }
                 )
     if progress and last_progress < 90:
         progress(90)
     return proposals, coverage
+
+
+def _normalize_review_text(value: str) -> str:
+    return " ".join(value.casefold().replace("\u00a0", " ").replace("\u202f", " ").split())
+
+
+def _review_container_texts(data: bytes, *, normalize: bool = True) -> dict[tuple[str, int], str]:
+    """Read normalized editable review text once per structural container."""
+    parts, coverage = build_inventory(data)
+    if coverage.rejected_parts:
+        raise OoxmlPackageError(
+            "Документ содержит неподдерживаемое вложенное содержимое, которое нельзя безопасно обработать."
+        )
+    result: dict[tuple[str, int], str] = {}
+    for part in parts:
+        if not part.is_xml or part.category in {
+            "content_types",
+            "media",
+            "embedded_object",
+            "other_binary",
+            "comments",
+            "core_properties",
+            "app_properties",
+        }:
+            continue
+        root = _secure_parse(part.data)
+        for container_index, container in enumerate(_containers(root, part.name, part.category, review_mode=True)):
+            result[(part.name, container_index)] = (
+                _normalize_review_text(container.text()) if normalize else container.text()
+            )
+    return result
 
 
 def locate_review_selection(
@@ -469,13 +623,17 @@ def locate_review_selection(
     start: int,
     end: int,
     label: str,
+    part_name: str | None = None,
+    container_index: int | None = None,
 ) -> dict[str, Any]:
     """Resolve a reviewer-selected span to one exact OOXML text container."""
     if label not in get_config().label_ids():
         raise ValueError("Выбран неизвестный тип данных.")
+    validate_source_range(container_text, start, end)
     if not text or start < 0 or end <= start or end > len(container_text) or container_text[start:end] != text:
         raise ValueError("Выделенный фрагмент не совпадает с текстом документа.")
 
+    selected_part, selected_index = part_name, container_index
     parts, coverage = build_inventory(data)
     if coverage.rejected_parts:
         msg = "Документ содержит неподдерживаемое вложенное содержимое, которое нельзя безопасно обработать."
@@ -488,14 +646,19 @@ def locate_review_selection(
             continue
         root = _secure_parse(part.data)
         for index, container in enumerate(_containers(root, part.name, part.category, review_mode=True)):
-            if container.paragraph_index is not None and container.text() == container_text:
+            if (
+                (selected_part is None or part.name == selected_part)
+                and (selected_index is None or index == selected_index)
+                and container.paragraph_index is not None
+                and container.text() == container_text
+            ):
                 matches.append((part, index, container))
 
     if len(matches) != 1:
         raise ValueError("Выделение не удалось однозначно сопоставить с абзацем DOCX.")
 
     part, container_index, container = matches[0]
-    return {
+    proposal: dict[str, Any] = {
         "id": f"{part.name}:{container_index}:{start}:{end}",
         "part": part.name,
         "category": part.category,
@@ -508,6 +671,26 @@ def locate_review_selection(
         "start": start,
         "end": end,
     }
+
+    if label == "amount":
+        contained = [
+            candidate
+            for candidate in detect_money(
+                container_text, table_header=container.amount_context, table_context=container.amount_table_context
+            )
+            if start <= candidate.start and candidate.end <= end
+        ]
+        if len(contained) == 1:
+            candidate = contained[0]
+            proposal.update(
+                money_canonical=candidate.canonical,
+                money_currency=candidate.currency,
+                money_role=candidate.role,
+                money_reason=candidate.reason,
+                money_status=candidate.status,
+                money_warning=candidate.warning,
+            )
+    return proposal
 
 
 def search_review_text(data: bytes, *, text: str, label: str) -> list[dict[str, Any]]:
@@ -634,6 +817,8 @@ def apply_review_package(
 ) -> tuple[bytes, list[dict[str, Any]], CoverageReport]:
     """Apply accepted spans after verifying each locator against the uploaded source."""
     parts, coverage = build_inventory(data)
+    if any(part.name.startswith("customXml/") and part.is_xml for part in parts):
+        coverage.unprocessed_text_parts.append("custom_xml")
     if coverage.rejected_parts:
         msg = "Документ содержит неподдерживаемое вложенное содержимое, которое нельзя безопасно обработать."
         raise OoxmlPackageError(msg)
@@ -642,6 +827,7 @@ def apply_review_package(
     for item in selected:
         by_part.setdefault(str(item["part"]), {}).setdefault(int(item["container_index"]), []).append(item)
 
+    expected_after: dict[tuple[str, int], str] = {}
     edited: dict[str, bytes] = {}
     all_entities: list[dict[str, Any]] = []
     removed: set[str] = set()
@@ -659,20 +845,80 @@ def apply_review_package(
             if index < 0 or index >= len(containers):
                 raise ValueError("Предложения не соответствуют исходному документу.")
             container = containers[index]
+            if container.paragraph_index is None:
+                raise ValueError("Выделите фрагмент внутри одного абзаца.")
             text = container.text()
+            grapheme_boundaries = source_grapheme_boundaries(text)
             local: list[tuple[int, int, str]] = []
+            money_by_span = None
+            card_ranges = sorted((int(item["start"]), int(item["end"])) for item in items)
+            if any(current[0] < previous[1] for previous, current in itertools.pairwise(card_ranges)):
+                raise ValueError("Принятые фрагменты пересекаются.")
             for item in items:
                 start, end = int(item["start"]), int(item["end"])
                 label, expected = str(item["label"]), str(item["text"])
+                validate_source_range(text, start, end, boundaries=grapheme_boundaries)
                 if label not in get_config().label_ids():
                     raise ValueError("Предложение содержит неизвестный тип данных.")
                 if start < 0 or end <= start or end > len(text) or text[start:end] != expected:
                     raise ValueError("Фрагмент изменился относительно исходного документа.")
-                local.append((start, end, keys.placeholder(label, expected)))
-                all_entities.append({"label": label, "text": expected, "start": start, "end": end})
+                manual = item.get("review_kind") == "manual"
+                if manual and item.get("mask_ranges"):
+                    raise ValueError("Для ручного фрагмента нельзя использовать автоматические поддиапазоны.")
+                raw_ranges = item.get("mask_ranges") or [{"start": start, "end": end}]
+                checked_ranges: list[tuple[int, int]] = []
+                for raw_range in raw_ranges:
+                    range_start, range_end = int(raw_range["start"]), int(raw_range["end"])
+                    validate_source_range(text, range_start, range_end, boundaries=grapheme_boundaries)
+                    if range_start < start or range_end <= range_start or range_end > end:
+                        raise ValueError("Границы денежного фрагмента не совпадают с предложением.")
+                    if text[range_start:range_end] == "":
+                        raise ValueError("Пустой денежный фрагмент нельзя заменить.")
+                    checked_ranges.append((range_start, range_end))
+                checked_ranges.sort()
+                if any(current[0] < previous[1] for previous, current in itertools.pairwise(checked_ranges)):
+                    raise ValueError("Части предложения пересекаются.")
+                if (
+                    label == "amount"
+                    and not manual
+                    and (item.get("mask_ranges") or item.get("review_kind") == "automatic")
+                ):
+                    if money_by_span is None:
+                        money_by_span = {
+                            (candidate.start, candidate.end): candidate
+                            for candidate in detect_money(
+                                text,
+                                table_header=container.amount_context,
+                                table_context=container.amount_table_context,
+                            )
+                        }
+                    source_candidate = money_by_span.get((start, end))
+                    if (
+                        source_candidate is None
+                        or not item.get("mask_ranges")
+                        or tuple(checked_ranges) != tuple(source_candidate.mask_ranges)
+                    ):
+                        raise ValueError("Границы денежной суммы не соответствуют исходному предложению.")
+                for range_start, range_end in checked_ranges:
+                    value = text[range_start:range_end]
+                    local.append((range_start, range_end, keys.placeholder(label, value)))
+                    all_entities.append(
+                        {
+                            "label": label,
+                            "text": value,
+                            "start": range_start,
+                            "end": range_end,
+                            "part": part.name,
+                            "container_index": index,
+                        }
+                    )
             ordered = sorted(local)
             if any(current[0] < previous[1] for previous, current in itertools.pairwise(ordered)):
                 raise ValueError("Принятые фрагменты пересекаются.")
+            expected_text = text
+            for left, right, replacement in sorted(local, reverse=True):
+                expected_text = expected_text[:left] + replacement + expected_text[right:]
+            expected_after[(part.name, index)] = expected_text
             _rewrite_container(container, local)
             changed = True
         if part.name.startswith("docProps/") and part.is_xml:
@@ -707,7 +953,22 @@ def apply_review_package(
             edited[part.name] = etree.tostring(root, xml_declaration=True, encoding="UTF-8", standalone=True)
             coverage.processed_parts.append(part.category)
             coverage.processed.append(ProcessedPart(part.name, part.category, len(containers)))
-    return _serialize_package(data, edited, removed=removed), all_entities, coverage
+    if removed:
+        content_part = next(part for part in parts if part.name == "[Content_Types].xml")
+        types_root = _secure_parse(content_part.data)
+        for element in list(types_root):
+            if element.get("PartName", "").lstrip("/") in removed:
+                types_root.remove(element)
+        edited["[Content_Types].xml"] = etree.tostring(
+            types_root, xml_declaration=True, encoding="UTF-8", standalone=True
+        )
+    result = _serialize_package(data, edited, removed=removed)
+    if expected_after:
+        result_texts = _review_container_texts(result, normalize=False)
+        for locator, expected_text in expected_after.items():
+            if result_texts.get(locator) != expected_text:
+                raise ValueError("Проверка результата не подтвердила замену выбранного вхождения.")
+    return result, all_entities, coverage
 
 
 def _closest_paragraph(element: etree._Element) -> etree._Element | None:
