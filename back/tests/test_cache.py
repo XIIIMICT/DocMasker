@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+import src.jobs.cache as cache_module
 from src.config import Settings
 from src.jobs.cache import (
     CacheArtifactStore,
@@ -78,6 +79,14 @@ def test_ruleset_version_bump_invalidates(settings: Settings) -> None:
         {**settings.model_dump(), "masking_ruleset_version": settings.masking_ruleset_version + 1}
     )
     assert _key(settings, op="mask_text", data=b"x") != _key(bumped, op="mask_text", data=b"x")
+
+
+def test_engine_compatibility_bump_invalidates_review_results(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    original = _key(settings, op="review_docx", data=b"synthetic-docx")
+    monkeypatch.setattr(cache_module, "ENGINE_COMPAT_VERSION", cache_module.ENGINE_COMPAT_VERSION + 1)
+    assert _key(settings, op="review_docx", data=b"synthetic-docx") != original
 
 
 def test_manifest_and_namespace_versions_invalidate(settings: Settings) -> None:

@@ -20,6 +20,7 @@ from src.jobs.routing import (
     enqueue,
     enqueue_docx_review,
     enqueue_docx_review_apply,
+    enqueue_xlsx_review,
     needs_job,
 )
 from src.masking.config import SCHEMA_VERSION, get_config
@@ -97,7 +98,8 @@ async def review_xlsx_endpoint(
     response: Response,
     file: Annotated[UploadFile, File(description="XLSX file to review")],
     assignments: Annotated[str, Form(description="JSON row and column assignments")] = "[]",
-) -> dict[str, object]:
+    async_review: Annotated[bool, Form(description="Run as a durable job and report progress")] = False,
+) -> Any:  # noqa: ANN401 - synchronous response or durable job acceptance
     """Detect proposals in workbook cells without modifying the source."""
     response.headers["Cache-Control"] = "no-store"
     if not file.filename or not file.filename.lower().endswith(".xlsx"):
@@ -112,6 +114,26 @@ async def review_xlsx_endpoint(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Файл Excel превышает допустимый размер."
         )
     axis_assignments = _parse_xlsx_assignments(assignments)
+    if async_review:
+        try:
+            accepted = await run_blocking(
+                enqueue_xlsx_review,
+                input_bytes=source,
+                filename=file.filename,
+                assignments=json.dumps([item.model_dump() for item in axis_assignments], ensure_ascii=False).encode(
+                    "utf-8"
+                ),
+            )
+            return JSONResponse(
+                status_code=status.HTTP_202_ACCEPTED,
+                content=accepted.model_dump(),
+                headers={"Cache-Control": "no-store"},
+            )
+        except JobQueueFullError as error:
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="Очередь обработки занята. Попробуйте позже.",
+            ) from error
     try:
         return await run_cpu(lambda: review_xlsx_in_memory(source, get_masker(), axis_assignments))
     except ExecutorBusyError:
@@ -433,16 +455,15 @@ async def review_file_endpoint(
         await _validate_docx_async(source)
     except DocxValidationError as error:
         raise HTTPException(status_code=error.http_status, detail=str(error)) from error
-    if (
-        len(source) > get_settings().sync_max_docx_bytes
-        or await _count_paragraphs_async(source) > get_settings().sync_max_docx_paragraphs
-    ):
+    paragraph_count = await _count_paragraphs_async(source)
+    if len(source) > get_settings().sync_max_docx_bytes or paragraph_count > get_settings().sync_max_docx_paragraphs:
         try:
             accepted = await run_blocking(
                 enqueue_docx_review,
                 input_bytes=source,
                 filename=file.filename,
                 include_amounts=include_amounts,
+                paragraph_count=paragraph_count,
             )
             return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=accepted.model_dump())
         except JobQueueFullError as error:

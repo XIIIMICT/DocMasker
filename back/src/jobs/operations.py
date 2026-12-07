@@ -30,8 +30,9 @@ from src.masking.ooxml.manifest import (
     build_unmask_manifest,
 )
 from src.masking.rule_based import get_masker
-from src.masking.schemas import MaskRequest, ReviewDecision, UnmaskRequest
+from src.masking.schemas import MaskRequest, ReviewDecision, UnmaskRequest, XlsxReviewAssignment
 from src.masking.service import mask_document, mask_stats, unmask_document
+from src.masking.xlsx_service import review_xlsx_in_memory
 
 from .models import JobPhase
 from .storage import ArtifactStore
@@ -154,9 +155,21 @@ def execute(
         except Exception as error:
             raise JobExecutionError("invalid_package") from error
         check()
-        progress("detection", 40)
-        include_amounts = safe_read("keys").decode("ascii") == "True"
-        proposals, _coverage = review_docx_in_memory(data, masker, include_amounts=include_amounts)
+        review_options = safe_read("keys").decode("ascii")
+        try:
+            parsed_options = json.loads(review_options)
+        except json.JSONDecodeError:
+            # Compatibility for review jobs enqueued before progress metadata.
+            parsed_options = {"include_amounts": review_options == "True", "paragraph_count": 0}
+        include_amounts = bool(parsed_options.get("include_amounts", False))
+        paragraph_count = int(parsed_options.get("paragraph_count", 0))
+        proposals, _coverage = review_docx_in_memory(
+            data,
+            masker,
+            include_amounts=include_amounts,
+            paragraph_count=paragraph_count,
+            progress=lambda value: progress("detection", 20 + int(value * 0.7)),
+        )
         check()
         progress("archive", 95)
         return {"review.json": json.dumps(proposals, ensure_ascii=False).encode("utf-8")}
@@ -199,6 +212,27 @@ def execute(
             keys_name: keys.to_yaml().encode("utf-8"),
             MANIFEST_NAME: json.dumps(manifest, ensure_ascii=False, indent=2).encode("utf-8"),
         }
+
+    if kind == "review_xlsx":
+        data = safe_read("input")
+        try:
+            assignments = TypeAdapter(list[XlsxReviewAssignment]).validate_json(safe_read("keys"))
+        except Exception as error:
+            raise JobExecutionError("invalid_input") from error
+        check()
+        progress("validation", 5)
+        try:
+            result = review_xlsx_in_memory(
+                data,
+                masker,
+                assignments,
+                progress=lambda value: progress("detection", 20 + int(value * 0.7)),
+            )
+        except Exception as error:
+            raise JobExecutionError("invalid_package") from error
+        check()
+        progress("archive", 95)
+        return {"review.json": json.dumps(result, ensure_ascii=False).encode("utf-8")}
 
     if kind == "unmask_file":
         data = safe_read("input")

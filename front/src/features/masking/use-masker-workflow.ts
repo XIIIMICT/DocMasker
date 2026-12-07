@@ -26,7 +26,13 @@ import {
     type ReviewCandidate,
     type ReviewTextSelection,
 } from "@/shared/api/docx-review";
-import { ACTIVE_JOB_KEY, cancelJob, type JobAccepted, waitForJob } from "@/shared/api/jobs";
+import {
+    ACTIVE_JOB_KEY,
+    cancelJob,
+    type JobAccepted,
+    type JobStatus,
+    waitForJob,
+} from "@/shared/api/jobs";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { type MaskResponse, type UnmaskResponse, validateKeysYaml } from "@/shared/api/mask";
 import {
@@ -595,11 +601,15 @@ export function useMaskerWorkflow() {
         }
     }
 
-    async function startDocxReview() {
+    async function startDocxReview(onProgress?: (status: JobStatus) => void) {
         if (!selectedFile || !docxReview || busy) return;
         update({ busy: true, error: null });
         try {
-            const candidates = await fetchReviewCandidates(selectedFile, docxReview.includeAmounts);
+            const candidates = await fetchReviewCandidates(
+                selectedFile,
+                docxReview.includeAmounts,
+                onProgress,
+            );
             const proposals: DocxReviewProposal[] = candidates.map((item) => ({
                 ...item,
                 decision: "pending",

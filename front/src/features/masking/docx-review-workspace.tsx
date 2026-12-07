@@ -11,6 +11,7 @@ import {
     Label,
     Menu,
     Popover,
+    ProgressBar,
     Tabs,
 } from "@heroui/react";
 import { Download, Key, NavArrowDown, Search } from "iconoir-react";
@@ -23,6 +24,7 @@ import {
     shrinkWordLeft,
     shrinkWordRight,
 } from "@/features/masking/corrections";
+import { ExceptionRequestAction } from "@/features/masking/exception-request-action";
 import { ReviewQualitySummary } from "@/features/masking/review-quality-summary";
 import { ReviewResultActions } from "@/features/masking/review-result-actions";
 import type { DocxReviewProposal, DocxReviewState } from "@/features/masking/types";
@@ -31,6 +33,7 @@ import {
     type ReviewCandidate,
     type ReviewTextSelection,
 } from "@/shared/api/docx-review";
+import type { JobStatus } from "@/shared/api/jobs";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { keyEntries, placeholdersFromKeys } from "@/shared/api/mask";
 import {
@@ -160,7 +163,7 @@ export function DocxReviewWorkspace({
     error: string | null;
     surfaceRef: React.RefObject<HTMLDivElement | null>;
     onIncludeAmounts: (include: boolean) => void;
-    onStart: () => void;
+    onStart: (onProgress: (status: JobStatus) => void) => void;
     onSelect: (id: string) => void;
     onEdit: (id: string) => void;
     onFilter: (filter: string) => void;
@@ -192,6 +195,7 @@ export function DocxReviewWorkspace({
     const [searchCandidates, setSearchCandidates] = useState<ReviewCandidate[]>([]);
     const [searchResultLabel, setSearchResultLabel] = useState("");
     const [searchBusy, setSearchBusy] = useState(false);
+    const [jobProgress, setJobProgress] = useState<JobStatus | null>(null);
     const [searchMessage, setSearchMessage] = useState("");
     const [stepJump, setStepJump] = useState<{ from: number; to: number; id: number } | null>(null);
     const previousStep = useRef(1);
@@ -502,6 +506,14 @@ export function DocxReviewWorkspace({
                     {!review.loaded ? (
                         <span className="docx-review__step-caption">Проверка обезличивания</span>
                     ) : null}
+                    <Button
+                        className="review__choose-file"
+                        size="sm"
+                        variant="tertiary"
+                        onPress={onChooseAnotherFile}
+                    >
+                        Выбрать другой файл
+                    </Button>
                 </Card.Header>
             </Card>
             <section className="docx-review__document">
@@ -534,9 +546,6 @@ export function DocxReviewWorkspace({
                                 </Tabs.List>
                             </Tabs.ListContainer>
                         </Tabs>
-                        <Button size="sm" variant="tertiary" onPress={onChooseAnotherFile}>
-                            Выбрать другой файл
-                        </Button>
                     </Card.Header>
                     {showingKeys ? (
                         <section className="docx-review__keys-view">
@@ -689,9 +698,64 @@ export function DocxReviewWorkspace({
                                     {error}
                                 </Card>
                             ) : null}
-                            <Button variant="primary" fullWidth isDisabled={busy} onPress={onStart}>
-                                {busy ? "Ищем предложения…" : "Начать проверку предложений"}
-                            </Button>
+                            {busy ? (
+                                <ProgressBar
+                                    aria-label="Ход проверки документа Word"
+                                    color="accent"
+                                    size="sm"
+                                    value={
+                                        jobProgress &&
+                                        ["detection", "archive", "completed"].includes(
+                                            jobProgress.phase,
+                                        )
+                                            ? jobProgress.progress
+                                            : undefined
+                                    }
+                                    isIndeterminate={
+                                        !jobProgress ||
+                                        !["detection", "archive", "completed"].includes(
+                                            jobProgress.phase,
+                                        )
+                                    }
+                                >
+                                    <div className="flex items-center justify-between gap-3">
+                                        <Label>
+                                            {jobProgress?.phase === "detection"
+                                                ? "Проверяем содержимое документа…"
+                                                : jobProgress?.phase === "archive"
+                                                  ? "Формируем предложения…"
+                                                  : jobProgress?.phase === "completed"
+                                                    ? "Загружаем результат проверки…"
+                                                    : jobProgress?.status === "queued" ||
+                                                        jobProgress?.status === "staging"
+                                                      ? "Задание в очереди…"
+                                                      : jobProgress?.phase === "validation"
+                                                        ? "Подготавливаем документ Word…"
+                                                        : "Подготавливаем проверку…"}
+                                        </Label>
+                                        {jobProgress &&
+                                        ["detection", "archive", "completed"].includes(
+                                            jobProgress.phase,
+                                        ) ? (
+                                            <ProgressBar.Output />
+                                        ) : null}
+                                    </div>
+                                    <ProgressBar.Track>
+                                        <ProgressBar.Fill />
+                                    </ProgressBar.Track>
+                                </ProgressBar>
+                            ) : (
+                                <Button
+                                    variant="primary"
+                                    fullWidth
+                                    onPress={() => {
+                                        setJobProgress(null);
+                                        void onStart(setJobProgress);
+                                    }}
+                                >
+                                    Начать проверку предложений
+                                </Button>
+                            )}
                         </Card.Content>
                     ) : (
                         <>
@@ -1087,6 +1151,21 @@ export function DocxReviewWorkspace({
                                                                         >
                                                                             Изменить фрагмент
                                                                         </Button>
+                                                                        {item.label ===
+                                                                        "organization" ? (
+                                                                            <ExceptionRequestAction
+                                                                                value={item.text}
+                                                                                label={item.label}
+                                                                                labelTitle={
+                                                                                    LABEL_CATALOGUE.find(
+                                                                                        (entry) =>
+                                                                                            entry.id ===
+                                                                                            item.label,
+                                                                                    )?.title ??
+                                                                                    item.label
+                                                                                }
+                                                                            />
+                                                                        ) : null}
                                                                     </div>
                                                                     {item.editing ? (
                                                                         <div className="review-card__editor">

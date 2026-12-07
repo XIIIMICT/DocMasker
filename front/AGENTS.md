@@ -128,7 +128,12 @@ Rules:
   proposals from `/api/preview-xlsx` and `/api/review-xlsx`; workbook parsing,
   masking, result preview copies and export stay on the backend using
   `openpyxl`. `xlsx-preview-pane.tsx` renders those workbook bytes in the
-  client-only `@silurus/ooxml/xlsx` viewer. Load it dynamically in an effect,
+  client-only `@silurus/ooxml/xlsx` viewer. Proposal analysis opts into the
+  durable `/api/review-xlsx` job path and polls safe status metadata; show an
+  indeterminate HeroUI progress bar while the workbook loads, then the backend
+  row-based progress while it scans. Move to step 2 only after `review.json`
+  has been fetched and parsed. Keep the synchronous API fallback contract.
+  Load it dynamically in an effect,
   keep its host mounted while loading, and start only after sheet metadata
   has mounted that host. Gate navigation on the loaded source so the first
   selected proposal is centered after asynchronous loading completes. Keep
@@ -175,7 +180,14 @@ Rules:
   matches. Use it for an explicit chip, a distinct source highlight and a
   document-local counter on steps 2 and 3; never expose dictionary values or
   treat this flag as confidence. Global exception changes remain administrator
-  configuration, not an operator review action.
+  configuration, not an operator review action. `ExceptionRequestAction`
+  allows an operator to submit only a selected organization proposal, its label
+  and a reason after explicit consent. Other labels are excluded to prevent
+  personal identifiers entering the global dictionary flow. It must not include
+  the source document, filename or surrounding text; the protected same-origin route sends the
+  request to the admin Telegram and optional SMTP channel without app-side
+  persistence. It never mutates config. Only the administrator may review and
+  manually update the private YAML, validate it and restart the service.
   `xlsx-range-editor.tsx` moves the boundaries by word or Unicode code point
   inside the original cell; saving returns the proposal to pending. Invalidate
   the generated bundle when assignments, decisions or boundaries change.
@@ -192,7 +204,9 @@ Rules:
   document. See `docs/API.md` for the XLSX payload and scan limits.
 - `shared/api/jobs.ts` / `jobs-types.ts` — client for the durable job API:
   `waitForJob` polls status with backoff and unpacks the flat result ZIP;
-  all four mask/unmask handlers accept a 202 and show the same result.
+  all four mask/unmask handlers accept a 202 and show the same result. Its
+  optional progress callback receives status snapshots before the terminal
+  result is fetched; Excel review uses this to update the HeroUI progress bar.
   `app/api/jobs/[...path]/route.ts` proxies `/api/jobs/*` to the backend.
 - `shared/mask-stats.ts` — result-label text and the stats tooltip body.
 - `app/api/{mask,mask-file,unmask,unmask-file,health}/route.ts` — server-side
@@ -389,6 +403,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 `features/masking/docx-review-workspace.tsx` is the review presentation and
 `use-masker-workflow.ts` owns proposal/decision state. The original `File`
 remains in browser state until the user resolves every proposal and exports.
+Large documents use the existing `review_docx` job and expose safe status
+polls to an indeterminate preparation/progress bar; small documents keep the
+synchronous API and show the indeterminate bar while the request runs. Open
+step 2 only after proposals are fetched and parsed.
 Review controls use the installed HeroUI v3 primitives (`Card`, `Button`,
 `Tabs`, `Dropdown`, `Checkbox`, `Chip`, `Popover`, and `Menu`). Use the standard
 card surfaces, title and description slots, and button variants. The filter

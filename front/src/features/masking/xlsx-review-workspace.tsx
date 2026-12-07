@@ -1,13 +1,15 @@
 "use client";
 
-import { Button, Card, Chip, Spinner, Tabs } from "@heroui/react";
+import { Button, Card, Chip, Label, ProgressBar, Spinner, Tabs } from "@heroui/react";
 import { EditPencil } from "iconoir-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { waitForJob, type JobAccepted, type JobStatus } from "@/shared/api/jobs";
 import { unpackMaskArchive, type MaskedBundle } from "@/shared/api/mask-archive";
 
 import { AcceptedProposalsToggle } from "./accepted-proposals-toggle";
 import type { TextRange } from "./corrections";
+import { ExceptionRequestAction } from "./exception-request-action";
 import { openReviewEmail } from "./review-email";
 import { ReviewQualitySummary } from "./review-quality-summary";
 import { ReviewResultActions } from "./review-result-actions";
@@ -68,15 +70,17 @@ async function postWorkbook(
         preview?: boolean;
         masked?: boolean;
         decorate?: boolean;
+        asyncReview?: boolean;
     } = {},
 ): Promise<Response> {
     const form = new FormData();
     form.append("file", file, file.name);
-    const { decisions, assignments, preview, masked, decorate } = options;
+    const { decisions, assignments, preview, masked, decorate, asyncReview } = options;
     if (assignments?.length) form.append("assignments", JSON.stringify(assignments));
     if (preview) form.append("preview", "true");
     if (masked) form.append("masked", "true");
     if (decorate === false) form.append("decorate", "false");
+    if (asyncReview) form.append("async_review", "true");
     if (decisions) {
         form.append(
             "decisions",
@@ -122,6 +126,7 @@ export function XlsxReviewWorkspace({
     const [selectedId, setSelectedId] = useState<string | null>(null);
     const [editingId, setEditingId] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
+    const [jobProgress, setJobProgress] = useState<JobStatus | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [download, setDownload] = useState<Download | null>(null);
     const request = useRef<AbortController | null>(null);
@@ -163,6 +168,7 @@ export function XlsxReviewWorkspace({
         setDownload(null);
         setError(null);
         setBusy(false);
+        setJobProgress(null);
         return () => request.current?.abort();
     }, [file]);
 
@@ -411,7 +417,10 @@ export function XlsxReviewWorkspace({
         } finally {
             if (request.current === controller) {
                 request.current = null;
-                if (!controller.signal.aborted) setBusy(false);
+                if (!controller.signal.aborted) {
+                    setBusy(false);
+                    setJobProgress(null);
+                }
             }
         }
     }
@@ -423,8 +432,20 @@ export function XlsxReviewWorkspace({
         }
         const fallback = "Не удалось проверить Excel.";
         await runRequest(fallback, async (signal) => {
-            const response = await postWorkbook("/api/review-xlsx", file, signal, fallback);
-            const data = (await response.json()) as ReviewResponse;
+            setJobProgress(null);
+            const response = await postWorkbook("/api/review-xlsx", file, signal, fallback, {
+                asyncReview: true,
+                assignments,
+            });
+            let data: ReviewResponse;
+            if (response.status === 202) {
+                const accepted = (await response.json()) as JobAccepted;
+                const result = await waitForJob(accepted, signal, setJobProgress);
+                data = await result.json<ReviewResponse>();
+                await new Promise<void>((resolve) => window.setTimeout(resolve, 250));
+            } else {
+                data = (await response.json()) as ReviewResponse;
+            }
             if (signal.aborted) return;
             setReview(data);
             setProposals(
@@ -693,7 +714,12 @@ export function XlsxReviewWorkspace({
                                 <img key={step} src="/kashtanka-jump.png" alt="" />
                             </span>
                         </div>
-                        <Button size="sm" variant="ghost" onPress={onChooseAnotherFile}>
+                        <Button
+                            className="review__choose-file"
+                            size="sm"
+                            variant="tertiary"
+                            onPress={onChooseAnotherFile}
+                        >
                             Выбрать другой файл
                         </Button>
                     </Card.Header>
@@ -734,6 +760,55 @@ export function XlsxReviewWorkspace({
                                     <p className="text-danger text-sm" role="alert">
                                         {sourceError}
                                     </p>
+                                </Card.Content>
+                            ) : null}
+                            {busy ? (
+                                <Card.Content>
+                                    <ProgressBar
+                                        aria-label="Ход проверки книги Excel"
+                                        color="accent"
+                                        size="sm"
+                                        value={
+                                            jobProgress &&
+                                            ["detection", "archive", "completed"].includes(
+                                                jobProgress.phase,
+                                            )
+                                                ? jobProgress.progress
+                                                : undefined
+                                        }
+                                        isIndeterminate={
+                                            !jobProgress ||
+                                            !["detection", "archive", "completed"].includes(
+                                                jobProgress.phase,
+                                            )
+                                        }
+                                    >
+                                        <div className="flex items-center justify-between gap-3">
+                                            <Label>
+                                                {jobProgress?.phase === "detection"
+                                                    ? "Анализируем строки книги…"
+                                                    : jobProgress?.phase === "archive"
+                                                      ? "Формируем предложения…"
+                                                      : jobProgress?.phase === "completed"
+                                                        ? "Получаем результат проверки…"
+                                                        : jobProgress?.status === "queued" ||
+                                                            jobProgress?.status === "staging"
+                                                          ? "Задание в очереди…"
+                                                          : jobProgress?.phase === "validation"
+                                                            ? "Загружаем книгу Excel…"
+                                                            : "Подготавливаем проверку…"}
+                                            </Label>
+                                            {jobProgress &&
+                                            ["detection", "archive", "completed"].includes(
+                                                jobProgress.phase,
+                                            ) ? (
+                                                <ProgressBar.Output />
+                                            ) : null}
+                                        </div>
+                                        <ProgressBar.Track>
+                                            <ProgressBar.Fill />
+                                        </ProgressBar.Track>
+                                    </ProgressBar>
                                 </Card.Content>
                             ) : null}
                             <Card.Footer>
@@ -893,6 +968,13 @@ export function XlsxReviewWorkspace({
                                                             <EditPencil aria-hidden="true" />
                                                             Изменить фрагмент
                                                         </Button>
+                                                        {item.label === "organization" ? (
+                                                            <ExceptionRequestAction
+                                                                value={item.text}
+                                                                label={item.label}
+                                                                labelTitle={proposalLabel(item)}
+                                                            />
+                                                        ) : null}
                                                     </div>
                                                 ) : null}
                                             </Card>

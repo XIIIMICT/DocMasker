@@ -9,7 +9,15 @@ the opaque job id. Statuses and phases are safe to expose to the client.
 from dataclasses import dataclass
 from typing import Literal
 
-JobKind = Literal["mask_text", "mask_file", "unmask_text", "unmask_file", "review_docx", "apply_review"]
+JobKind = Literal[
+    "mask_text",
+    "mask_file",
+    "unmask_text",
+    "unmask_file",
+    "review_docx",
+    "apply_review",
+    "review_xlsx",
+]
 JobStatus = Literal["staging", "queued", "running", "cancelling", "succeeded", "failed", "cancelled", "expired"]
 JobPhase = Literal["queued", "validation", "detection", "rewrite", "archive", "completed", "cancelled"]
 

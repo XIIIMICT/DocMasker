@@ -658,6 +658,12 @@ html {
     padding: 0 1rem;
 }
 
+.review__choose-file.button {
+    flex: 0 0 auto;
+    border: 1px solid var(--border);
+    white-space: nowrap;
+}
+
 .docx-review__step-navigation {
     display: flex;
     min-width: 20rem;
@@ -1073,6 +1079,8 @@ html {
     }
 
     .docx-review__step-header {
+        height: auto;
+        min-height: 2.5rem;
         flex-wrap: wrap;
         gap: 0.35rem;
         padding-inline: 0.65rem;

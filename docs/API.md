@@ -52,7 +52,7 @@ never messages. The Next proxies forward `X-Request-ID` verbatim.
 | Code | Meaning | Where |
 |---|---|---|
 | `200` | success | all |
-| `202` | accepted as a durable job (`JobAccepted`) | oversized sync input, `POST /api/jobs` |
+| `202` | accepted as a durable job (`JobAccepted`) | oversized sync input, `POST /api/jobs`, async XLSX review |
 | `204` | cancelled | `DELETE /api/jobs/{id}` |
 | `400` | malformed JSON body / Pydantic validation | any JSON endpoint (FastAPI default) |
 | `404` | unknown job id or expired result artifact | `/api/jobs/{id}`, `/result` |
@@ -110,6 +110,36 @@ browser proxy for them.
 
 The bridge secret and Bot API token are server-only. Never expose these
 endpoints or secrets to client JavaScript.
+
+## `POST /api/exceptions/proposals`
+
+Authenticated same-origin frontend route for an operator to ask the
+administrator to add an organization-name rule. Only `organization` is
+accepted, to keep personal identifiers out of global exceptions. The operator
+chooses `always_mask` or `never_mask`, enters a short reason, and explicitly
+confirms that the selected fragment will be sent. The request contains only:
+
+```json
+{
+  "value": "АО Пример",
+  "label": "organization",
+  "policy": "always_mask",
+  "reason": "Это наименование организации"
+}
+```
+
+The request is not stored in the application database, files or logs. The
+selected value, type and reason are sent to the configured administrator in a
+plain Telegram bot message and, when SMTP is configured, an email. The source
+document, filename and surrounding text are never included. Requests require a
+valid application session and the configured application `Origin`, accept at
+most 4 KiB, and are rate-limited per session in the running frontend process.
+The server returns whether Telegram and email notifications were delivered.
+
+This route does not edit masking configuration. The administrator reviews the
+message and, if approved, manually updates private `exceptions.yaml`, validates
+the config, and restarts the service. Rejection requires no configuration
+change. The new rule is active only after that restart.
 
 With the explicit private-deployment flag `AUTH_ACCESS_MODE=temporary`, the
 Next.js-only `POST /api/auth/temporary` admits an anonymous test visitor. It
@@ -280,6 +310,12 @@ contains a configured `always_mask` literal of the same type. The UI uses this
 boolean for a separate highlight and an aggregate per-document count. It is not
 a confidence score and does not change masking decisions; configured values
 remain private and are never returned by the API.
+Above `SYNC_MAX_DOCX_BYTES` or `SYNC_MAX_DOCX_PARAGRAPHS`, the UI polls the
+standard job status and displays indeterminate preparation followed by progress
+through the main-document paragraphs. Progress describes work completed, not
+an ETA. Step 2 opens only after the completed `review.json` has been fetched and
+parsed. Smaller documents keep the synchronous response; their UI shows an
+indeterminate preparation indicator while that request is in flight.
 
 ### `POST /api/review-selection`
 
@@ -348,6 +384,16 @@ around every finding; this bounded cell data supports review metadata and
 navigation. The full workbook display is rendered in the browser by
 `@silurus/ooxml/xlsx` from the workbook file, not reconstructed from this JSON.
 The response contains original cell values and must not be logged or cached.
+
+For long workbooks, send optional multipart `async_review=true`. The endpoint
+then preserves its default synchronous contract for other callers, but returns
+`202 JobAccepted`; poll its `status_url` and fetch the result when it succeeds.
+The job result ZIP contains `review.json` with the same `{proposals, sheets}`
+shape. During openpyxl workbook loading the status is indeterminate; detection
+progress follows processed worksheet rows, then advances while the proposal
+preview is assembled. This is a work-progress indicator, not an estimate of
+remaining time. The review UI opens step 2 only after it has fetched and parsed
+the completed result.
 
 The optional multipart `assignments` field is a JSON array of
 `{sheet, axis, index, label}`. `axis` is `row` or `column`, `index` is one-based
@@ -530,10 +576,14 @@ ownership checks (`docs/SECURITY.md` §1).
 ```
 
 `cancel_requested` is true after `DELETE` on a running job (status
-`cancelling` until the worker acknowledges it at a checkpoint). `phase`/`progress` are coarse phase indicators, **not** a percent-accurate
-widget (explicitly out of scope per maintainer decision). `error_code` is a safe
-code — never exception text or input values. Unknown id → 404. There is no PII
-in any status field. `front/src/shared/api/jobs.ts::waitForJob` polls
+`cancelling` until the worker acknowledges it at a checkpoint). For existing
+job kinds, `phase`/`progress` are coarse phase indicators, not a percent-accurate
+widget. `review_xlsx` reports detection progress from scanned worksheet rows;
+`review_docx` reports it from main-document paragraphs. Their initial loading
+and validation phases are indeterminate. Progress does not estimate remaining
+time. `error_code` is a safe code — never exception
+text or input values. Unknown id → 404. There is no PII in any status field.
+`front/src/shared/api/jobs.ts::waitForJob` polls
 `status_url` with backoff (bounded attempts, `AbortSignal`), then fetches the
 result.
 
@@ -546,6 +596,7 @@ One **flat ZIP** (200, `application/zip`, `Cache-Control: no-store`):
 | `mask_text` / `unmask_text` | `result.json` — the **exact** canonical `MaskResponse` / `UnmaskResponse` (ZIP wrapping is transport only) |
 | `mask_file` | masked `.docx` + keys `.yaml` + `manifest.json` (same as sync) |
 | `unmask_file` | restored `.docx` + `manifest.json` (same as sync) |
+| `review_xlsx` | `review.json` — same proposal and sheet metadata as synchronous review |
 
 409 while the job is not `succeeded`; 404 for an unknown id or when the result
 artifact expired (TTL `JOBS_TTL_SECONDS`). The front unpacks `result.json` via
@@ -564,6 +615,7 @@ Request cancellation of a queued/running job → 204. Unknown id → 404.
 | `/api/mask-file` | `app/api/mask-file/route.ts` | `/api/mask-file` | 120 s (streamed upload) |
 | `/api/unmask` | `app/api/unmask/route.ts` | `/api/unmask` | 15 s |
 | `/api/unmask-file` | `app/api/unmask-file/route.ts` | `/api/unmask-file` | 120 s (streamed upload) |
+| `/api/review-xlsx` | `app/api/review-xlsx/route.ts` | `/api/review-xlsx` | 120 s (streamed upload; async review returns 202) |
 | `/api/jobs/*` | `app/api/jobs/[...path]/route.ts` | `/api/jobs/*` | 15 s submit/status/cancel, 300 s result download |
 | `/api/health` | `app/api/health/route.ts` | front-local | — |
 

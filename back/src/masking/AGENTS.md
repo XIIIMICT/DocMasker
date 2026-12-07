@@ -28,6 +28,9 @@ contracts and durable specs live in `docs/` — link, do not duplicate:
   `docs/API.md` for the payload and rectangle limit.
   Preview reuses source/rules-bound detections through the bounded process-local
   `review_cache.py`; manual assignments reuse the original automatic spans.
+  The interactive review endpoint retains its synchronous response by default;
+  `async_review=true` queues detection as `review_xlsx` and reports row-based
+  progress while scanning. Workbook loading is an indeterminate phase.
   Export always re-detects from the original workbook. Never use this metadata
   cache for export validation or store uploaded workbooks in it. Memory/expiry
   boundaries and measurements live in `docs/PERFORMANCE.md`.
@@ -104,6 +107,8 @@ round-trips and sync/job manifest parity live in `test_ooxml.py`.
 - Review is bounded by the existing sync DOCX limits. Do not log proposal text,
   file content, or decisions. Export strips revision/comment history and
   document-property text before building the existing compatible archive.
+  Large review jobs report monotonic progress from main-document paragraph
+  traversal; keep the synchronous proposal response unchanged.
 - `amount` is an opt-in review detector only (`include_amounts=True`); ordinary
   masking remains unchanged. Keep it in the canonical label catalogue and
   regenerate the frontend catalogue with `bun run --cwd front gen:labels`.

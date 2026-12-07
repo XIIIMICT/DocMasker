@@ -26,7 +26,7 @@ from .schemas import MaskedEntity, XlsxAssignment, XlsxRangeAssignment
 from .service import mask_text, unmask_text
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Callable, Sequence
 
     from openpyxl.cell.cell import Cell
     from openpyxl.workbook.workbook import Workbook
@@ -288,12 +288,16 @@ def _proposals(
     assignments: Sequence[XlsxReviewAssignment] = (),
     *,
     baseline: list[XlsxProposal] | None = None,
+    progress: Callable[[int], None] | None = None,
 ) -> list[XlsxProposal]:
     proposals: list[XlsxProposal] = []
     base_cells: dict[tuple[str, str], list[XlsxProposal]] = defaultdict(list)
     for item in baseline or []:
         base_cells[(item["sheet"], item["cell"])].append(item)
     targets = _assignments_by_sheet(workbook, assignments)
+    total_rows = max(1, sum(worksheet.max_row for worksheet in workbook.worksheets))
+    completed_rows = 0
+    progress_interval = max(1, total_rows // 50)
     for worksheet in workbook.worksheets:
         column_labels: dict[int, str] = {}
         target = targets.get(worksheet.title, _ManualTargets({}, {}, {}))
@@ -309,6 +313,9 @@ def _proposals(
             row = following_row
             if not populated:
                 column_labels.clear()
+                completed_rows += 1
+                if progress and (completed_rows % progress_interval == 0 or completed_rows == total_rows):
+                    progress(min(90, completed_rows * 90 // total_rows))
                 continue
             headers = {
                 column: label
@@ -392,6 +399,11 @@ def _proposals(
                             "assigned": bool(manual) or entity in selected_entities,
                         }
                     )
+            completed_rows += 1
+            if progress and (completed_rows % progress_interval == 0 or completed_rows == total_rows):
+                progress(min(90, completed_rows * 90 // total_rows))
+    if progress:
+        progress(90)
     return proposals
 
 
@@ -452,11 +464,17 @@ def inspect_xlsx_in_memory(source: bytes, *, sheet: str = "", row: int = 0, colu
 
 
 def review_xlsx_in_memory(
-    source: bytes, masker: RuleBasedMasker, assignments: Sequence[XlsxReviewAssignment] = ()
+    source: bytes,
+    masker: RuleBasedMasker,
+    assignments: Sequence[XlsxReviewAssignment] = (),
+    *,
+    progress: Callable[[int], None] | None = None,
 ) -> dict[str, object]:
     """Return actual worksheet cells plus deterministic proposals, without edits."""
     workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
-    proposals = _review_proposals(source, workbook, masker, assignments)
+    proposals = _review_proposals(source, workbook, masker, assignments, progress=progress)
+    if progress:
+        progress(95)
     by_sheet: dict[str, list[XlsxProposal]] = defaultdict(list)
     for proposal in proposals:
         by_sheet[proposal["sheet"]].append(proposal)
@@ -469,11 +487,18 @@ def review_xlsx_in_memory(
         }
         for worksheet in workbook.worksheets
     ]
+    if progress:
+        progress(100)
     return {"proposals": proposals, "sheets": sheets}
 
 
 def _review_proposals(
-    source: bytes, workbook: Workbook, masker: RuleBasedMasker, assignments: Sequence[XlsxReviewAssignment]
+    source: bytes,
+    workbook: Workbook,
+    masker: RuleBasedMasker,
+    assignments: Sequence[XlsxReviewAssignment],
+    *,
+    progress: Callable[[int], None] | None = None,
 ) -> list[XlsxProposal]:
     """Reuse only detections bound to exact source bytes, rules and assignments."""
     fingerprint = hmac.new(_REVIEW_CACHE_KEY, source, hashlib.sha256)
@@ -484,10 +509,12 @@ def _review_proposals(
     key = fingerprint.digest()
     cached = _REVIEW_CACHE.get(key)
     if cached is not None:
+        if progress:
+            progress(90)
         return cast("list[XlsxProposal]", json.loads(cached))
     base = _REVIEW_CACHE.get(base_fingerprint.digest()) if assignments else None
     baseline = cast("list[XlsxProposal]", json.loads(base)) if base is not None else None
-    proposals = _proposals(workbook, masker, assignments, baseline=baseline)
+    proposals = _proposals(workbook, masker, assignments, baseline=baseline, progress=progress)
     _REVIEW_CACHE.put(key, json.dumps(proposals, ensure_ascii=False).encode())
     return proposals
 

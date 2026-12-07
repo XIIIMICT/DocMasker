@@ -77,9 +77,12 @@ requires the configured same origin. Working HTTPS remains enabled. See
 
 ## 2. PII handling
 
-Original sensitive values have exactly one carrier: the **keys YAML that the
-user downloads** from the result ZIP. Masked text, DOCX parts and `manifest.json`
-carry placeholders, aggregates and hashes only.
+Original sensitive values normally leave the browser only in the **keys YAML
+that the user downloads** from the result ZIP. One explicit exception is the
+operator's consented organization-rule proposal: its selected organization
+name and reason are sent to the configured administrator via Telegram and, if
+configured, SMTP. Masked text, DOCX parts and `manifest.json` carry
+placeholders, aggregates and hashes only.
 
 | Surface | Rule | Where / evidence |
 |---|---|---|
@@ -88,6 +91,7 @@ carry placeholders, aggregates and hashes only.
 | PostgreSQL rows | Job rows contain opaque artifact ids and a safe `error_code`; `auth_accounts` contains only a Telegram numeric ID, approval state and opaque request UUID. No document text, keys, entity values, usernames, filenames or raw exception text | ADR-0003 §Schema; `back/src/jobs/schema.py` |
 | Logs | The app logs exception **types**, not exception messages; startup logs a label count and a short config digest. Opaque ids/codes may appear in diagnostics, never input text | `back/src/errors.py`; `back/src/main.py`; `back/src/jobs/worker.py` |
 | `/metrics` | Coarse counters (`active_jobs`, cache hits/misses/writes/failures/evictions) — no ids, keys, inputs or key names | `back/src/main.py`; `docs/API.md` §`GET /metrics`; `test_readiness.py::test_metrics_are_coarse_and_db_outage_degrades` |
+| Exception proposals | Only a consented organization name, its type, selected rule and operator reason are sent to the administrator. The app does not persist or log the proposal; Telegram/SMTP may retain their messages. No source document, filename or surrounding context is sent. | `front/src/features/masking/exception-request-action.tsx`; `front/src/app/api/exceptions/proposals/route.ts`; `docs/API.md` |
 | Valkey key names | HMAC-SHA256 over a canonical fingerprint; no raw source hashes or PII in the key string | `back/src/jobs/cache.py::build_cache_key`; `test_cache.py::test_key_does_not_leak_source_hash` |
 | Test data | Synthetic fixtures only; no real PII is committed | `test_ooxml.py` ("No real PII is used"), `back/config/masking/exceptions.example.yaml` ("Synthetic examples only") |
 
@@ -193,6 +197,17 @@ enforces every limit.
 - Configuration is one immutable startup snapshot with a non-reversible
   digest; invalid/duplicate/conflicting entries fail startup. There is no hot
   reload — restart to apply changes (`back/src/masking/AGENTS.md`).
+- Operators can send an explicit, same-origin request to the administrator for
+  an organization-name `always_mask`/`never_mask` rule; other labels are
+  rejected so personal identifiers cannot enter this global dictionary flow.
+  The form states that the selected fragment, type and reason leave the
+  application; the document, filename and context do not. The application does
+  not persist or log the request body.
+  Telegram and configured SMTP retain their delivered message under their own
+  retention policies. A request cannot change the dictionary: the administrator
+  reviews it, edits the private YAML manually if approved, validates it and
+  restarts the service. Do not use this channel for personal identifiers or
+  other values that should not become global masking configuration.
 - `CACHE_KEY_SECRET`, PostgreSQL credentials and the Valkey password are
   secrets: rotate them deliberately (rotation invalidates cached results) and
   never commit them. CI uses its own isolated credentials in

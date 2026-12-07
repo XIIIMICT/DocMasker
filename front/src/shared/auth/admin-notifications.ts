@@ -1,4 +1,4 @@
-import { sendAdminApprovalEmail } from "./admin-email";
+import { sendAdminApprovalEmail, sendExceptionProposalEmail } from "./admin-email";
 import type { TelegramIdentity } from "./telegram";
 
 function required(name: string): string {
@@ -48,6 +48,38 @@ export async function sendAdminApproval(
     if (email.status === "rejected")
         console.warn("Admin email notification could not be delivered.");
     return { emailSent: email.status === "fulfilled" && email.value };
+}
+
+export async function sendExceptionProposal(proposal: {
+    requestId: string;
+    value: string;
+    labelTitle: string;
+    policy: "always_mask" | "never_mask";
+    reason: string;
+}): Promise<{ emailSent: boolean; telegramSent: boolean }> {
+    const adminId = required("TELEGRAM_ADMIN_ID");
+    if (!/^\d{5,20}$/.test(adminId)) throw new Error("Invalid TELEGRAM_ADMIN_ID");
+    const policyTitle = proposal.policy === "always_mask" ? "Всегда маскировать" : "Не маскировать";
+    const text = [
+        `Запрос правила словаря · ${proposal.requestId}`,
+        `Фрагмент: ${proposal.value}`,
+        `Тип: ${proposal.labelTitle}`,
+        `Правило: ${policyTitle}`,
+        `Причина: ${proposal.reason}`,
+        "",
+        "Документ и контекст не отправлялись.",
+        "После проверки одобренное правило нужно внести в закрытый exceptions.yaml, проверить конфигурацию и перезапустить сервер.",
+    ].join("\n");
+    const [telegram, email] = await Promise.allSettled([
+        telegramBotRequest("sendMessage", { chat_id: adminId, text }),
+        sendExceptionProposalEmail({ ...proposal, policyTitle }),
+    ]);
+    const telegramSent = telegram.status === "fulfilled";
+    const emailSent = email.status === "fulfilled" && email.value;
+    if (!telegramSent && !emailSent) throw new Error("No admin notification channel available");
+    if (email.status === "rejected")
+        console.warn("Admin exception proposal email could not be delivered.");
+    return { emailSent, telegramSent };
 }
 
 export async function answerTelegramCallback(callbackQueryId: string, text: string): Promise<void> {

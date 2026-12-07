@@ -133,6 +133,7 @@ Deterministic, rule-based: `natasha` (morphology/rules) + `phonenumbers` + regul
 
 - `rule_based.py` — `RuleBasedMasker`, the core. Runs detectors in a fixed order (**emails → links → phones → SNILS → Russian passports → persons → addresses → organisations**), merges all spans into one non-overlapping set (start asc, length desc, score desc, detector order — see `_merge_spans`) and rewrites the text once, back-to-front, so offsets stay valid. All curated vocabulary and `always_mask`/`never_mask` exceptions come from the immutable config snapshot, not from Python literals. Currency amounts remain opt-in for review.
 - Review proposals carry a `dictionary_match` flag for same-type spans matching configured `always_mask` values. It is used only for reviewer highlighting and counts; it does not imply confidence or alter detector decisions.
+- The protected frontend route `POST /api/exceptions/proposals` sends an operator's explicitly approved organization-name rule request to the configured administrator through Telegram and optional SMTP. It sends only the selected value, type and reason; other entity types are rejected so personal identifiers cannot enter the global dictionary flow. It does not store requests or write configuration. The administrator applies an approved request to private YAML and restarts the service.
 - `config.py` (`masking/config.py`) — typed loader for `back/config/masking/`: one immutable, startup-validated snapshot (`labels.yaml` + lexicons + private `exceptions.yaml`). Its non-reversible digest is part of the cache key. Invalid YAML / duplicate / conflicting / unknown values fail startup; `python -m src.masking.validate_config` validates without the app. The legacy `Профиль` keys marker is ignored on read (§5.2).
 - `detectors.py` — the detector registry: a stable id + reported label + the `RuleBasedMasker._find_*` provider it invokes. Adding a label = one provider method + one registry entry.
   - *Emails* — a regex covering subdomains and `+`/`.` local parts.
@@ -178,7 +179,7 @@ Full request/response schemas, headers, status codes and the job contract —
 
 - `GET /labels` — the single canonical label catalogue (`schema_version`, `labels[{id, title}]` in keys-file order). Read-only runtime source for the frontend's generated catalogue.
 - `POST /mask` — body `{"text": "..."}` → `{"text": "<masked>", "stats": {"total": 2, "occurrences_by_label": {"person": 1, …}, "unique_by_label": {…}}, "keys": "<YAML>"}`. 422 for empty/whitespace text.
-- `POST /mask-file` — multipart field `file` (.docx or .xlsx) → a **flat ZIP** (`Content-Disposition: attachment`, `application/zip`, `Cache-Control: no-store`) holding the masked file, compatible YAML keys and `manifest.json`. DOCX may use the durable job path; XLSX currently uses synchronous processing. All statistics/coverage live in the versioned manifest — no `X-Masked-*` headers. The front unpacks and validates the archive.
+- `POST /mask-file` — multipart field `file` (.docx or .xlsx) → a **flat ZIP** (`Content-Disposition: attachment`, `application/zip`, `Cache-Control: no-store`) holding the masked file, compatible YAML keys and `manifest.json`. DOCX may use the durable job path; direct XLSX masking remains synchronous. All statistics/coverage live in the versioned manifest — no `X-Masked-*` headers. The front unpacks and validates the archive.
 - `POST /unmask` — body `{"text": "...", "keys": "<YAML>"}` → `{"text": "<restored>"}`. The keys are validated by `validate_keys_yaml` first: empty/malformed YAML, unknown sections, non-list sections, empty values, duplicate values or a duplicated section name all fail with **422** and a Russian `detail`. Unknown placeholders in the text are left as-is.
 - `POST /unmask-file` — multipart fields `file` (masked .docx or .xlsx) and `keys` (YAML as a form field) → a **flat ZIP** holding the restored file and `manifest.json` (with `statistics.unused_keys` — PII never rides in headers). DOCX uploads use OPC/ZIP validation; XLSX uses the synchronous workbook path.
 
@@ -214,6 +215,7 @@ result TextArea. No traceback/path/DB message/PII/keys ever leaves the API.
 
 - `app/page.tsx` — thin server component: reads `SUPPORT_MAIL` and renders the client `MaskerPage` (`app/masker-page.tsx`). Client component with two top-level modes («Маскировка» / «Демаскировка»). The switcher lives **inside the brand** (`shared/ui/brand.tsx`): the brand is followed by a clearly labeled «Режим: …» dropdown button; the menu opens on hover or press and contains the two radio-style mode choices. Outside DOCX review, `shared/ui/workflow-guide.tsx` explains the files each mode consumes and produces: masking offers separate downloads for the masked artifact and YAML recovery keys, plus a ZIP containing both. Demasking takes both files and returns a restored artifact. DOCX review puts final DOCX, recovery keys, ZIP, print, and email-draft actions together in step 3; its header keeps the file name, review status, and mode/theme controls. The theme switcher and the contact button sit at the header's right edge. Two panes below. Every mode owns its own state slice (`Record<AppMode, ModeState>`), so switching modes swaps the visible draft without losing either one. Since stage 5 the client logic is decomposed: `app/masker-page.tsx` is only a thin view, state/handlers live in `features/masking/use-masker-workflow.ts`, panes in `shared/ui/panes.tsx`, pure API adapters in `shared/api/mask-helpers.ts`, types/constants in `features/masking/types.ts`.
 - `proxy.ts` is the Next.js authentication gate. It allows the public health endpoint, `/login` and `/login/alternative`, Telegram OIDC start/callback, logout and the secret-checked Telegram webhook; all other pages and `/api/*` endpoints require a valid signed session cookie. `auth/telegram/` performs the OIDC redirect, code exchange, callback and first-login approval request; `shared/auth/telegram.ts` validates the Telegram ID token and signs the short-lived session. Both login pages use the same Telegram login flow; `/login/alternative` presents the neon Kashtanka artwork.
+- `features/masking/exception-request-action.tsx` presents a consent-gated organization rule request for `always_mask` or `never_mask`. The server route sends the selected value, canonical type and reason to the admin Telegram and optional email only; no source document, filename or context is attached. This is a notification flow, not a user-facing exception editor or admin CRUD surface.
 - The upload screen shows a segmented Word (`.docx`) / Excel (`.xlsx`) picker next to the header's «Info» control in both modes, with a document icon and a spreadsheet icon alongside the format names.
 - «Выбрать другой файл» in Word and Excel review clears the masking session, including its preview, decisions and keys. It returns to the upload screen with both document formats and the mode switcher available.
 - Word and Excel share the step 3 controls for file, key and ZIP downloads, printing, and preparing a mail draft. The mail action downloads the masked document for manual attachment. On the final Excel tab, the browser prints visible sheets, rows and columns as paginated tables from the generated XLSX, including cells beyond the review preview. Formula cells use any saved results present in that workbook.
@@ -365,10 +367,17 @@ apply all non-conflicting matches as accepted proposals. Conflicts remain for
 manual boundary review. The sidebar search collapses to a loupe control when a
 search completes. Its result count and apply action remain beside the compact
 control in a single row; the full query/type form opens only when requested.
-documents beyond configured byte or paragraph thresholds use durable
-`review_docx` and `apply_review` jobs. The
+DOCX documents beyond configured byte or paragraph thresholds use durable
+`review_docx` and `apply_review` jobs. Excel proposal detection opts into an
+asynchronous `review_xlsx` job. Excel review
+reports an indeterminate workbook-load phase followed by progress based on
+processed worksheet rows; its `review.json` result is the same payload as the
+synchronous endpoint. The
 queue stores source/decision artifacts privately and returns proposals as a
 `review.json` entry; the browser continues to own the editable review state.
+Large DOCX checks report progress through main-document paragraphs, while
+initial validation/loading remains indeterminate; the review UI transitions to
+step 2 only after fetching and parsing the completed proposal result.
 The light review screen
 keeps the mode switch, filename and review status in the header;
 its sidebar starts with an explicit proposal-analysis step, shows a collapsed

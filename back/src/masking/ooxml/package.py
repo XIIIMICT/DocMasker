@@ -12,6 +12,7 @@ modified ZIP entries are re-serialized — all other entries are copied verbatim
 import io
 import itertools
 import zipfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol
 
@@ -402,7 +403,12 @@ def _node_ranges(container: _Container, start: int, end: int) -> list[dict[str, 
 
 
 def review_package(
-    data: bytes, masker: _ReviewMasker, *, include_amounts: bool = False
+    data: bytes,
+    masker: _ReviewMasker,
+    *,
+    include_amounts: bool = False,
+    progress: Callable[[int], None] | None = None,
+    paragraph_count: int = 0,
 ) -> tuple[list[dict[str, Any]], CoverageReport]:
     """Detect candidates without modifying the source OPC package."""
     parts, coverage = build_inventory(data)
@@ -410,6 +416,7 @@ def review_package(
         msg = "Документ содержит неподдерживаемое вложенное содержимое, которое нельзя безопасно обработать."
         raise OoxmlPackageError(msg)
     proposals: list[dict[str, Any]] = []
+    last_progress = -1
     for part in parts:
         if not part.is_xml or part.category in ("content_types", "media", "embedded_object", "other_binary"):
             continue
@@ -417,6 +424,14 @@ def review_package(
         if part.category in {"comments", "core_properties", "app_properties"}:
             continue
         for container_index, container in enumerate(_containers(root, part.name, part.category, review_mode=True)):
+            if progress and part.name == "word/document.xml" and container.paragraph_index is not None:
+                # The route uses the same streaming paragraph counter to decide
+                # whether this document needs a job. Keep the public value
+                # monotonic and reserve the last 10% for non-body parts/archive.
+                value = min(90, (container.paragraph_index + 1) * 90 // max(paragraph_count, 1))
+                if value > last_progress:
+                    progress(value)
+                    last_progress = value
             text = container.text()
             if not text.strip():
                 continue
@@ -441,6 +456,8 @@ def review_package(
                         "dictionary_match": entity.dictionary_match,
                     }
                 )
+    if progress and last_progress < 90:
+        progress(90)
     return proposals, coverage
 
 

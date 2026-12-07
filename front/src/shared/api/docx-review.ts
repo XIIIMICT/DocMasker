@@ -1,7 +1,7 @@
 import JSZip from "jszip";
 
 import type { DocxReviewProposal } from "@/features/masking/types";
-import { waitForJob, type JobAccepted } from "@/shared/api/jobs";
+import { waitForJob, type JobAccepted, type JobStatus } from "@/shared/api/jobs";
 
 export type ReviewCandidate = Omit<DocxReviewProposal, "decision" | "editing">;
 
@@ -22,6 +22,7 @@ async function errorDetail(response: Response): Promise<string> {
 export async function fetchReviewCandidates(
     file: File,
     includeAmounts: boolean,
+    onProgress?: (status: JobStatus) => void,
 ): Promise<ReviewCandidate[]> {
     const form = new FormData();
     form.append("file", file, file.name);
@@ -30,7 +31,7 @@ export async function fetchReviewCandidates(
     if (!response.ok) throw new Error(await errorDetail(response));
     const payload = (await response.json()) as ReviewCandidate[] | JobAccepted;
     if (Array.isArray(payload)) return payload;
-    const result = await waitForJob(payload);
+    const result = await waitForJob(payload, undefined, onProgress);
     return result.json<ReviewCandidate[]>();
 }
 

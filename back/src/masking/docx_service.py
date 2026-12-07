@@ -8,7 +8,7 @@ the transformer's plain entity dicts into the API `MaskedEntity` schema and
 building one document-wide `MaskKeys`.
 """
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from .mapping import MaskKeys
 from .ooxml.package import (
@@ -80,9 +80,17 @@ def review_docx_in_memory(
     masker: RuleBasedMasker | None = None,
     *,
     include_amounts: bool = False,
+    progress: Callable[[int], None] | None = None,
+    paragraph_count: int = 0,
 ) -> tuple[list[dict[str, object]], CoverageReport]:
     """Return detector proposals with OPC part/container/text-node locators."""
-    return review_package(source_bytes, masker or get_masker(), include_amounts=include_amounts)
+    return review_package(
+        source_bytes,
+        masker or get_masker(),
+        include_amounts=include_amounts,
+        progress=progress,
+        paragraph_count=paragraph_count,
+    )
 
 
 def locate_docx_review_selection(

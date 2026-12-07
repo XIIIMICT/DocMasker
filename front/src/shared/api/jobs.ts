@@ -43,7 +43,11 @@ function buildResult(entries: Map<string, Blob>): JobResult {
  * results are one flat ZIP whose entries are turned into Blobs (no full
  * archive copy kept in memory).
  */
-export async function waitForJob(accepted: JobAccepted, signal?: AbortSignal): Promise<JobResult> {
+export async function waitForJob(
+    accepted: JobAccepted,
+    signal?: AbortSignal,
+    onProgress?: (status: JobStatus) => void,
+): Promise<JobResult> {
     let delay = POLL_BASE_MS;
     const deadline = Date.now() + JOB_WAIT_TIMEOUT_MS;
     while (Date.now() < deadline) {
@@ -51,6 +55,7 @@ export async function waitForJob(accepted: JobAccepted, signal?: AbortSignal): P
         const statusResponse = await fetch(accepted.status_url, { signal, cache: "no-store" });
         if (!statusResponse.ok) throw new JobFailedError("status_unavailable");
         const status = (await statusResponse.json()) as JobStatus;
+        onProgress?.(status);
         if (status.status === "succeeded" && status.result_url) {
             const resultResponse = await fetch(status.result_url, { signal, cache: "no-store" });
             if (!resultResponse.ok) throw new JobFailedError("result_unavailable");
@@ -79,7 +84,7 @@ export async function waitForJob(accepted: JobAccepted, signal?: AbortSignal): P
                 { once: true },
             );
         });
-        delay = Math.min(delay * 1.5, POLL_MAX_MS);
+        delay = Math.min(delay * 1.5, onProgress ? 1_000 : POLL_MAX_MS);
     }
     throw new JobFailedError("timeout");
 }

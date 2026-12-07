@@ -49,7 +49,7 @@ runs. `POSTGRES_PASSWORD` is read from the same components in both places.
 Telegram sign-in is configured only for an HTTPS production origin:
 
 1. In BotFather, use `/setdomain` for the bot and enter the bare domain
-   `<host>` (for example `kashtanka.kudanado.men`). No Telegram Client ID or
+   `<host>` (for example `app.example.com`). No Telegram Client ID or
    Client Secret is required.
 2. Set `TELEGRAM_ADMIN_ID` to the administrator's numeric Telegram ID. The
    admin must open the bot and send `/start` once so Telegram permits the bot

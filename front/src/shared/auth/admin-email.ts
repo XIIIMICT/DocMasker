@@ -67,3 +67,45 @@ export async function sendAdminApprovalEmail(identity: TelegramIdentity): Promis
         transporter.close();
     }
 }
+
+export async function sendExceptionProposalEmail(proposal: {
+    requestId: string;
+    value: string;
+    labelTitle: string;
+    policyTitle: string;
+    reason: string;
+}): Promise<boolean> {
+    const config = mailConfig();
+    if (!config) return false;
+
+    const transporter = nodemailer.createTransport({
+        host: config.host,
+        port: config.port,
+        secure: config.secure,
+        requireTLS: !config.secure,
+        connectionTimeout: 10_000,
+        greetingTimeout: 10_000,
+        socketTimeout: 10_000,
+        auth: config.auth,
+    });
+    try {
+        await transporter.sendMail({
+            from: config.from,
+            to: config.to,
+            subject: `Каштанка: запрос правила словаря ${proposal.requestId}`,
+            text: [
+                `Запрос: ${proposal.requestId}`,
+                `Предложенный фрагмент: ${proposal.value}`,
+                `Тип: ${proposal.labelTitle}`,
+                `Правило: ${proposal.policyTitle}`,
+                `Причина: ${proposal.reason}`,
+                "",
+                "Документ и контекст не отправлялись. Измените закрытый exceptions.yaml только после проверки.",
+                "После изменения конфигурации проверьте её и перезапустите сервер.",
+            ].join("\n"),
+        });
+        return true;
+    } finally {
+        transporter.close();
+    }
+}

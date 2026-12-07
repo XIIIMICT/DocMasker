@@ -159,6 +159,21 @@ exclude browser painting, WAN upload time and final export; they are not a
 guarantee for every workbook. Final export deliberately re-detects and can take
 longer than preview.
 
+Long interactive Excel proposal scans use the durable `review_xlsx` job path.
+The UI shows an indeterminate bar while openpyxl loads the workbook, then the
+backend reports progress from processed worksheet rows. The number indicates
+work completed within that scan, not elapsed time or a guaranteed remaining
+duration. Proposal metadata assembly and job-result publication follow the row
+scan before the UI opens step 2.
+
+Large DOCX proposal scans use the existing `review_docx` job path. The Word UI
+shows an indeterminate indicator during request, validation and job startup,
+then reports progress through main-document paragraphs. Result assembly and
+publication complete before step 2 opens. This percentage measures work done,
+not elapsed time or remaining duration; smaller DOCX files retain the
+synchronous path and show an indeterminate indicator only while the request is
+running.
+
 The process-local cache holds up to eight serialized proposal snapshots and
 8 MiB total, expiring after five minutes on the next cache access. Keys are
 process-random HMACs bound to source bytes, rules, enabled labels and ordered
@@ -166,6 +181,11 @@ manual assignments. It stores no workbook, filename or exported artifact and
 never logs its keys or values. New manual assignments reuse the cached original
 automatic spans; decision/overlap validation still runs, and final export
 bypasses the cache entirely.
+
+Durable result-cache keys also include an engine compatibility version. Bump it
+when review-result metadata changes, including proposal annotations such as
+`dictionary_match`, so cached results created by older code cannot hide the
+current annotations.
 
 The browser no longer requests an original workbook copy on each decision.
 It paints review borders from the viewer's exact cell geometry and navigates

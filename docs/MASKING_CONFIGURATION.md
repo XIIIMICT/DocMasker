@@ -170,6 +170,20 @@ for real values), run `validate_config`, and bump `MASKING_RULESET_VERSION`
 when output semantics change. The config digest already changes automatically
 with file contents, so cached results are invalidated.
 
+Operators may use **Предложить в словарь** on an organization proposal card in
+DOCX or XLSX. Other labels are excluded so personal identifiers cannot be
+submitted to the global dictionary. The operator chooses one of the two
+distinct rule meanings (`always_mask` or `never_mask`), gives a reason, and
+explicitly consents to send only that selected organization name, its type and
+reason to the administrator. The document, filename and surrounding text are
+not sent. The request is delivered through the configured
+Telegram bot and optionally SMTP; the app does not keep a request queue or
+change configuration. The administrator reviews the notification and, if
+approved, manually applies the entry to private `exceptions.yaml`, validates
+the configuration, and restarts the service. A rejected request leaves the
+configuration unchanged. This is a review/notification flow, not user-editable
+configuration CRUD; dictionary changes remain administrator-only.
+
 ### Cache invalidation release checklist (Phase 3/4)
 
 | Setting | Bump when |

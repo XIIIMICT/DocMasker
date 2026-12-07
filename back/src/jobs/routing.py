@@ -9,6 +9,7 @@ create a cycle.
 from __future__ import annotations
 
 import hashlib
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -165,7 +166,9 @@ def enqueue_from_path(
     )
 
 
-def enqueue_docx_review(*, input_bytes: bytes, filename: str, include_amounts: bool) -> JobAccepted:
+def enqueue_docx_review(
+    *, input_bytes: bytes, filename: str, include_amounts: bool, paragraph_count: int = 0
+) -> JobAccepted:
     """Queue candidate detection without applying any document changes."""
     from .cache import fingerprint_for
 
@@ -178,7 +181,9 @@ def enqueue_docx_review(*, input_bytes: bytes, filename: str, include_amounts: b
     return _enqueue(
         "review_docx",
         fingerprint=fingerprint,
-        keys_bytes=str(include_amounts).encode("ascii"),
+        keys_bytes=json.dumps(
+            {"include_amounts": include_amounts, "paragraph_count": paragraph_count}, separators=(",", ":")
+        ).encode("ascii"),
         filename=filename,
         write_input=lambda store, job_id: store.write(job_id, "input", input_bytes),
     )
@@ -192,6 +197,19 @@ def enqueue_docx_review_apply(*, input_bytes: bytes, filename: str, decisions: b
         "apply_review",
         fingerprint=fingerprint_for("apply_review", input_bytes=input_bytes, keys_bytes=decisions, filename=filename),
         keys_bytes=decisions,
+        filename=filename,
+        write_input=lambda store, job_id: store.write(job_id, "input", input_bytes),
+    )
+
+
+def enqueue_xlsx_review(*, input_bytes: bytes, filename: str, assignments: bytes) -> JobAccepted:
+    """Queue Excel proposal detection and retain only the private source artifact."""
+    from .cache import fingerprint_for
+
+    return _enqueue(
+        "review_xlsx",
+        fingerprint=fingerprint_for("review_xlsx", input_bytes=input_bytes, keys_bytes=assignments, filename=filename),
+        keys_bytes=assignments,
         filename=filename,
         write_input=lambda store, job_id: store.write(job_id, "input", input_bytes),
     )
