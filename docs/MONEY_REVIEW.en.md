@@ -36,3 +36,30 @@ No warning is not evidence of complete anonymization.
 
 Change order: Word MVP and its shared textual money parser first; additional
 formats use separate commits and specifications.
+
+## Excel MVP: detection and review without workbook changes
+
+**Requested:** find XLSX unit prices, line amounts, VAT amounts and totals from
+original values, formats and unambiguous headings; navigate to the cell and
+confirm/reject each occurrence independently.
+
+**Implemented:** separate read-only money_review in the existing openpyxl flow,
+exact decimals and addresses, independent decisions, roles, currency/scale
+warnings, formula observations and hidden-location coverage. Complete
+array/dataTable ref ownership prevents numeric caches without their own f from
+becoming confirmable prices.
+
+**Acceptance:** delayed analysis disables confirmation; the first ready click
+works and leaves duplicates unchanged. Server export rejects money decisions;
+golden non-money YAML and XLSX package parts remain unchanged.
+
+**Excluded:** monetary masks/keys, money bulk acceptance, formula recalculation,
+arithmetic/dependency graphs, external requests, OCR and xls/xlsm. Ambiguous
+headings/formats require inspection; unresolved scale keeps normalization empty
+even after human confirmation.
+
+- Specification/coverage: [XLSX money review](XLSX_MONEY_REVIEW.md).
+- Regressions: `back/tests/test_xlsx_money.py`,
+  `front/e2e/xlsx-money.smoke.spec.ts`, frontend money-review unit tests.
+- Dependency: shared `back/src/masking/money.py` from the preceding Word MVP.
+  Word coordinates and runs are not reused.

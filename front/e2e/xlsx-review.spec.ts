@@ -723,6 +723,12 @@ test("Excel manually assigns both a word and a selected rectangular area", async
     await page.getByRole("button", { name: "Начать проверку предложений" }).click();
     await expectPainted(page, "Ким Ян Сан;");
     const viewport = page.getByRole("region", { name: /^Spreadsheet viewport/ });
+    // Rendering text does not mean asynchronous initial navigation has ended.
+    // Establish the keyboard starting cell through its exact viewer rectangle.
+    const firstCell = page.locator('.xlsx-review__highlights [data-review-cell="A2"]');
+    await expect(firstCell).toBeVisible();
+    const firstRect = (await firstCell.boundingBox())!;
+    await page.mouse.click(firstRect.x + firstRect.width / 2, firstRect.y + firstRect.height / 2);
     await viewport.press("ArrowRight");
     await expectPainted(page, "79001234567");
     // Move from B2 to G2, where the detector has no proposal.

@@ -24,6 +24,7 @@ from .review_cache import ReviewCache
 from .rule_based import BANK_DETAILS, PERSON, PHONE, SNILS, Entity
 from .schemas import MaskedEntity, XlsxAssignment, XlsxRangeAssignment
 from .service import mask_text, unmask_text
+from .xlsx_money import review_money
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
@@ -221,7 +222,7 @@ def _assignments_by_sheet(workbook: Workbook, assignments: Sequence[XlsxReviewAs
     if not assignments:
         return targets
     sizes = {sheet.title: {"row": sheet.max_row, "column": sheet.max_column} for sheet in workbook.worksheets}
-    labels = set(get_config().label_ids())
+    labels = set(get_config().label_ids()) - {"amount"}
     for order, assignment in enumerate(assignments):
         size = sizes.get(assignment.sheet)
         if size is None or assignment.label not in labels:
@@ -359,6 +360,8 @@ def _proposals(
                         )
                         for item in originals
                     ]
+                # Money has its own read-only review and can never enter export.
+                matches = [entity for entity in matches if entity.label != "amount"]
                 original_indices = {id(entity): index for index, entity in enumerate(matches)}
                 selected_entities: list[Entity] = []
                 for order, selected in target.texts.get((row_number, column), []):
@@ -487,9 +490,10 @@ def review_xlsx_in_memory(
         }
         for worksheet in workbook.worksheets
     ]
+    money_review = review_money(source, workbook)
     if progress:
         progress(100)
-    return {"proposals": proposals, "sheets": sheets}
+    return {"proposals": proposals, "sheets": sheets, "money_review": money_review}
 
 
 def _review_proposals(
@@ -547,6 +551,8 @@ def _resolve_review(
     resolved: dict[str, XlsxProposal] = {}
     choices = {"accepted", "rejected", "pending"} if preview else {"accepted", "rejected"}
     for item in decisions:
+        if item.get("label") == "amount" or item.get("kind") in {"amount", "money_review"}:
+            raise ValueError("Money review decisions cannot be exported")
         proposal_id = item.get("id") if isinstance(item, dict) else None
         decision = item.get("decision") if isinstance(item, dict) else None
         if (
@@ -649,6 +655,8 @@ def review_xlsx_preview_in_memory(
 
 
 def _mask_plan(workbook: Workbook, accepted: list[XlsxProposal]) -> _MaskPlan:
+    if any(item["label"] == "amount" for item in accepted):
+        raise ValueError("Money review decisions cannot be exported")
     by_cell: dict[tuple[str, str], list[XlsxProposal]] = defaultdict(list)
     for item in accepted:
         by_cell[(item["sheet"], item["cell"])].append(item)

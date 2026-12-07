@@ -13,6 +13,7 @@ import { ExceptionRequestAction } from "./exception-request-action";
 import { openReviewEmail } from "./review-email";
 import { ReviewQualitySummary } from "./review-quality-summary";
 import { ReviewResultActions } from "./review-result-actions";
+import { XlsxMoneyReview, moneyPreviewProposal, type MoneyItem } from "./xlsx-money-review";
 import { XlsxPreviewPane } from "./xlsx-preview-pane";
 import { printXlsx } from "./xlsx-print";
 import { XlsxRangeEditor } from "./xlsx-range-editor";
@@ -102,6 +103,9 @@ export function XlsxReviewWorkspace({
     onChooseAnotherFile: () => void;
 }) {
     const [step, setStep] = useState<Step>("1");
+    const [moneyPanel, setMoneyPanel] = useState(false);
+    const [moneyDecisions, setMoneyDecisions] = useState<Record<string, Decision>>({});
+    const [selectedMoney, setSelectedMoney] = useState<MoneyItem | null>(null);
     const [review, setReview] = useState<ReviewResponse | null>(null);
     const [initialSheets, setInitialSheets] = useState<SheetPreview[]>([]);
     const [sourceLoading, setSourceLoading] = useState(true);
@@ -149,6 +153,9 @@ export function XlsxReviewWorkspace({
     useEffect(() => {
         setStep("1");
         setReview(null);
+        setMoneyPanel(false);
+        setMoneyDecisions({});
+        setSelectedMoney(null);
         setInitialSheets([]);
         setSourceLoading(true);
         setSourceError(null);
@@ -204,7 +211,11 @@ export function XlsxReviewWorkspace({
         return () => controller.abort();
     }, [file, sourceRetry]);
 
-    const selected = proposals.find((item) => item.id === selectedId) ?? null;
+    const selected = moneyPanel
+        ? selectedMoney && !selectedMoney.hidden
+            ? moneyPreviewProposal(selectedMoney, moneyDecisions[selectedMoney.id] ?? "pending")
+            : null
+        : (proposals.find((item) => item.id === selectedId) ?? null);
     const editing = proposals.find((item) => item.id === editingId) ?? null;
     // Accepted and pending spans have identical provisional replacements.
     const previewVersion = useMemo(
@@ -226,14 +237,19 @@ export function XlsxReviewWorkspace({
 
     const byCell = useMemo(() => {
         const grouped = new Map<string, Proposal[]>();
-        for (const item of proposals) {
+        const visibleItems = moneyPanel
+            ? (review?.money_review?.candidates ?? [])
+                  .filter((item) => !item.hidden)
+                  .map((item) => moneyPreviewProposal(item, moneyDecisions[item.id] ?? "pending"))
+            : proposals;
+        for (const item of visibleItems) {
             const key = cellKey(item.sheet, item.cell);
             const group = grouped.get(key);
             if (group) group.push(item);
             else grouped.set(key, [item]);
         }
         return grouped;
-    }, [proposals]);
+    }, [proposals, moneyPanel, review, moneyDecisions]);
     const proposalGroups = useMemo(() => {
         const groups: Record<Decision, ProposalCard[]> = {
             accepted: [],
@@ -335,6 +351,12 @@ export function XlsxReviewWorkspace({
         currentDisplayPreview,
         previewRetry,
     ]);
+
+    function selectMoney(item: MoneyItem) {
+        setSelectedMoney(item);
+        setPreviewMode("original");
+        if (!item.hidden) setActiveSheet(item.sheet);
+    }
 
     function select(item: Proposal) {
         setSelectedId(item.id);
@@ -602,6 +624,13 @@ export function XlsxReviewWorkspace({
             selected={selected}
             byCell={byCell}
             onSelect={(item) => {
+                const money = review.money_review?.candidates.find(
+                    (candidate) => candidate.id === item.id,
+                );
+                if (moneyPanel && money) {
+                    selectMoney(money);
+                    return;
+                }
                 if (item.decision === "accepted") setAcceptedExpanded(true);
                 select(item);
             }}
@@ -764,6 +793,13 @@ export function XlsxReviewWorkspace({
                             ) : null}
                             {busy ? (
                                 <Card.Content>
+                                    <XlsxMoneyReview
+                                        decisions={{}}
+                                        selectedId={null}
+                                        busy
+                                        onSelect={() => {}}
+                                        onDecision={() => {}}
+                                    />
                                     <ProgressBar
                                         aria-label="Ход проверки книги Excel"
                                         color="accent"
@@ -845,176 +881,235 @@ export function XlsxReviewWorkspace({
                                         ШАГ 2 · ПРОВЕРКА
                                     </Chip>
                                     <Card.Title>
-                                        Проверка найденных чувствительных данных
+                                        {moneyPanel
+                                            ? "Проверка денежных значений"
+                                            : "Проверка найденных чувствительных данных"}
                                     </Card.Title>
                                     <Card.Description>
-                                        Найдено: {proposals.length} · Осталось проверить: {pending}{" "}
-                                        · По словарю:{" "}
-                                        {proposals.filter((item) => item.dictionary_match).length}
+                                        {moneyPanel ? (
+                                            "Отдельное ревью: без маскирования и изменения книги."
+                                        ) : (
+                                            <>
+                                                Найдено: {proposals.length} · Осталось проверить:{" "}
+                                                {pending} · По словарю:{" "}
+                                                {
+                                                    proposals.filter(
+                                                        (item) => item.dictionary_match,
+                                                    ).length
+                                                }
+                                            </>
+                                        )}
                                     </Card.Description>
                                 </Card.Header>
-                                {accepted > 0 ? (
-                                    <div className="review-accepted-stack">
-                                        <AcceptedProposalsToggle
-                                            count={accepted}
-                                            expanded={acceptedExpanded}
-                                            onToggle={toggleAccepted}
-                                        />
-                                    </div>
+                                <div className="flex gap-2 px-4 pb-2">
+                                    <Button
+                                        size="sm"
+                                        variant={moneyPanel ? "tertiary" : "secondary"}
+                                        aria-pressed={!moneyPanel}
+                                        onPress={() => setMoneyPanel(false)}
+                                    >
+                                        Маскировка данных
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        variant={moneyPanel ? "secondary" : "tertiary"}
+                                        aria-pressed={moneyPanel}
+                                        onPress={() => setMoneyPanel(true)}
+                                    >
+                                        Поиск сумм
+                                    </Button>
+                                </div>
+                                {moneyPanel ? (
+                                    <XlsxMoneyReview
+                                        report={review.money_review}
+                                        decisions={moneyDecisions}
+                                        selectedId={selectedMoney?.id ?? null}
+                                        busy={busy}
+                                        onSelect={selectMoney}
+                                        onDecision={(id, decision) => {
+                                            if (!busy)
+                                                setMoneyDecisions((current) => ({
+                                                    ...current,
+                                                    [id]: decision,
+                                                }));
+                                        }}
+                                    />
                                 ) : null}
-                                <Card.Content
-                                    ref={proposalList}
-                                    className="flex min-h-0 flex-col gap-2 overflow-auto p-1"
-                                >
-                                    {shownProposals.map(({ item, number }) => {
-                                        const active = selectedId === item.id;
-                                        const status = DECISION_STATUS[item.decision];
-                                        return (
-                                            <Card
-                                                key={item.id}
-                                                className={
-                                                    "xlsx-review__proposal shrink-0 cursor-pointer " +
-                                                    (active ? "is-selected" : "")
-                                                }
-                                                variant="secondary"
-                                                onClick={(event) => {
-                                                    if (
-                                                        event.target instanceof Element &&
-                                                        !event.target.closest("button")
-                                                    )
-                                                        select(item);
-                                                }}
-                                            >
-                                                <Button
-                                                    className="xlsx-review__select"
-                                                    variant="ghost"
-                                                    fullWidth
-                                                    aria-expanded={active}
-                                                    onPress={() => select(item)}
+                                <div className={moneyPanel ? "hidden" : "contents"}>
+                                    {accepted > 0 ? (
+                                        <div className="review-accepted-stack">
+                                            <AcceptedProposalsToggle
+                                                count={accepted}
+                                                expanded={acceptedExpanded}
+                                                onToggle={toggleAccepted}
+                                            />
+                                        </div>
+                                    ) : null}
+                                    <Card.Content
+                                        ref={proposalList}
+                                        className="flex min-h-0 flex-col gap-2 overflow-auto p-1"
+                                    >
+                                        {shownProposals.map(({ item, number }) => {
+                                            const active = selectedId === item.id;
+                                            const status = DECISION_STATUS[item.decision];
+                                            return (
+                                                <Card
+                                                    key={item.id}
+                                                    className={
+                                                        "xlsx-review__proposal shrink-0 cursor-pointer " +
+                                                        (active ? "is-selected" : "")
+                                                    }
+                                                    variant="secondary"
+                                                    onClick={(event) => {
+                                                        if (
+                                                            event.target instanceof Element &&
+                                                            !event.target.closest("button")
+                                                        )
+                                                            select(item);
+                                                    }}
                                                 >
-                                                    <span className="text-muted">{number}</span>
-                                                    <span className="min-w-0">
-                                                        <strong className="block [overflow-wrap:anywhere]">
-                                                            {item.text}
-                                                        </strong>
-                                                        <small className="text-muted block">
-                                                            {item.sheet} · {item.cell}
-                                                        </small>
-                                                        {(occurrenceCounts.get(
-                                                            JSON.stringify([item.label, item.text]),
-                                                        ) ?? 0) > 1 ? (
-                                                            <small className="text-muted block">
-                                                                Совпадений в книге:{" "}
-                                                                {occurrenceCounts.get(
-                                                                    JSON.stringify([
-                                                                        item.label,
-                                                                        item.text,
-                                                                    ]),
-                                                                )}{" "}
-                                                                · решение применяется ко всем
-                                                            </small>
-                                                        ) : null}
-                                                    </span>
-                                                </Button>
-                                                <div className="flex flex-wrap gap-2">
-                                                    <Chip
-                                                        className="xlsx-review__type"
-                                                        size="sm"
-                                                        color="accent"
-                                                        variant="soft"
+                                                    <Button
+                                                        className="xlsx-review__select"
+                                                        variant="ghost"
+                                                        fullWidth
+                                                        aria-expanded={active}
+                                                        onPress={() => select(item)}
                                                     >
-                                                        {proposalLabel(item)}
-                                                    </Chip>
-                                                    {item.dictionary_match ? (
+                                                        <span className="text-muted">{number}</span>
+                                                        <span className="min-w-0">
+                                                            <strong className="block [overflow-wrap:anywhere]">
+                                                                {item.text}
+                                                            </strong>
+                                                            <small className="text-muted block">
+                                                                {item.sheet} · {item.cell}
+                                                            </small>
+                                                            {(occurrenceCounts.get(
+                                                                JSON.stringify([
+                                                                    item.label,
+                                                                    item.text,
+                                                                ]),
+                                                            ) ?? 0) > 1 ? (
+                                                                <small className="text-muted block">
+                                                                    Совпадений в книге:{" "}
+                                                                    {occurrenceCounts.get(
+                                                                        JSON.stringify([
+                                                                            item.label,
+                                                                            item.text,
+                                                                        ]),
+                                                                    )}{" "}
+                                                                    · решение применяется ко всем
+                                                                </small>
+                                                            ) : null}
+                                                        </span>
+                                                    </Button>
+                                                    <div className="flex flex-wrap gap-2">
                                                         <Chip
+                                                            className="xlsx-review__type"
                                                             size="sm"
                                                             color="accent"
                                                             variant="soft"
                                                         >
-                                                            По словарю
+                                                            {proposalLabel(item)}
                                                         </Chip>
-                                                    ) : null}
-                                                    <Chip
-                                                        size="sm"
-                                                        color={status.color}
-                                                        variant="soft"
-                                                    >
-                                                        {status.text}
-                                                    </Chip>
-                                                </div>
-                                                {active ? (
-                                                    <div className="flex flex-wrap gap-2">
-                                                        <Button
-                                                            size="sm"
-                                                            isDisabled={busy}
-                                                            onPress={() => decide(item, "accepted")}
-                                                        >
-                                                            Принять
-                                                        </Button>
-                                                        <Button
-                                                            size="sm"
-                                                            variant="danger-soft"
-                                                            isDisabled={busy}
-                                                            onPress={() => decide(item, "rejected")}
-                                                        >
-                                                            Отклонить
-                                                        </Button>
-                                                        <Button
-                                                            size="sm"
-                                                            variant="secondary"
-                                                            isDisabled={busy}
-                                                            onPress={() => setEditingId(item.id)}
-                                                        >
-                                                            <EditPencil aria-hidden="true" />
-                                                            Изменить фрагмент
-                                                        </Button>
-                                                        {item.label === "organization" ? (
-                                                            <ExceptionRequestAction
-                                                                value={item.text}
-                                                                label={item.label}
-                                                                labelTitle={proposalLabel(item)}
-                                                            />
+                                                        {item.dictionary_match ? (
+                                                            <Chip
+                                                                size="sm"
+                                                                color="accent"
+                                                                variant="soft"
+                                                            >
+                                                                По словарю
+                                                            </Chip>
                                                         ) : null}
+                                                        <Chip
+                                                            size="sm"
+                                                            color={status.color}
+                                                            variant="soft"
+                                                        >
+                                                            {status.text}
+                                                        </Chip>
                                                     </div>
-                                                ) : null}
-                                            </Card>
-                                        );
-                                    })}
-                                    {hasMoreCards ? (
+                                                    {active ? (
+                                                        <div className="flex flex-wrap gap-2">
+                                                            <Button
+                                                                size="sm"
+                                                                isDisabled={busy}
+                                                                onPress={() =>
+                                                                    decide(item, "accepted")
+                                                                }
+                                                            >
+                                                                Принять
+                                                            </Button>
+                                                            <Button
+                                                                size="sm"
+                                                                variant="danger-soft"
+                                                                isDisabled={busy}
+                                                                onPress={() =>
+                                                                    decide(item, "rejected")
+                                                                }
+                                                            >
+                                                                Отклонить
+                                                            </Button>
+                                                            <Button
+                                                                size="sm"
+                                                                variant="secondary"
+                                                                isDisabled={busy}
+                                                                onPress={() =>
+                                                                    setEditingId(item.id)
+                                                                }
+                                                            >
+                                                                <EditPencil aria-hidden="true" />
+                                                                Изменить фрагмент
+                                                            </Button>
+                                                            {item.label === "organization" ? (
+                                                                <ExceptionRequestAction
+                                                                    value={item.text}
+                                                                    label={item.label}
+                                                                    labelTitle={proposalLabel(item)}
+                                                                />
+                                                            ) : null}
+                                                        </div>
+                                                    ) : null}
+                                                </Card>
+                                            );
+                                        })}
+                                        {hasMoreCards ? (
+                                            <Button
+                                                variant="secondary"
+                                                size="sm"
+                                                className="shrink-0"
+                                                onPress={() =>
+                                                    setCardLimit(
+                                                        (count) => count + PROPOSAL_PAGE_SIZE,
+                                                    )
+                                                }
+                                            >
+                                                Показать ещё предложения
+                                            </Button>
+                                        ) : null}
+                                        {!proposals.length ? (
+                                            <p className="text-muted text-sm">
+                                                Находок нет. Книгу можно скачать без замен.
+                                            </p>
+                                        ) : null}
+                                    </Card.Content>
+                                    <Card.Footer className="shrink-0 flex-col gap-2">
                                         <Button
                                             variant="secondary"
-                                            size="sm"
-                                            className="shrink-0"
-                                            onPress={() =>
-                                                setCardLimit((count) => count + PROPOSAL_PAGE_SIZE)
-                                            }
+                                            fullWidth
+                                            isDisabled={pending === 0 || busy}
+                                            onPress={acceptRemaining}
                                         >
-                                            Показать ещё предложения
+                                            Принять все оставшиеся
                                         </Button>
-                                    ) : null}
-                                    {!proposals.length ? (
-                                        <p className="text-muted text-sm">
-                                            Находок нет. Книгу можно скачать без замен.
-                                        </p>
-                                    ) : null}
-                                </Card.Content>
-                                <Card.Footer className="shrink-0 flex-col gap-2">
-                                    <Button
-                                        variant="secondary"
-                                        fullWidth
-                                        isDisabled={pending === 0 || busy}
-                                        onPress={acceptRemaining}
-                                    >
-                                        Принять все оставшиеся
-                                    </Button>
-                                    <Button
-                                        fullWidth
-                                        isDisabled={pending > 0 || busy}
-                                        onPress={() => goToStep("3")}
-                                    >
-                                        Сформировать результат
-                                    </Button>
-                                </Card.Footer>
+                                        <Button
+                                            fullWidth
+                                            isDisabled={pending > 0 || busy}
+                                            onPress={() => goToStep("3")}
+                                        >
+                                            Сформировать результат
+                                        </Button>
+                                    </Card.Footer>
+                                </div>
                             </Card>
                         </div>
                     ) : null}

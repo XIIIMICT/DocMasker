@@ -50,7 +50,7 @@ export function XlsxTargetMenu({
                     aria-label={"Тип маскировки · " + label}
                     onAction={(key) => onAssign(target, key === "clear" ? null : String(key))}
                 >
-                    {LABEL_CATALOGUE.map((item) => (
+                    {LABEL_CATALOGUE.filter((item) => item.id !== "amount").map((item) => (
                         <Dropdown.Item key={item.id} id={item.id}>
                             <Label>{item.id === "person" ? "ФИО" : item.title}</Label>
                         </Dropdown.Item>
@@ -208,11 +208,13 @@ export function XlsxCellTextSelection({
                                     if (key !== "cancel") onAssign(target, String(key));
                                 }}
                             >
-                                {LABEL_CATALOGUE.map((item) => (
-                                    <Menu.Item key={item.id} id={item.id}>
-                                        {item.title}
-                                    </Menu.Item>
-                                ))}
+                                {LABEL_CATALOGUE.filter((item) => item.id !== "amount").map(
+                                    (item) => (
+                                        <Menu.Item key={item.id} id={item.id}>
+                                            {item.title}
+                                        </Menu.Item>
+                                    ),
+                                )}
                                 <Menu.Item id="cancel">Отменить выделение</Menu.Item>
                             </Menu>
                         </Popover.Dialog>

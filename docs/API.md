@@ -666,3 +666,14 @@ The canonical map is `front/src/shared/api/timeouts.ts` (see the timeout table
 earlier in this document); `shared/api/proxy.ts::postToBackend` combines it with
 the incoming request's abort signal. Long work never depends on a held-open
 HTTP connection — it goes through `/api/jobs`.
+
+### Read-only XLSX money review
+
+The existing `/api/review-xlsx` response (including its durable job result)
+adds an independent `money_review` object. It never adds money to export
+`proposals`. Its source-bound locators, decimal/format fields, formula/cache
+observations and coverage contract are defined in
+[XLSX money review](XLSX_MONEY_REVIEW.md). The existing apply/preview endpoints
+reject monetary assignments and money-tagged/unknown decision IDs; they create
+no amount masks or YAML sections. Other XLSX entity exports retain their
+existing contract.

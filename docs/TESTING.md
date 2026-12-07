@@ -261,3 +261,19 @@ grapheme boundaries, shifted table rows, clean export and YAML restoration.
 `front/e2e/docx-money.smoke.spec.ts` verifies delayed-preview acceptance,
 manual pending edits, independent money decisions and actual DOCX download.
 Frontend unit regressions cover coordinates, viewer matching and copy warnings.
+
+## XLSX money review MVP
+
+`back/tests/test_xlsx_money.py` verifies source addresses, exact numeric XML
+values, roles, currencies, code-point ranges, scale/locale warnings, formula
+cache states (including shared followers), hidden locations and export guards.
+The synthetic `front/e2e/fixtures/xlsx-money.xlsx` has pre-feature YAML and
+package-part hash goldens under `back/tests/fixtures/xlsx-money-legacy*`.
+The export comparison fixes only the writer's modified timestamp; every part's
+content and exact YAML bytes are compared after money decisions in the same
+and another workbook. Input SHA-256 must stay unchanged.
+`front/e2e/xlsx-money.smoke.spec.ts` delays the real job result, verifies disabled
+confirmation, first-click acceptance, independent duplicates, exact source cell
+navigation and absence of money decisions in export requests. Existing XLSX
+and DOCX smoke suites remain the regression baseline. See
+[XLSX money review](XLSX_MONEY_REVIEW.md) for coverage and intentional exclusions.

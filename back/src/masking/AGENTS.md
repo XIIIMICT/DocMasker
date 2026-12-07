@@ -152,3 +152,14 @@ when its first row is shifted. See `docs/DOCX_MONEY_REVIEW.md`.
 `review_ranges.py` uses Python 3.15 grapheme segments over the complete source
 paragraph. Compute its boundary set once per export container and reuse it for
 all accepted card and mask-range checks, including flags/modifiers across runs.
+
+## XLSX money review boundary
+
+`xlsx_money.py` supplements the already-loaded openpyxl workbook with exact
+OOXML numeric lexemes and formula/cache metadata. Its money review is separate
+from `XlsxProposal`, assignments, mask plans and YAML. Do not route money
+confirmation into export. Keep the explicit amount guards in `xlsx_service.py`;
+see `docs/XLSX_MONEY_REVIEW.md` for the canonical contract, format limitations,
+coverage and regression matrix. Do not change DOCX coordinates for this feature.
+Formula ownership must include declared array/dataTable ranges, not just cells
+with an explicit `<f>`; the canonical range/cache rules are in that document.

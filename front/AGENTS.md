@@ -509,3 +509,12 @@ provides location warnings for compatible nonaccepted canonical copies. The
 coverage notice and source/result binding limits are specified in
 `docs/DOCX_MONEY_REVIEW.md`. Regression: `e2e/docx-money.smoke.spec.ts` downloads
 and inspects the actual DOCX, not just its preview.
+
+## XLSX money review
+
+`xlsx-money-review.tsx` renders the separate read-only money response within
+step 2. Keep decisions and selected money IDs outside the legacy masking array;
+only the display adapter may use the existing viewer cell navigation. Do not
+include money in preview/export requests, legacy bulk acceptance or mask
+statistics. `docs/XLSX_MONEY_REVIEW.md` owns statuses, coverage and scale warnings.
+The delayed-response smoke test confirms readiness and independent duplicates.

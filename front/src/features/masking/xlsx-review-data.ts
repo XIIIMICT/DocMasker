@@ -1,6 +1,7 @@
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 
 import type { TextRange } from "./corrections";
+import type { MoneyReview } from "./xlsx-money-review";
 
 export type Decision = "pending" | "accepted" | "rejected";
 export type XlsxProposal = TextRange & {
@@ -50,7 +51,11 @@ export type SheetPreview = {
     column_count: number;
     cells: PreviewCell[];
 };
-export type ReviewResponse = { proposals: XlsxProposal[]; sheets: SheetPreview[] };
+export type ReviewResponse = {
+    proposals: XlsxProposal[];
+    sheets: SheetPreview[];
+    money_review?: MoneyReview;
+};
 export type PreviewMode = "original" | "result" | "keys";
 export type MaskedPreview = { markers: Record<string, string>; keys: string };
 
