@@ -1531,7 +1531,9 @@ export function XlsxReviewWorkspace({
                                             aria-pressed={!moneyPanel}
                                             onPress={() => setMoneyPanel(false)}
                                         >
-                                            Маскировка данных
+                                            <span className="xlsx-review__section-label">
+                                                Маскировка данных
+                                            </span>
                                         </Button>
                                         <Button
                                             size="sm"
@@ -1539,7 +1541,9 @@ export function XlsxReviewWorkspace({
                                             aria-pressed={moneyPanel}
                                             onPress={openMoneyPanel}
                                         >
-                                            Поиск сумм
+                                            <span className="xlsx-review__section-label">
+                                                Поиск сумм
+                                            </span>
                                         </Button>
                                     </div>
                                 ) : null}

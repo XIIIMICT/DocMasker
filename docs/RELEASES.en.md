@@ -1,5 +1,11 @@
 # Kashtanka releases
 
+## 0.2.1 — December 8, 2026
+
+On Excel step 2, only the active data/money section label gently pulses.
+Switching sections transfers the animation; standard HeroUI button styling
+is preserved. Reduced-motion preferences disable the animation.
+
 ## 0.2.0 — December 8, 2026
 
 Added manual Excel amounts. Enable amounts before analysis; on step 2 select

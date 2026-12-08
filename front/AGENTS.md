@@ -603,3 +603,7 @@ Manual XLSX monetary selection uses the existing type menu for a single cell or
 exact text fragment, then a pending monetary card. Keep these selections separate
 from legacy assignments and clear them on source/type resets; preserve them only
 for matching-source review refreshes. See `docs/XLSX_MONEY_EXPORT.md`.
+
+The Excel step-2 section switch pulses only the active button label through
+`aria-pressed`. Keep the HeroUI surface unchanged and honor reduced-motion
+preferences. See `docs/USER_GUIDE.ru.md`.

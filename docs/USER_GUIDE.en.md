@@ -33,3 +33,7 @@ open values/labels; that patch never enters the output workbook.
 The current manual is authored in `front/src/shared/help/guide.ru.json`; release
 notes are separate in `releases.ru.json`. Public records require confirmed build
 versions and dates. Unreleased local drafts remain in the repository and are not shown in public history.
+
+On Excel step 2, the active data/money section label gently pulses.
+Reduced-motion preferences disable the pulse while preserving the selected
+button state.

@@ -50,6 +50,31 @@ test("XLSX money: delayed analysis, exact navigation, independent decisions and 
         await expect(page.getByRole("button", { name: "Подтвердить", exact: true })).toBeDisabled();
         release();
         await page.getByRole("button", { name: "Поиск сумм", exact: true }).click();
+        const moneyLabel = page
+            .getByRole("button", { name: "Поиск сумм", exact: true })
+            .locator("span");
+        const dataLabel = page
+            .getByRole("button", { name: "Маскировка данных", exact: true })
+            .locator("span");
+        const animation = (node: Element) => getComputedStyle(node).animationName;
+        await expect(moneyLabel).toHaveCSS("animation-name", "xlsx-active-section-pulse");
+        expect(await dataLabel.evaluate(animation)).toBe("none");
+        const pulse = await moneyLabel.evaluate((node) => {
+            const effect = node.getAnimations()[0];
+            effect.pause();
+            effect.currentTime = 0;
+            const first = Number(getComputedStyle(node).opacity);
+            effect.currentTime = 900;
+            const middle = Number(getComputedStyle(node).opacity);
+            effect.play();
+            return { first, middle };
+        });
+        expect(pulse.first).toBe(1);
+        expect(pulse.middle).toBeCloseTo(0.7);
+        await page.emulateMedia({ reducedMotion: "reduce" });
+        await expect(moneyLabel).toHaveCSS("animation-name", "none");
+        await expect(moneyLabel).toHaveCSS("opacity", "1");
+        await page.emulateMedia({ reducedMotion: "no-preference" });
         const first = page.getByLabel("Сумма Смета!B2", { exact: true });
         const duplicate = page.getByLabel("Сумма Повтор!A2", { exact: true });
         await expect(first).toContainText("Цена за единицу · Валюта: RUB");
@@ -84,6 +109,8 @@ test("XLSX money: delayed analysis, exact navigation, independent decisions and 
         });
         await page.screenshot({ path: testInfo.outputPath("money-review.png"), fullPage: true });
         await page.getByRole("tab", { name: "Тёмная", exact: true }).click();
+        await expect(moneyLabel).toHaveCSS("animation-name", "xlsx-active-section-pulse");
+        await expect(dataLabel).toHaveCSS("animation-name", "none");
         await page.screenshot({
             path: testInfo.outputPath("money-review-dark.png"),
             fullPage: true,
@@ -95,6 +122,8 @@ test("XLSX money: delayed analysis, exact navigation, independent decisions and 
         for (const card of await cards.all())
             await card.getByRole("button", { name: "Отклонить", exact: true }).click();
         await page.getByRole("button", { name: "Маскировка данных" }).click();
+        await expect(dataLabel).toHaveCSS("animation-name", "xlsx-active-section-pulse");
+        await expect(moneyLabel).toHaveCSS("animation-name", "none");
         await page.getByRole("button", { name: "Принять все оставшиеся" }).click();
         await expect(page.getByRole("button", { name: /^Только XLSX/ })).toBeEnabled();
         expect(exportBodies.length).toBeGreaterThan(0);
