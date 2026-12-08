@@ -19,7 +19,9 @@ export type ReleaseHistoryData = {
     draft: (ReleaseChanges & { title: string }) | null;
 };
 
-export const releaseHistory: ReleaseHistoryData = data;
+// JSON imports widen string literals; validate the authored record before use.
+export const releaseHistory = data as ReleaseHistoryData;
+validateReleaseHistory(releaseHistory);
 
 /** Validate authored release notes; never infer public releases from commits. */
 export function validateReleaseHistory(history: ReleaseHistoryData): void {
