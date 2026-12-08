@@ -1,5 +1,20 @@
 # Kashtanka releases
 
+## 0.4.1 — 8 December 2026
+
+PDF-to-Word/Excel correction now provides editable cells with explicit Replace,
+Accept and Cancel actions. Unambiguous ruled tables retain rectangular merged
+headings; unresolved structures remain lines with a visible warning.
+
+Scan and editor fill the remaining workspace height, with a pointer/keyboard
+resizable divider on desktop and separate pane views on phones. Page confirmation
+and conversion controls remain visible. Failed scan loads offer an explicit retry.
+The profile screen is centered and more compact.
+
+OCR correction is separate from masking acceptance. Every page still requires
+inspection before the normal Word/Excel review. OCR can misread numbers; generated
+Excel values remain text. YAML restores the corrected new document, not the scan.
+
 ## 0.4.0 — December 8, 2026
 
 Word, Excel and PDF now share a pre-analysis masking profile screen. AI selects
