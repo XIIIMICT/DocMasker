@@ -44,9 +44,9 @@ test("manual Excel amounts: numeric cell and exact text stay pending, export and
         "aria-busy",
         "false",
     );
-    const rect = (await page
-        .locator('[data-review-cell="B2"][data-review-active="true"]')
-        .boundingBox())!;
+    const activeCell = page.locator('[data-review-cell="B2"][data-review-active="true"]');
+    await expect(activeCell).toBeVisible();
+    const rect = (await activeCell.boundingBox())!;
     await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
     const viewport = page.getByRole("region", { name: /^Spreadsheet viewport/ });
     for (let i = 0; i < 5; i++) await viewport.press("ArrowRight");
