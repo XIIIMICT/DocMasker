@@ -359,3 +359,8 @@ review, actual document/YAML/ZIP downloads and recovery with each own YAML;
 provide synthetic `PDF_OCR_ATTRIBUTES_FILE` / `PDF_TO_DOCX_ACCEPTANCE_FILE`.
 Run against an isolated local stack so an operator's active PDF admission slot
 is not consumed or interrupted. Preserve generated files outside Git.
+
+For a remote service, await actual PDF export readiness before starting the
+next analysis. The synthetic download assertion allows 30 seconds; closing a
+test browser while export is still running is not proof of native cancellation
+and can leave the shared processing slot busy for the next scenario.

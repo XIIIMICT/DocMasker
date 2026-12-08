@@ -67,7 +67,9 @@ test("PDF: all selected entity types, independent duplicates and type changes re
     }
     await page.screenshot({ path: info.outputPath("all-types-review.png"), fullPage: true });
     await page.getByRole("button", { name: "Сформировать PDF", exact: true }).click();
-    await expect(page.getByRole("button", { name: "Скачать PDF", exact: true })).toBeEnabled();
+    await expect(page.getByRole("button", { name: "Скачать PDF", exact: true })).toBeEnabled({
+        timeout: 30000,
+    });
     const download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Скачать PDF", exact: true }).click();
     await (await download).saveAs(info.outputPath("attributes-after.pdf"));
