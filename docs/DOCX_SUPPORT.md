@@ -152,3 +152,10 @@ anything or request a new server preview. Returning to the same card after
 manual scrolling centers it again. A click still opens the card's editing
 controls. The cached source paragraph/range validation remains authoritative;
 hover never substitutes another equal-text occurrence.
+
+### Returning from a result
+
+Clicking step 2 opens the marked original, retaining source/decisions. A manual
+addition remains pending until explicitly accepted, invalidates the old output
+and produces a new document/key pair on generation. Browser regression:
+`front/e2e/reopen-review.smoke.spec.ts`, including a non-organization type.

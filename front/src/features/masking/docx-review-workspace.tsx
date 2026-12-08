@@ -267,7 +267,7 @@ export function DocxReviewWorkspace({
         if (step === 3 && pending > 0) return;
         setStepOverride(step);
         explicitPreviewChoice.current = true;
-        setPreviewMode(step === 1 ? "source" : resultFile ? "result" : "source");
+        setPreviewMode(step !== 3 ? "source" : resultFile ? "result" : "source");
     }
 
     function decide(id: string, decision: "accepted" | "rejected") {

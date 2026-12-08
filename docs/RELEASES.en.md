@@ -1,5 +1,12 @@
 # Kashtanka releases
 
+## 0.1.1 — December 8, 2026
+
+Returning from the result to step 2 now opens the marked original in both
+formats, preserving decisions. Add missed fragments of available manual types,
+then regenerate and download a new document/YAML pair. Manual Excel money
+assignment is not included in this fix.
+
 ## 0.1.0 — December 8, 2026
 
 Word and Excel: selectable attributes, monetary masking and explicit review completion.

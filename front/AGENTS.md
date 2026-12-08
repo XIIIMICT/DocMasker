@@ -589,3 +589,12 @@ Published history requires real version/date; local unconfirmed work stays in
 `draft`. Keep internal-only release exceptions explicit. Preserve keyboard,
 Escape and focus restoration across view changes and dismissal. Use small
 aria-hidden Iconoir icons with visible text and standard HeroUI surfaces/tokens.
+
+## Reopen completed review
+
+Step 2 always opens the original marked source in DOCX and XLSX, including
+when returning from a generated result or key preview. Preserve the immutable
+source and existing decisions; manual changes invalidate the old result/keys.
+Regression: `e2e/reopen-review.smoke.spec.ts` uses actual downloads before and
+after manual additions for organizations and another catalogue type. Monetary
+XLSX manual assignment remains excluded; do not bypass its separate validator.

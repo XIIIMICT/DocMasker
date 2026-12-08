@@ -1043,6 +1043,7 @@ export function XlsxReviewWorkspace({
             return;
         setError(null);
         setStep(next);
+        if (next !== "3") setPreviewMode("original");
         if (next === "3") {
             setPreviewMode("result");
             if (!download || decisions !== proposals) void exportAccepted(decisions);

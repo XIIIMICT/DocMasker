@@ -140,3 +140,9 @@ preparation, refusal, or required acknowledgement. The plan dialog offers
 It opens step 3 with statistics and the existing XLSX/YAML/ZIP, print and email
 draft actions. A blocked plan never generates a partial result. Regression:
 `front/e2e/xlsx-money-navigation.smoke.spec.ts` (simple and summary/chart books).
+
+Returning from step 3 to step 2 selects the marked original rather than the
+masked result. Existing entity decisions survive; new manual entity assignments
+invalidate the download, and regeneration returns a new XLSX/YAML pair. This
+does not enable manual monetary assignments: amounts retain their separate
+source-bound export validator. See `e2e/reopen-review.smoke.spec.ts`.
