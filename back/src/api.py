@@ -7,10 +7,12 @@ from src.jobs.api import router as jobs_router
 from src.pdf_ocr.router import router as pdf_router
 from src.pdf_to_docx.router import router as pdf_conversion_router
 
+from .masking.profiles import router as profiles_router
 from .masking.router import router as masking_router
 
 api_router = APIRouter(prefix="/api")
 api_router.include_router(masking_router)
+api_router.include_router(profiles_router)
 api_router.include_router(jobs_router)
 api_router.include_router(auth_router)
 

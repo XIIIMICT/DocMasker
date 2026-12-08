@@ -57,6 +57,7 @@ def analyze(
     progress: Callable[[int], None],
     runtime_digest: str = "",
     selected_types: tuple[str, ...] | None = None,
+    profile_snapshot: dict | None = None,
 ) -> None:
     labels = selected_types if selected_types is not None else (("amount",) if include_amounts else ())
     source_digest = _digest(source)
@@ -136,6 +137,7 @@ def analyze(
             "include_amounts": "amount" in labels,
             "selected_types": list(labels),
             "pages": pages,
+            **({"profile_snapshot": profile_snapshot} if profile_snapshot is not None else {}),
         }
         (output / "review.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     finally:

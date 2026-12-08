@@ -2,6 +2,7 @@
 
 import { useEffect, useRef, useState, type DragEvent } from "react";
 
+import type { ProfileChoice } from "@/features/masking-profiles/model";
 import {
     addEntity,
     deriveEntities,
@@ -620,13 +621,36 @@ export function useMaskerWorkflow() {
         }
     }
 
-    async function startDocxReview(onProgress?: (status: JobStatus) => void) {
-        if (!selectedFile || !docxReview || busy || !docxReview.selectedTypes?.length) return;
+    async function startDocxReview(
+        onProgress?: (status: JobStatus) => void,
+        profile?: ProfileChoice,
+    ) {
+        if (!selectedFile || !docxReview || busy) return;
+        const draft = {
+            ...docxReview,
+            selectedTypes: profile?.attributes ?? docxReview.selectedTypes,
+            profileSnapshot: profile?.snapshot ?? docxReview.profileSnapshot,
+            profileChoice: profile ?? docxReview.profileChoice,
+        };
+        if (!draft.selectedTypes?.length) return;
         const epoch = ++docxReviewEpoch.current;
         const controller = new AbortController();
         docxAnalysisRequest.current?.abort();
         docxAnalysisRequest.current = controller;
-        update({ busy: true, error: null });
+        update({
+            busy: true,
+            error: null,
+            maskedFile: null,
+            keys: "",
+            stats: null,
+            docxReview: {
+                ...draft,
+                loaded: false,
+                proposals: [],
+                analysis: undefined,
+                selectedId: null,
+            },
+        });
         try {
             if (!docxReviewSession.current) {
                 const session = await createReviewSession(selectedFile, controller.signal);
@@ -636,10 +660,10 @@ export function useMaskerWorkflow() {
             }
             const reviewed = await fetchReviewCandidates(
                 selectedFile,
-                docxReview.selectedTypes?.includes("amount") ?? false,
+                draft.selectedTypes?.includes("amount") ?? false,
                 onProgress,
                 docxReviewSession.current,
-                { selectedTypes: docxReview.selectedTypes },
+                { selectedTypes: draft.selectedTypes, profileSnapshot: draft.profileSnapshot },
                 controller.signal,
             );
             if (controller.signal.aborted || epoch !== docxReviewEpoch.current) return;
@@ -654,7 +678,7 @@ export function useMaskerWorkflow() {
             update(
                 {
                     docxReview: {
-                        ...docxReview,
+                        ...draft,
                         loaded: true,
                         analysis: reviewed.analysis,
                         proposals,
@@ -665,7 +689,7 @@ export function useMaskerWorkflow() {
                 selectedFile,
             );
             await buildReviewResult(selectedFile, proposals, {
-                selectedTypes: docxReview.selectedTypes,
+                selectedTypes: draft.selectedTypes,
                 analysis: reviewed.analysis,
             });
         } catch (requestError) {
@@ -855,6 +879,10 @@ export function useMaskerWorkflow() {
         if (docxReview) update({ docxReview: { ...docxReview, filter } });
     }
 
+    function onReviewProfileDraft(profileDraft: ProfileChoice) {
+        if (docxReview) update({ docxReview: { ...docxReview, profileDraft } });
+    }
+
     function onReviewTypesChange(selectedTypes: string[]) {
         if (!docxReview) return;
         docxReviewEpoch.current += 1;
@@ -875,11 +903,6 @@ export function useMaskerWorkflow() {
             busy: false,
             error: null,
         });
-    }
-
-    function onReviewAnotherVariant() {
-        if (!docxReview) return;
-        onReviewTypesChange(docxReview.selectedTypes ?? []);
     }
 
     function onReviewExit() {
@@ -1666,7 +1689,7 @@ export function useMaskerWorkflow() {
         onReviewPrint,
         onReviewEmail,
         onReviewTypesChange,
-        onReviewAnotherVariant,
+        onReviewProfileDraft,
         onReviewExit,
         inFileMode,
         busy,

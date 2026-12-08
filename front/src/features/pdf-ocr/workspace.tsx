@@ -4,6 +4,9 @@ import { Button, Card, Checkbox, Dropdown, Label, ProgressBar, Tabs } from "@her
 import { Page, Download, EditPencil, Plus } from "iconoir-react";
 import { useEffect, useRef, useState } from "react";
 
+import { profilesEnabled, type ProfileChoice } from "@/features/masking-profiles/model";
+import { ProfileScreen } from "@/features/masking-profiles/profile-screen";
+import { useProfileSetup } from "@/features/masking-profiles/use-profile-setup";
 import { AcceptedProposalsToggle } from "@/features/masking/accepted-proposals-toggle";
 import { ReviewQualitySummary } from "@/features/masking/review-quality-summary";
 import { ReviewTypePicker } from "@/features/masking/review-type-picker";
@@ -73,6 +76,7 @@ export function PdfWorkspace({
     file: File;
     onChooseAnotherFile: () => void;
 }) {
+    const profiles = useProfileSetup();
     const [selectedTypes, setSelectedTypes] = useState<string[] | undefined>(undefined);
     const [manualLabel, setManualLabel] = useState("person");
     const [review, setReview] = useState<PdfReview | null>(null);
@@ -164,8 +168,10 @@ export function PdfWorkspace({
         setNavigationEpoch((n) => n + 1);
         setDrawing(null);
     }
-    async function analyze() {
-        if (!selectedTypes?.length) return;
+    async function analyze(profile?: ProfileChoice) {
+        const labels = profile?.attributes ?? selectedTypes;
+        if (!labels?.length) return;
+        setSelectedTypes(labels);
         controller.current?.abort();
         const request = new AbortController();
         controller.current = request;
@@ -177,7 +183,8 @@ export function PdfWorkspace({
         try {
             const form = new FormData();
             form.set("file", file);
-            form.set("selected_types", JSON.stringify(selectedTypes));
+            form.set("selected_types", JSON.stringify(labels));
+            if (profile?.snapshot) form.set("profile_snapshot", JSON.stringify(profile.snapshot));
             const accepted = (await (
                 await checked(
                     await fetch("/api/review-pdf", {
@@ -315,8 +322,41 @@ export function PdfWorkspace({
         }
         setDrawing(null);
     }
+    if (profiles.open)
+        return (
+            <ProfileScreen
+                fileName={file.name}
+                format="pdf"
+                initialChoice={profiles.draft}
+                hasReview={review !== null}
+                onDraft={profiles.setDraft}
+                onBack={() => profiles.setOpen(false)}
+                onAnalyze={(choice) => {
+                    profiles.apply(choice);
+                    void analyze(choice);
+                }}
+            />
+        );
+
     return (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3" data-testid="pdf-workspace">
+            {profilesEnabled ? (
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3">
+                    <span className="text-muted text-sm">
+                        {profiles.applied
+                            ? `Профиль: ${profiles.applied.profile.name} · Категорий: ${profiles.applied.attributes.length}`
+                            : "Профиль ещё не применён"}
+                    </span>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        isDisabled={busy}
+                        onPress={() => profiles.setOpen(true)}
+                    >
+                        Изменить профиль
+                    </Button>
+                </div>
+            ) : null}
             <Card className="shrink-0 p-2">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                     <Tabs
@@ -365,19 +405,21 @@ export function PdfWorkspace({
                             Страницы распознаются локально. Проверьте каждый найденный фрагмент по
                             скану: OCR может ошибаться в цифрах и пропускать данные.
                         </p>
-                        <ReviewTypePicker
-                            format="pdf"
-                            value={selectedTypes}
-                            onChange={(labels) => {
-                                controller.current?.abort();
-                                if (currentJob.current) void cancelJob(currentJob.current);
-                                setSelectedTypes(labels);
-                                setBusy(false);
-                                setReview(null);
-                                update([]);
-                                setManualPages([]);
-                            }}
-                        />
+                        {!profilesEnabled ? (
+                            <ReviewTypePicker
+                                format="pdf"
+                                value={selectedTypes}
+                                onChange={(labels) => {
+                                    controller.current?.abort();
+                                    if (currentJob.current) void cancelJob(currentJob.current);
+                                    setSelectedTypes(labels);
+                                    setBusy(false);
+                                    setReview(null);
+                                    update([]);
+                                    setManualPages([]);
+                                }}
+                            />
+                        ) : null}
                         <p className="text-muted text-sm">
                             До 25 МБ и 40 страниц; 200 DPI, до 10 млн пикселей на страницу, 10 минут
                             на задание, 768 МБ памяти, одна обработка PDF одновременно.
@@ -396,8 +438,10 @@ export function PdfWorkspace({
                             </ProgressBar>
                         ) : null}
                         <Button
-                            onPress={() => void analyze()}
-                            isDisabled={busy || !selectedTypes?.length}
+                            onPress={() =>
+                                profilesEnabled ? profiles.setOpen(true) : void analyze()
+                            }
+                            isDisabled={busy || (!profilesEnabled && !selectedTypes?.length)}
                         >
                             Начать проверку PDF
                         </Button>

@@ -4,6 +4,9 @@ import { Button, Card, Checkbox, Label, ProgressBar, TextArea } from "@heroui/re
 import JSZip from "jszip";
 import { useEffect, useRef, useState } from "react";
 
+import type { ProfileChoice } from "@/features/masking-profiles/model";
+import { ProfileScreen } from "@/features/masking-profiles/profile-screen";
+import { useProfileSetup } from "@/features/masking-profiles/use-profile-setup";
 import type { MoneyItem } from "@/features/masking/xlsx-money-review";
 import { cancelJob, waitForJobCompletion, type JobAccepted } from "@/shared/api/jobs";
 
@@ -39,7 +42,11 @@ type Review = { analysis_id: string; source_sha256: string; pages: Page[] };
 export type PdfToDocxWorkspaceProps = {
     file: File;
     destination?: "docx" | "xlsx";
-    onConvertedFile: (file: File, context?: PdfImportContext) => void | Promise<void>;
+    onConvertedFile: (
+        file: File,
+        context?: PdfImportContext,
+        profile?: ProfileChoice,
+    ) => void | Promise<void>;
     onChooseAnotherFile: () => void;
 };
 
@@ -50,6 +57,7 @@ export function PdfToDocxWorkspace({
     onConvertedFile,
     onChooseAnotherFile,
 }: PdfToDocxWorkspaceProps) {
+    const profiles = useProfileSetup();
     const [review, setReview] = useState<Review | null>(null);
     const [id, setId] = useState("");
     const [busy, setBusy] = useState(false);
@@ -171,10 +179,13 @@ export function PdfToDocxWorkspace({
                             type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
                         }),
                         context,
+                        profiles.applied ?? undefined,
                     );
             } else if (generation.current === current)
                 await onConvertedFile(
                     new File([blob], `recognized.${destination}`, { type: blob.type }),
+                    undefined,
+                    profiles.applied ?? undefined,
                 );
         } catch {
             if (generation.current === current)
@@ -183,6 +194,22 @@ export function PdfToDocxWorkspace({
             if (generation.current === current) setBusy(false);
         }
     }
+
+    if (profiles.open)
+        return (
+            <ProfileScreen
+                fileName={file.name}
+                format="pdf"
+                initialChoice={profiles.draft}
+                hasReview={review !== null}
+                onDraft={profiles.setDraft}
+                onBack={() => profiles.setOpen(false)}
+                onAnalyze={(choice) => {
+                    profiles.apply(choice);
+                    if (!review) void recognize();
+                }}
+            />
+        );
 
     return (
         <section

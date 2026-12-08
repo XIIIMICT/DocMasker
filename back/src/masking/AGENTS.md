@@ -189,3 +189,9 @@ or embed it in XLSX. Canonical contract: `docs/REVIEW_TYPE_SELECTION.md`.
 Manual XLSX amounts use `xlsx_manual_money.py` and the existing monetary export
 validator; never route them through legacy assignments. Source binding, range
 validation and formula ownership are specified in `docs/XLSX_MONEY_EXPORT.md`.
+
+Operator selection presets in `profiles.py` are distinct from the removed
+configurable detector profiles: they project the existing selected-type policy,
+never mutate a masker and never change legacy YAML keys. Optional snapshots are
+validated before analysis and copied into private results; export still validates
+the actual source-bound type set. See `docs/MASKING_PROFILES.md`.

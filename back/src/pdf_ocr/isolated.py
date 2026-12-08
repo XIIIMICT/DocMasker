@@ -97,6 +97,7 @@ def _main() -> None:
                 progress=report_progress,
                 runtime_digest=options.get("runtime_digest", ""),
                 selected_types=tuple(options["selected_types"]) if options.get("selected_types") is not None else None,
+                profile_snapshot=options.get("profile_snapshot"),
             )
         elif action == "export":
             export(folder, json.loads((folder / "request.json").read_bytes()), folder / "masked.pdf")

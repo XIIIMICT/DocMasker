@@ -52,7 +52,7 @@ deleted. Server export rejects overlapping active accepted ranges atomically.
 
 ## Variants, retention and restoration
 
-`Create another variant` clears review/output state and returns to selection
+Returning to step 1 and changing the type set clears review/output state and returns to selection
 using the same source session, not the masked result. It adds no keepalive or
 retention extension. The existing source-session access/TTL policy remains;
 an expired source returns 404 with a re-upload instruction, not a recreated
@@ -105,3 +105,12 @@ The picker uses a panel-width auto-fit grid rather than a viewport-based column
 count. Standard HeroUI control appearance is retained; layout permits label
 wrapping, preserves card insets and scrolls the long Word step-1 panel. Browser
 layout checks cover light/dark themes at desktop, tablet and phone widths.
+
+## Local profile-screen successor (unreleased)
+
+The optional new [operator profiles](MASKING_PROFILES.md) screen replaces the
+initial picker in the local working version. AI excludes amounts, external
+recipients exclude organizations and amounts, and public release includes all
+supported types. Use the upper Change profile action for another variant. Legacy defaults/API omission above are
+unchanged. Opening profile settings preserves review; only explicit rerun resets
+it. The previous picker remains behind `NEXT_PUBLIC_MASKING_PROFILES=false`.

@@ -1,3 +1,4 @@
+import type { ProfileSnapshot, ProfileChoice } from "@/features/masking-profiles/model";
 import type {
     CorrectionSelection,
     CorrectionSnapshot,
@@ -65,6 +66,9 @@ export interface DocxReviewState {
     selectedId: string | null;
     filter: string;
     selectedTypes?: string[];
+    profileSnapshot?: ProfileSnapshot;
+    profileChoice?: ProfileChoice;
+    profileDraft?: ProfileChoice;
     analysis?: ReviewAnalysis;
 }
 

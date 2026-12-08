@@ -15,6 +15,9 @@ import {
 import { Download, Key, NavArrowDown, Search } from "iconoir-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { profilesEnabled, type ProfileChoice } from "@/features/masking-profiles/model";
+import { ProfileScreen } from "@/features/masking-profiles/profile-screen";
+import { useProfileSetup } from "@/features/masking-profiles/use-profile-setup";
 import { AcceptedProposalsToggle } from "@/features/masking/accepted-proposals-toggle";
 import {
     expandWordLeft,
@@ -137,6 +140,8 @@ function proposalColor(label: string): "accent" | "danger" | "success" | "warnin
 
 export function DocxReviewWorkspace({
     file,
+    initialProfile,
+    onProfileDraft,
     resultFile,
     resultKeys,
     appliedCounts,
@@ -146,7 +151,6 @@ export function DocxReviewWorkspace({
     error,
     surfaceRef,
     onTypesChange,
-    onAnotherVariant,
     onStart,
     onSelect,
     onEdit,
@@ -167,6 +171,8 @@ export function DocxReviewWorkspace({
     onChooseAnotherFile,
 }: {
     file: File;
+    initialProfile?: ProfileChoice;
+    onProfileDraft?: (choice: ProfileChoice) => void;
     resultFile: Blob | null;
     resultKeys: string;
     appliedCounts?: Record<string, number>;
@@ -176,8 +182,7 @@ export function DocxReviewWorkspace({
     error: string | null;
     surfaceRef: React.RefObject<HTMLDivElement | null>;
     onTypesChange: (labels: string[]) => void;
-    onAnotherVariant: () => void;
-    onStart: (onProgress: (status: JobStatus) => void) => void;
+    onStart: (onProgress: (status: JobStatus) => void, profile?: ProfileChoice) => void;
     onSelect: (id: string) => void;
     onEdit: (id: string) => void;
     onFilter: (filter: string) => void;
@@ -199,6 +204,11 @@ export function DocxReviewWorkspace({
     ) => Promise<{ added: number; conflicts: number }>;
     onChooseAnotherFile: () => void;
 }) {
+    const profiles = useProfileSetup(
+        review.profileDraft ?? initialProfile ?? review.profileChoice,
+        review.loaded,
+        review.profileChoice,
+    );
     const [previewMode, setPreviewMode] = useState<"source" | "result" | "keys">("source");
     const [stepOverride, setStepOverride] = useState<1 | 2 | 3 | null>(null);
     const [manualMenu, setManualMenu] = useState<ReviewTextSelection | null>(null);
@@ -501,107 +511,151 @@ export function DocxReviewWorkspace({
         );
     }
 
+    if (profiles.open)
+        return (
+            <ProfileScreen
+                fileName={file.name}
+                format="docx"
+                initialChoice={profiles.draft}
+                hasReview={review.loaded}
+                onDraft={(choice) => {
+                    profiles.setDraft(choice);
+                    onProfileDraft?.(choice);
+                }}
+                onBack={() => profiles.setOpen(false)}
+                onAnalyze={(choice) => {
+                    profiles.apply(choice);
+                    setStepOverride(null);
+                    setPreviewMode("source");
+                    setJobProgress(null);
+                    onStart(setJobProgress, choice);
+                }}
+            />
+        );
+
     return (
         <main className="docx-review" aria-label="Рецензирование маскировки DOCX">
-            <Card className="docx-review__step-card" variant="default">
-                <Card.Header className="docx-review__step-header">
-                    <nav className="docx-review__step-navigation" aria-label="Переход между шагами">
-                        <div className="xlsx-review__step-control docx-review__step-control">
-                            <Tabs
-                                selectedKey={String(activeStep)}
-                                onSelectionChange={(key) => {
-                                    if (key === "1" || key === "2" || key === "3") {
-                                        goToStep(Number(key) as 1 | 2 | 3);
-                                    }
-                                }}
-                            >
-                                <Tabs.ListContainer className="xlsx-review__step-track">
-                                    <Tabs.List aria-label="Переход между шагами DOCX">
-                                        {[1, 2, 3].map((step) => (
-                                            <Tabs.Tab
-                                                key={step}
-                                                id={String(step)}
-                                                className="xlsx-review__step-tab"
-                                                isDisabled={
-                                                    (step > 1 && !review.loaded) ||
-                                                    (step === 3 && pending > 0)
-                                                }
-                                            >
-                                                Шаг {step} <Tabs.Indicator />
-                                            </Tabs.Tab>
-                                        ))}
-                                    </Tabs.List>
-                                </Tabs.ListContainer>
-                            </Tabs>
-                            {stepJump ? (
-                                <span
-                                    key={stepJump.id}
-                                    className="xlsx-review__paw-trail"
-                                    aria-hidden="true"
-                                    style={{
-                                        left: `${((Math.min(stepJump.from, stepJump.to) - 0.5) * 100) / 3}%`,
-                                        width: `${(Math.abs(stepJump.to - stepJump.from) * 100) / 3}%`,
+            <div className="docx-review__header">
+                {profilesEnabled ? (
+                    <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3">
+                        <span className="text-muted text-sm">
+                            {profiles.applied
+                                ? `Профиль: ${profiles.applied.profile.name} · Категорий: ${profiles.applied.attributes.length}`
+                                : "Профиль ещё не применён"}
+                        </span>
+                        <Button
+                            variant="ghost"
+                            size="sm"
+                            isDisabled={busy}
+                            onPress={() => profiles.setOpen(true)}
+                        >
+                            Изменить профиль
+                        </Button>
+                    </div>
+                ) : null}
+                <Card className="docx-review__step-card" variant="default">
+                    <Card.Header className="docx-review__step-header">
+                        <nav
+                            className="docx-review__step-navigation"
+                            aria-label="Переход между шагами"
+                        >
+                            <div className="xlsx-review__step-control docx-review__step-control">
+                                <Tabs
+                                    selectedKey={String(activeStep)}
+                                    onSelectionChange={(key) => {
+                                        if (key === "1" || key === "2" || key === "3") {
+                                            goToStep(Number(key) as 1 | 2 | 3);
+                                        }
                                     }}
                                 >
-                                    {[0, 1, 2, 3, 4].map((index) => (
-                                        <svg
-                                            key={index}
-                                            className={`xlsx-review__paw xlsx-review__paw--${index + 1}`}
-                                            viewBox="0 0 24 24"
-                                            fill="currentColor"
-                                        >
-                                            <ellipse cx="12" cy="16" rx="5" ry="4.2" />
-                                            <ellipse cx="5.5" cy="8" rx="2.4" ry="3" />
-                                            <ellipse cx="10.5" cy="5.7" rx="2.3" ry="3" />
-                                            <ellipse cx="15.6" cy="6.4" rx="2.3" ry="3" />
-                                            <ellipse cx="19.4" cy="10" rx="2.2" ry="2.8" />
-                                        </svg>
-                                    ))}
+                                    <Tabs.ListContainer className="xlsx-review__step-track">
+                                        <Tabs.List aria-label="Переход между шагами DOCX">
+                                            {[1, 2, 3].map((step) => (
+                                                <Tabs.Tab
+                                                    key={step}
+                                                    id={String(step)}
+                                                    className="xlsx-review__step-tab"
+                                                    isDisabled={
+                                                        (step > 1 && !review.loaded) ||
+                                                        (step === 3 && pending > 0)
+                                                    }
+                                                >
+                                                    Шаг {step} <Tabs.Indicator />
+                                                </Tabs.Tab>
+                                            ))}
+                                        </Tabs.List>
+                                    </Tabs.ListContainer>
+                                </Tabs>
+                                {stepJump ? (
+                                    <span
+                                        key={stepJump.id}
+                                        className="xlsx-review__paw-trail"
+                                        aria-hidden="true"
+                                        style={{
+                                            left: `${((Math.min(stepJump.from, stepJump.to) - 0.5) * 100) / 3}%`,
+                                            width: `${(Math.abs(stepJump.to - stepJump.from) * 100) / 3}%`,
+                                        }}
+                                    >
+                                        {[0, 1, 2, 3, 4].map((index) => (
+                                            <svg
+                                                key={index}
+                                                className={`xlsx-review__paw xlsx-review__paw--${index + 1}`}
+                                                viewBox="0 0 24 24"
+                                                fill="currentColor"
+                                            >
+                                                <ellipse cx="12" cy="16" rx="5" ry="4.2" />
+                                                <ellipse cx="5.5" cy="8" rx="2.4" ry="3" />
+                                                <ellipse cx="10.5" cy="5.7" rx="2.3" ry="3" />
+                                                <ellipse cx="15.6" cy="6.4" rx="2.3" ry="3" />
+                                                <ellipse cx="19.4" cy="10" rx="2.2" ry="2.8" />
+                                            </svg>
+                                        ))}
+                                    </span>
+                                ) : null}
+                                <span
+                                    className={
+                                        "xlsx-review__dog-position" +
+                                        (stepJump && stepJump.to < stepJump.from
+                                            ? " is-backward"
+                                            : "")
+                                    }
+                                    aria-hidden="true"
+                                    style={{ left: `${((activeStep - 0.5) * 100) / 3}%` }}
+                                >
+                                    <img key={activeStep} src="/kashtanka-jump.png" alt="" />
                                 </span>
-                            ) : null}
-                            <span
-                                className={
-                                    "xlsx-review__dog-position" +
-                                    (stepJump && stepJump.to < stepJump.from ? " is-backward" : "")
-                                }
-                                aria-hidden="true"
-                                style={{ left: `${((activeStep - 0.5) * 100) / 3}%` }}
-                            >
-                                <img key={activeStep} src="/kashtanka-jump.png" alt="" />
-                            </span>
-                        </div>
-                    </nav>
-                    {review.loaded ? (
-                        <Card.Content>
-                            <p className="text-muted text-sm">
+                            </div>
+                        </nav>
+                        {review.loaded ? (
+                            <p className="text-muted min-w-0 text-sm">
                                 Конфликтов: {conflicts.size} · Принято:{" "}
                                 {proposals.filter((item) => item.decision === "accepted").length} ·
                                 На проверке: {pending} · Отклонено:{" "}
                                 {proposals.filter((item) => item.decision === "rejected").length}
                             </p>
-                        </Card.Content>
-                    ) : null}
-                    {conflicts.size > 0 ? (
-                        <Card.Content>
-                            <p className="text-warning text-sm" role="alert">
+                        ) : null}
+                        {conflicts.size > 0 ? (
+                            <p className="text-warning min-w-0 text-sm" role="alert">
                                 Конфликт типов: фрагменты пересекаются. Отклоните одно из
                                 пересекающихся предложений перед выгрузкой.
                             </p>
-                        </Card.Content>
-                    ) : null}
-                    {!review.loaded ? (
-                        <span className="docx-review__step-caption">Проверка обезличивания</span>
-                    ) : null}
-                    <Button
-                        className="review__choose-file"
-                        size="sm"
-                        variant="tertiary"
-                        onPress={onChooseAnotherFile}
-                    >
-                        Выбрать другой файл
-                    </Button>
-                </Card.Header>
-            </Card>
+                        ) : null}
+                        {!review.loaded ? (
+                            <span className="docx-review__step-caption">
+                                Проверка обезличивания
+                            </span>
+                        ) : null}
+                        <Button
+                            className="review__choose-file"
+                            size="sm"
+                            variant="tertiary"
+                            onPress={onChooseAnotherFile}
+                        >
+                            Выбрать другой файл
+                        </Button>
+                    </Card.Header>
+                </Card>
+            </div>
             <section className="docx-review__document">
                 <Card className="docx-review__document-card" variant="default">
                     <Card.Header className="docx-review__document-toolbar">
@@ -809,7 +863,7 @@ export function DocxReviewWorkspace({
                     className={`docx-review__sidebar-card${activeStep === 1 ? " docx-review__sidebar-card--start" : ""}`}
                     variant="default"
                 >
-                    {activeStep === 1 ? (
+                    {activeStep === 1 && !profilesEnabled ? (
                         <Card.Content className="min-w-0 flex-none p-6 pb-0">
                             <ReviewTypePicker
                                 format="docx"
@@ -896,10 +950,11 @@ export function DocxReviewWorkspace({
                                 <Button
                                     variant="primary"
                                     fullWidth
-                                    isDisabled={!review.selectedTypes?.length}
+                                    isDisabled={!profilesEnabled && !review.selectedTypes?.length}
                                     onPress={() => {
                                         setJobProgress(null);
-                                        void onStart(setJobProgress);
+                                        if (profilesEnabled) profiles.setOpen(true);
+                                        else void onStart(setJobProgress);
                                     }}
                                 >
                                     Начать проверку предложений
@@ -1608,16 +1663,6 @@ export function DocxReviewWorkspace({
                                     {busy ? (
                                         <ReviewPreparationProgress label="Готовим итоговый DOCX…" />
                                     ) : null}
-                                    <Button
-                                        variant="tertiary"
-                                        onPress={() => {
-                                            setStepOverride(null);
-                                            setPreviewMode("source");
-                                            onAnotherVariant();
-                                        }}
-                                    >
-                                        Создать ещё один вариант
-                                    </Button>
                                     <ReviewResultActions
                                         format="DOCX"
                                         ready={resultFile !== null && !busy}

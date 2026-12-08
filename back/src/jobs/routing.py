@@ -173,21 +173,30 @@ def enqueue_docx_review(
     include_amounts: bool,
     paragraph_count: int = 0,
     selected_types: tuple[str, ...] | None = None,
+    profile_snapshot: dict | None = None,
 ) -> JobAccepted:
     """Queue candidate detection without applying any document changes."""
     from .cache import fingerprint_for
 
+    extra = {"profile_snapshot": profile_snapshot} if profile_snapshot is not None else {}
     fingerprint = fingerprint_for(
         "review_docx",
         input_bytes=input_bytes,
-        keys_bytes=json.dumps({"include_amounts": include_amounts, "selected_types": selected_types}).encode("ascii"),
+        keys_bytes=json.dumps({"include_amounts": include_amounts, "selected_types": selected_types, **extra}).encode(
+            "ascii"
+        ),
         filename=filename,
     )
     return _enqueue(
         "review_docx",
         fingerprint=fingerprint,
         keys_bytes=json.dumps(
-            {"include_amounts": include_amounts, "paragraph_count": paragraph_count, "selected_types": selected_types},
+            {
+                "include_amounts": include_amounts,
+                "paragraph_count": paragraph_count,
+                "selected_types": selected_types,
+                **extra,
+            },
             separators=(",", ":"),
         ).encode("ascii"),
         filename=filename,

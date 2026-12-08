@@ -6,7 +6,7 @@ import hashlib
 import json
 from functools import lru_cache
 from pathlib import Path
-from typing import TYPE_CHECKING, Literal, TypedDict, cast
+from typing import TYPE_CHECKING, Literal, NotRequired, TypedDict, cast
 
 import yaml12
 
@@ -42,6 +42,7 @@ class ReviewCatalogue(TypedDict):
 
 
 class AnalysisContext(TypedDict):
+    profile_snapshot: NotRequired[dict]
     id: str
     source_sha256: str
     selected_types: list[str]

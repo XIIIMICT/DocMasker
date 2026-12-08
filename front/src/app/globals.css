@@ -633,8 +633,15 @@ html {
     letter-spacing: -0.04em;
 }
 
-.docx-review__step-card {
+.docx-review__header {
+    display: flex;
     grid-column: 1 / -1;
+    min-width: 0;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.docx-review__step-card {
     flex: none;
     gap: 0;
     overflow: visible;
@@ -643,9 +650,9 @@ html {
 
 .docx-review__step-header {
     display: flex;
-    height: 2.5rem;
     min-height: 2.5rem;
     flex-direction: row;
+    flex-wrap: wrap;
     align-items: center;
     justify-content: space-between;
     gap: 1rem;
@@ -1072,10 +1079,11 @@ html {
 }
 
 @media (width < 64rem) {
-    .docx-review__step-card {
+    .docx-review__header {
         position: sticky;
         top: 0;
         z-index: 5;
+        background: var(--background);
     }
 
     .docx-review__step-header {
@@ -2517,5 +2525,19 @@ textarea.result-area--error {
 @media (max-width: 640px) {
     .review-quality__meter-heading {
         font-size: 0.73rem;
+    }
+}
+
+/* The full profile screen must fit tablets without a rigid review header. */
+@media (width < 70rem) {
+    .app-header--review {
+        max-height: none;
+        flex-wrap: wrap;
+        row-gap: 0.35rem;
+        padding-block: 0.35rem;
+    }
+
+    .app-header--review .brand {
+        flex: none;
     }
 }

@@ -4,6 +4,7 @@ import { Tabs } from "@heroui/react";
 import { Page, PageEdit, Table2Columns } from "iconoir-react";
 import { useState } from "react";
 
+import type { ProfileChoice } from "@/features/masking-profiles/model";
 import { DocxReviewWorkspace } from "@/features/masking/docx-review-workspace";
 import { ACCEPTED_EXTENSIONS, fileKind, XLSX_MIME } from "@/features/masking/types";
 import { useMaskerWorkflow } from "@/features/masking/use-masker-workflow";
@@ -30,6 +31,10 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
     const [documentFormat, setDocumentFormat] = useState<"word" | "excel" | "pdf">("word");
     const [pdfDestination, setPdfDestination] = useState<PdfDestination>("pdf");
     const [pdfFile, setPdfFile] = useState<File | null>(null);
+    const [importedProfile, setImportedProfile] = useState<{
+        file: File;
+        choice: ProfileChoice;
+    } | null>(null);
     const [pdfImport, setPdfImport] = useState<{ file: File; context?: PdfImportContext } | null>(
         null,
     );
@@ -179,6 +184,11 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                     <div className={xlsxActive ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}>
                         <XlsxReviewWorkspace
                             file={xlsxFile}
+                            initialProfile={
+                                importedProfile?.file === xlsxFile
+                                    ? importedProfile.choice
+                                    : undefined
+                            }
                             pdfImport={pdfImport?.file === xlsxFile ? pdfImport.context : undefined}
                             onChooseAnotherFile={chooseAnotherFile}
                         />
@@ -234,7 +244,8 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                 file={pdfFile}
                                 destination={pdfDestination === "xlsx" ? "xlsx" : "docx"}
                                 onChooseAnotherFile={chooseAnotherFile}
-                                onConvertedFile={(file, context) => {
+                                onConvertedFile={(file, context, profile) => {
+                                    setImportedProfile(profile ? { file, choice: profile } : null);
                                     setPdfImport({ file, context });
                                     w.importMaskingFile(file);
                                     setPdfFile(null);
@@ -256,6 +267,11 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                 {pdfShown || xlsxActive ? null : reviewActive && reviewState && reviewFile ? (
                     <DocxReviewWorkspace
                         file={reviewFile}
+                        initialProfile={
+                            importedProfile?.file === reviewFile
+                                ? importedProfile.choice
+                                : undefined
+                        }
                         resultFile={w.maskedFile?.result ?? null}
                         resultKeys={w.keys}
                         appliedCounts={w.stats?.byLabel}
@@ -265,7 +281,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                         error={w.error}
                         surfaceRef={w.sourceDocRef}
                         onTypesChange={w.onReviewTypesChange}
-                        onAnotherVariant={w.onReviewAnotherVariant}
+                        onProfileDraft={w.onReviewProfileDraft}
                         onStart={w.startDocxReview}
                         onSelect={w.onReviewSelect}
                         onEdit={w.onReviewEdit}

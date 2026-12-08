@@ -624,3 +624,17 @@ selected; exports remain server-validated. See `docs/PDF_TO_DOCX_MVP.md`.
 PDF region review reuses the accepted-proposal stack; after a decision, raise
 the next pending card and center its canonical source region, including pages
 loaded asynchronously. Do not scroll the whole application to do this.
+
+## Operator selection profiles
+
+`features/masking-profiles/` owns the full pre-analysis screen, configuration-only
+browser preferences and immutable applied snapshot. Backend registry/templates
+remain canonical. Keep draft settings separate from active review; only the
+explicit rerun action may reset decisions. The retired detector-profile/YAML
+contract must not return. See `docs/MASKING_PROFILES.md` for flag, persistence,
+format handoff and validation rules. Grouping is a separate, unstarted stage.
+
+The DOCX review grid has exactly three direct layout children: a full-width
+header group, the document pane and the review sidebar. Put profile/status rows
+inside that header group; an extra direct child collapses the explicit step row
+and lets its visible content overlap the panes. See `docs/MASKING_PROFILES.md`.

@@ -364,3 +364,14 @@ For a remote service, await actual PDF export readiness before starting the
 next analysis. The synthetic download assertion allows 30 seconds; closing a
 test browser while export is still running is not proof of native cancellation
 and can leave the shared processing slot busy for the next scenario.
+
+### Local operator profiles (unreleased)
+
+See [the profile contract](MASKING_PROFILES.md). New cases are in
+`back/tests/test_masking_profiles.py`, `front/src/features/masking-profiles/*.test.ts`
+and `front/e2e/masking-profiles.smoke.spec.ts`. Set the external synthetic
+`PDF_OCR_ATTRIBUTES_FILE` and `PDF_TO_DOCX_ACCEPTANCE_FILE` to include native
+PDF/export/conversion checks; absence skips those cases, not a pass. Existing
+picker browser regressions can run against an isolated frontend with
+`NEXT_PUBLIC_MASKING_PROFILES=false`; do not change the main local or production
+stack just to bypass new workflow screens.

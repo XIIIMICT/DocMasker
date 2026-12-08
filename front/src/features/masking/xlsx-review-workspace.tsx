@@ -14,6 +14,13 @@ import {
 import { EditPencil, NavArrowDown, Search } from "iconoir-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import {
+    profilesEnabled,
+    type ProfileChoice,
+    type ProfileSnapshot,
+} from "@/features/masking-profiles/model";
+import { ProfileScreen } from "@/features/masking-profiles/profile-screen";
+import { useProfileSetup } from "@/features/masking-profiles/use-profile-setup";
 import { mergePdfMoneyHints, type PdfMoneyHints } from "@/features/pdf-ocr/import-review";
 import { createReviewSession } from "@/shared/api/docx-review";
 import { waitForJob, type JobAccepted, type JobStatus } from "@/shared/api/jobs";
@@ -112,6 +119,7 @@ async function postWorkbookRequest(
         includeAmounts?: boolean;
         moneyReview?: MoneyExportReview;
         selectedTypes?: string[];
+        profileSnapshot?: ProfileSnapshot;
         analysisId?: string;
         moneySelection?: ManualMoneySelection;
     } = {},
@@ -126,6 +134,8 @@ async function postWorkbookRequest(
     }
     const { decisions, assignments, preview, masked, decorate, asyncReview, includeAmounts } =
         options;
+    if (options.profileSnapshot)
+        form.append("profile_snapshot", JSON.stringify(options.profileSnapshot));
     if (options.selectedTypes !== undefined)
         form.append("selected_types", JSON.stringify(options.selectedTypes));
     if (options.moneySelection) form.append("selection", JSON.stringify(options.moneySelection));
@@ -165,11 +175,14 @@ export function XlsxReviewWorkspace({
     file,
     onChooseAnotherFile,
     pdfImport,
+    initialProfile,
 }: {
     file: File;
     onChooseAnotherFile: () => void;
     pdfImport?: PdfMoneyHints;
+    initialProfile?: ProfileChoice;
 }) {
+    const profiles = useProfileSetup(initialProfile);
     const [step, setStep] = useState<Step>("1");
     const [manualMoney, setManualMoney] = useState<Record<string, ManualMoneySelection>>({});
     const [moneyPanel, setMoneyPanel] = useState(false);
@@ -752,24 +765,28 @@ export function XlsxReviewWorkspace({
         setStep("1");
     }
 
-    async function startReview() {
-        if (!selectedTypes?.length) return;
-        if (review) {
+    async function startReview(profile?: ProfileChoice) {
+        const labels = profile?.attributes ?? selectedTypes;
+        if (!labels?.length) return;
+        if (review && !profile) {
             setStep("2");
             return;
         }
+        if (profile) changeTypes(labels);
         const fallback = "Не удалось проверить Excel.";
         await runRequest(fallback, async (signal) => {
             setJobProgress(null);
-            const response = await postWorkbook(
+            const response = await postWorkbookRequest(
                 "/api/review-xlsx",
                 file,
                 signal,
                 fallback,
                 {
                     asyncReview: true,
-                    assignments,
-                    includeAmounts,
+                    assignments: profile ? [] : assignments,
+                    includeAmounts: labels.includes("amount"),
+                    selectedTypes: labels,
+                    profileSnapshot: profile?.snapshot,
                 },
                 reviewSessionId.current ?? undefined,
             );
@@ -783,7 +800,7 @@ export function XlsxReviewWorkspace({
                 data = (await response.json()) as ReviewResponse;
             }
             if (signal.aborted) return;
-            const imported = mergePdfMoneyHints(data, pdfImport, includeAmounts);
+            const imported = mergePdfMoneyHints(data, pdfImport, labels.includes("amount"));
             data = imported.review;
             setManualMoney((current) => ({ ...current, ...imported.manual }));
             setReview(preserveManualMoney(data));
@@ -1268,8 +1285,41 @@ export function XlsxReviewWorkspace({
         />
     );
 
+    if (profiles.open)
+        return (
+            <ProfileScreen
+                fileName={file.name}
+                format="xlsx"
+                initialChoice={profiles.draft}
+                hasReview={review !== null}
+                onDraft={profiles.setDraft}
+                onBack={() => profiles.setOpen(false)}
+                onAnalyze={(choice) => {
+                    profiles.apply(choice);
+                    void startReview(choice);
+                }}
+            />
+        );
+
     return (
         <section className="xlsx-review" aria-label="Проверка Excel">
+            {profilesEnabled ? (
+                <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3">
+                    <span className="text-muted text-sm">
+                        {profiles.applied
+                            ? `Профиль: ${profiles.applied.profile.name} · Категорий: ${profiles.applied.attributes.length}`
+                            : "Профиль ещё не применён"}
+                    </span>
+                    <Button
+                        variant="ghost"
+                        size="sm"
+                        isDisabled={busy}
+                        onPress={() => profiles.setOpen(true)}
+                    >
+                        Изменить профиль
+                    </Button>
+                </div>
+            ) : null}
             <Tabs
                 className="flex min-h-0 flex-1 flex-col gap-3"
                 selectedKey={step}
@@ -1409,11 +1459,13 @@ export function XlsxReviewWorkspace({
                                 </Card.Description>
                             </Card.Header>
                             <Card.Content className="min-w-0 flex-none">
-                                <ReviewTypePicker
-                                    format="xlsx"
-                                    value={selectedTypes}
-                                    onChange={changeTypes}
-                                />
+                                {!profilesEnabled ? (
+                                    <ReviewTypePicker
+                                        format="xlsx"
+                                        value={selectedTypes}
+                                        onChange={changeTypes}
+                                    />
+                                ) : null}
                             </Card.Content>
                             {sourceError ? (
                                 <Card.Content>
@@ -1484,8 +1536,16 @@ export function XlsxReviewWorkspace({
                                 <Button
                                     variant="primary"
                                     fullWidth
-                                    isDisabled={busy || sourceLoading || !selectedTypes?.length}
-                                    onPress={() => void startReview()}
+                                    isDisabled={
+                                        busy ||
+                                        sourceLoading ||
+                                        (!profilesEnabled && !selectedTypes?.length)
+                                    }
+                                    onPress={() =>
+                                        profilesEnabled
+                                            ? profiles.setOpen(true)
+                                            : void startReview()
+                                    }
                                 >
                                     {busy ? <Spinner size="sm" /> : null}
                                     {busy
@@ -2097,12 +2157,6 @@ export function XlsxReviewWorkspace({
                                         Повторить формирование
                                     </Button>
                                 ) : null}
-                                <Button
-                                    variant="tertiary"
-                                    onPress={() => changeTypes(selectedTypes ?? [])}
-                                >
-                                    Создать ещё один вариант
-                                </Button>
                                 {selectedTypes?.includes("organization") ? (
                                     <p className="text-warning text-sm">
                                         Названия листов Excel не проверяются и не меняются.

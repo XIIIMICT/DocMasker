@@ -41,6 +41,7 @@ from .docx_validation import DocxValidationError, upload_limits, validate_docx_p
 from .executor import ExecutorBusyError, run_blocking, run_cpu
 from .mapping import KeysValidationError, MaskKeys, placeholders_from_document, validate_keys_yaml
 from .ooxml.manifest import build_mask_manifest, build_unmask_manifest
+from .profiles import parse_snapshot
 from .review_sessions import ReviewSessionError, review_session_store, validate_xlsx_path
 from .review_types import Format, ReviewTypesError, analysis_context, catalogue, parse_types
 from .rule_based import get_masker
@@ -210,10 +211,15 @@ async def review_xlsx_endpoint(
     session_id: Annotated[str | None, Form()] = None,
     filename: Annotated[str, Form()] = "document.xlsx",
     selected_types: Annotated[str | None, Form()] = None,
+    profile_snapshot: Annotated[str | None, Form()] = None,
 ) -> Any:  # noqa: ANN401 - synchronous response or durable job acceptance
     """Detect proposals in workbook cells without modifying the source."""
     response.headers["Cache-Control"] = "no-store"
     chosen = await _selected_types("xlsx", selected_types, request)
+    try:
+        profile = await run_blocking(parse_snapshot, profile_snapshot, "xlsx", chosen)
+    except ReviewTypesError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
     source = await _review_source(file, session_id, "xlsx")
     if not source:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
@@ -233,6 +239,7 @@ async def review_xlsx_endpoint(
                         "assignments": [item.model_dump() for item in axis_assignments],
                         "include_amounts": include_amounts,
                         "selected_types": chosen,
+                        **({"profile_snapshot": profile} if profile is not None else {}),
                     },
                     ensure_ascii=False,
                 ).encode("utf-8"),
@@ -248,11 +255,16 @@ async def review_xlsx_endpoint(
                 detail="Очередь обработки занята. Попробуйте позже.",
             ) from error
     try:
-        return await run_cpu(
+        result = await run_cpu(
             lambda: review_xlsx_in_memory(
                 source, get_masker(), axis_assignments, include_amounts=include_amounts, selected_types=chosen
             )
         )
+        if profile is not None:
+            analysis = result.get("analysis")
+            if isinstance(analysis, dict):
+                analysis["profile_snapshot"] = profile
+        return result  # noqa: TRY300 - unified response for sync review
     except ExecutorBusyError as error:
         raise _busy() from error
     except Exception as error:
@@ -673,9 +685,14 @@ async def review_file_endpoint(
     session_id: Annotated[str | None, Form()] = None,
     filename: Annotated[str, Form()] = "document.docx",
     selected_types: Annotated[str | None, Form()] = None,
+    profile_snapshot: Annotated[str | None, Form()] = None,
 ) -> Any:  # noqa: ANN401 - synchronous proposal list or durable job acceptance
     """Detect review candidates with stable OPC/text-node positions; do not modify the source."""
     chosen = await _selected_types("docx", selected_types, request)
+    try:
+        profile = await run_blocking(parse_snapshot, profile_snapshot, "docx", chosen)
+    except ReviewTypesError as error:
+        raise HTTPException(status_code=422, detail=str(error)) from error
     source = await _review_source(file, session_id, "docx")
     if not source:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
@@ -694,6 +711,7 @@ async def review_file_endpoint(
                 include_amounts=include_amounts,
                 paragraph_count=paragraph_count,
                 selected_types=chosen,
+                **({"profile_snapshot": profile} if profile is not None else {}),
             )
             return JSONResponse(status_code=status.HTTP_202_ACCEPTED, content=accepted.model_dump())
         except JobQueueFullError as error:
@@ -708,6 +726,8 @@ async def review_file_endpoint(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
     if chosen is not None:
         context = await run_cpu(analysis_context, source, "docx", chosen)
+        if profile is not None:
+            context["profile_snapshot"] = profile
         return {"proposals": proposals, "analysis": context}
     return proposals
 

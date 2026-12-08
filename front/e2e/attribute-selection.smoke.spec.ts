@@ -148,11 +148,9 @@ for (const kind of ["docx", "xlsx"] as const) {
                 path: testInfo.outputPath(`variant-${index}.png`),
                 fullPage: true,
             });
-            await page
-                .getByRole("button", { name: "Создать ещё один вариант", exact: true })
-                .click();
+            await page.getByRole("tab", { name: "Шаг 1", exact: true }).click();
             await expect(
-                page.getByRole("button", { name: "Начать проверку предложений", exact: true }),
+                page.getByRole("checkbox", { name: "Физлица", exact: true }),
             ).toBeVisible();
         }
         expect(downloads[0].document.equals(downloads[1].document)).toBe(false);

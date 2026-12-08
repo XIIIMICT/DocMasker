@@ -29,6 +29,7 @@ from src.masking.ooxml.manifest import (
     build_mask_manifest,
     build_unmask_manifest,
 )
+from src.masking.profiles import parse_snapshot
 from src.masking.review_types import analysis_context
 from src.masking.review_types import selected_types as validate_selected_types
 from src.masking.rule_based import get_masker
@@ -216,6 +217,12 @@ def execute(
             if labels is not None
             else proposals
         )
+        profile = parsed_options.get("profile_snapshot")
+        if profile is not None and isinstance(payload, dict):
+            analysis = payload.get("analysis")
+            validated = parse_snapshot(json.dumps(profile), "docx", labels)
+            if isinstance(analysis, dict) and validated is not None:
+                analysis["profile_snapshot"] = validated
         return {"review.json": json.dumps(payload, ensure_ascii=False).encode("utf-8")}
 
     if kind == "apply_review":
@@ -267,6 +274,7 @@ def execute(
 
     if kind == "review_xlsx":
         data = safe_read("input")
+        profile = None
         try:
             metadata = json.loads(safe_read("keys"))
             # Retain queued jobs from before the optional-money setting.
@@ -276,6 +284,11 @@ def execute(
                 labels = (
                     validate_selected_types("xlsx", metadata["selected_types"])
                     if metadata.get("selected_types") is not None
+                    else None
+                )
+                profile = (
+                    parse_snapshot(json.dumps(metadata["profile_snapshot"]), "xlsx", labels)
+                    if metadata.get("profile_snapshot") is not None
                     else None
                 )
                 include_amounts = metadata["include_amounts"]
@@ -298,6 +311,10 @@ def execute(
             )
         except Exception as error:
             raise JobExecutionError("invalid_package") from error
+        if profile is not None:
+            analysis = result.get("analysis")
+            if isinstance(analysis, dict):
+                analysis["profile_snapshot"] = profile
         check()
         progress("archive", 95)
         return {"review.json": json.dumps(result, ensure_ascii=False).encode("utf-8")}

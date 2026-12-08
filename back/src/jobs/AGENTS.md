@@ -75,3 +75,7 @@ publication, long jobs across lease intervals, queue-full staging cleanup and ac
   count with `review_pdf`; both native runners lock the same spool parent.
   Converter output contracts and pending XLSX handoff hints live in
   `docs/PDF_TO_DOCX_MVP.md`. Never add a process-local converter scheduler.
+
+Optional operator `profile_snapshot` metadata is validated/captured in review
+options/results and fingerprints, never in job DB rows. Legacy jobs without it
+keep their original contracts. See `docs/MASKING_PROFILES.md`.

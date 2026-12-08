@@ -12,7 +12,7 @@ icons supplement labels; phone layouts use readable cards and internal scrolling
 Choose supported types before analysis. All selects available categories without
 accepting findings; Personal excludes organizations/money and shows its exact
 composition. Money is initially off. Type changes reset decisions and analyze
-the original again. Create another variant reuses the original, not masked output.
+the original again. Use Change profile for another variant of the original, not masked output.
 
 Review exact source locations; manual edits remain unresolved until explicitly
 accepted. Equal monetary occurrences are independent. Statistics describe work,
@@ -56,3 +56,12 @@ original scan/layout. OCR-generated Excel retains text values, never formulas;
 unambiguous integer prices under supported ruble headings become pending
 source-bound hints only when amounts are selected. Other missed values require
 manual assignment. See [the conversion contract](PDF_TO_DOCX_MVP.md).
+
+
+## Local, unreleased profile workflow
+
+The full pre-analysis [masking profiles screen](MASKING_PROFILES.md) offers
+three built-ins (AI excludes amounts; external recipients exclude organizations
+and amounts; public release includes all ten categories)
+and browser-local custom templates. Opening settings preserves review; only
+explicit rerun resets decisions. This is not a published release announcement.

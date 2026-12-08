@@ -15,6 +15,7 @@ from src.jobs.routing import enqueue_from_path
 from src.jobs.schemas import JobAccepted
 from src.masking.docx_validation import DocxLimits
 from src.masking.executor import run_blocking, run_cpu
+from src.masking.profiles import parse_snapshot
 from src.uploads import UploadTooLargeError, cleanup, stage_upload
 
 from .entities import type_catalogue, validate_types
@@ -74,7 +75,9 @@ def _entries(job_id: str, name: str | None = None) -> bytes | dict[str, bytes]:
         raise ApiError(msg, "Предпросмотр недоступен. Загрузите файл заново.", 404) from error
 
 
-def _submit(path: Path, digest: str, include: bool, labels: tuple[str, ...] | None = None) -> JobAccepted:
+def _submit(
+    path: Path, digest: str, include: bool, labels: tuple[str, ...] | None = None, profile: dict | None = None
+) -> JobAccepted:
     with path.open("rb") as stream:
         if stream.read(5) != b"%PDF-":
             msg = "invalid_pdf"
@@ -90,6 +93,7 @@ def _submit(path: Path, digest: str, include: bool, labels: tuple[str, ...] | No
                     "pipeline_version": PIPELINE_VERSION,
                     "runtime_digest": runtime_digest(),
                     "selected_types": labels,
+                    **({"profile_snapshot": profile} if profile is not None else {}),
                 }
             ).encode(),
         )
@@ -103,9 +107,11 @@ async def review_pdf(
     file: Annotated[UploadFile, File()],
     include_amounts: Annotated[bool, Form()] = False,
     selected_types: Annotated[str | None, Form()] = None,
+    profile_snapshot: Annotated[str | None, Form()] = None,
 ) -> JobAccepted:
     try:
         labels = await run_blocking(validate_types, json.loads(selected_types)) if selected_types is not None else None
+        profile = await run_blocking(parse_snapshot, profile_snapshot, "pdf", labels)
     except (ValueError, TypeError) as error:
         msg = "pdf_invalid_types"
         raise ApiError(msg, "Выберите хотя бы один поддерживаемый тип данных.", 422) from error
@@ -118,7 +124,7 @@ async def review_pdf(
         msg = "file_too_large"
         raise ApiError(msg, "PDF больше 25 МБ.", 413) from error
     try:
-        return await run_blocking(_submit, staged.path, staged.sha256, include_amounts, labels)
+        return await run_blocking(_submit, staged.path, staged.sha256, include_amounts, labels, profile)
     finally:
         await run_blocking(cleanup, staged)
 
