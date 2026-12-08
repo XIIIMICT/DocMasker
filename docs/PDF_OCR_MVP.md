@@ -1,6 +1,6 @@
 # Scanned PDF attribute review — local MVP
 
-Release: `0.3.0` (2026-12-08), experimental. Implementation baseline: `v0.2.2`,
+Release: `0.4.0` (2026-12-08), experimental; introduced in `0.3.0`. Implementation baseline: `v0.2.2`,
 `27bcaab1c9556d47f98312d10508f21e73570eaf`; clean starting worktree,
 branch `feature/kashtanka-pdf-ocr-mvp`. Initial verification was local;
 release/push/deployment were subsequently approved by the maintainer.
@@ -82,7 +82,7 @@ by actual ruled columns; the unchanged existing text detectors return spans
 which are mapped to canonical page regions. This is not a claim that scan
 recognition has the same accuracy as native Word/Excel text.
 
-Local follow-up (not yet released): the entity adapter respects horizontal
+Since `0.4.0`: the entity adapter respects horizontal
 cell rules as well as vertical dividers. Within a cell, visual lines are
 separated by U+2028 rather than an invented space. This preserves wrapped names
 and addresses without allowing horizontal-only numeric identifier patterns to

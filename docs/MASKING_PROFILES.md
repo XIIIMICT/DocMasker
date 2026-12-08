@@ -1,9 +1,9 @@
-# Operator masking profiles (local, unreleased)
+# Operator masking profiles — 0.4.0
 
 [Русский](MASKING_PROFILES.ru.md). This is stage 1 of the maintainer's final
 profile specification supplied on 2026-12-08. Entity grouping is explicitly a
-separate, unstarted stage. No release, commit, push or deployment is authorized
-by this work. Baseline: `feature/kashtanka-pdf-ocr-mvp`,
+separate, unstarted stage. The maintainer authorized commit, push and the
+0.4.0 release on 2026-12-08. Baseline: `feature/kashtanka-pdf-ocr-mvp`,
 `feebd535768914965a85262b3512c3f8bdd85f8d`, initially clean. Task branch:
 `feature/masking-profiles`. This branch intentionally inherits the accepted
 PDF baseline instead of the stale local `dev`; no unrelated work was reset.
@@ -138,7 +138,7 @@ bun run --cwd front test:e2e --project=smoke masking-profiles.smoke.spec.ts
 
 Full test results, screenshots and task-only diff are in the external local
 acceptance report; skips remain skips. Update the bilingual guide and authored
-release draft before a future authorized release; never publish that draft as
+release entry whenever behavior changes; do not describe unreleased work as
 an already released version.
 
 ## Review layout regression

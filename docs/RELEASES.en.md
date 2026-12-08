@@ -1,5 +1,21 @@
 # Kashtanka releases
 
+## 0.4.0 — December 8, 2026
+
+Word, Excel and PDF now share a pre-analysis masking profile screen. AI selects
+all supported categories except amounts; external recipients excludes
+organizations and amounts; public release selects all categories. Custom
+profiles are stored in this browser, without document contents. Profiles select
+categories, never accept findings. Editing settings preserves review; rerunning
+analysis explicitly resets decisions against the original.
+
+Aligned the profile/step header with the review panes and removed the duplicate
+variant button; use «Изменить профиль» for another selection on the same source.
+PDF recognition respects horizontal table-cell rules and visual line breaks:
+stacked numbers no longer form a false passport. Wrapped names/addresses remain
+supported. Re-analyze PDF after upgrading; manually review passports split across
+visual lines. OCR and unsupported-part limits remain unchanged.
+
 ## 0.3.0 — December 8, 2026
 
 Added experimental scanned-PDF review with the existing attribute catalogue,
