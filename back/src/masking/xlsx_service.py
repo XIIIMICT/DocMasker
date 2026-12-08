@@ -27,6 +27,12 @@ from .rule_based import BANK_DETAILS, PERSON, PHONE, SNILS, Entity
 from .schemas import MaskedEntity, XlsxAssignment, XlsxRangeAssignment
 from .service import mask_text, unmask_text
 from .variant_keys import bind_variant, unbind_variant
+from .xlsx_manual_money import (
+    ManualMoneySelection,
+    ManualMoneySelectionError,
+    manual_money_candidate,
+    review_money_with_manual,
+)
 from .xlsx_money import review_money
 from .xlsx_money_export import MoneyExportReview, merge_export_ranges, resolve_money_export
 from .xlsx_money_package import MoneyPackage, restore_money_package
@@ -818,6 +824,23 @@ def _prepare_money_package(
     original = review_money(source, workbook)
     selected_ids = {item["id"] for item in accepted if item["label"] == "amount"}
     selected = [item for item in original["candidates"] if item["id"] in selected_ids]
+    # Accepted manual spans have already been validated against the source.
+    selected.extend(
+        manual_money_candidate(
+            source,
+            workbook,
+            ManualMoneySelection(
+                sheet=item["sheet"],
+                row=item["row"],
+                column=item["column"],
+                start=item["start"],
+                end=item["end"],
+                value=item["value"],
+            ),
+        )
+        for item in accepted
+        if item["label"] == "amount" and item["id"].startswith("money:manual:")
+    )
     protected = {
         Decimal(str(item["normalized_amount"])) for item in selected if item.get("normalized_amount") is not None
     }
@@ -873,7 +896,7 @@ def xlsx_money_export_impact(
         return {"status": "ready", "cells": [], "charts": [], "blockers": [], "copies": [], "limitations": []}
     accepted = merge_export_ranges(legacy, money)
     _package, _plan, report = _prepare_money_package(source, workbook, accepted)
-    original = review_money(source, workbook)
+    original = review_money_with_manual(source, workbook, money_review.manual if money_review else [])
     chosen = {item["id"] for item in money}
     matching = {
         (item.get("normalized_amount"), item.get("currency")): item
@@ -971,3 +994,21 @@ def unmask_xlsx_in_memory(source: bytes, placeholders: dict[str, str], *, keys_y
 def _validate_selected_assignments(assignments: Sequence[XlsxReviewAssignment], labels: tuple[str, ...] | None) -> None:
     if labels is not None and any(item.label not in labels for item in assignments):
         raise ValueError("Ручное назначение относится к отключённому типу данных.")
+
+
+def locate_xlsx_manual_money(
+    source: bytes,
+    selection: ManualMoneySelection,
+    assignments: Sequence[XlsxReviewAssignment],
+    selected_types: tuple[str, ...] | None,
+    analysis_id: str | None,
+) -> dict[str, object]:
+    validate_analysis(source, "xlsx", selected_types, analysis_id, [item.model_dump() for item in assignments])
+    if selected_types is None or "amount" not in selected_types:
+        raise ManualMoneySelectionError("Включите тип «Суммы» на шаге 1 и выполните анализ оригинала.")
+    workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
+    candidate = manual_money_candidate(source, workbook, selection)
+    for existing in review_money(source, workbook)["candidates"]:
+        if all(existing[k] == candidate[k] for k in ["sheet", "cell", "start", "end"]):
+            return existing
+    return candidate

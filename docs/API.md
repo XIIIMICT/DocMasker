@@ -726,6 +726,26 @@ See [XLSX money review](XLSX_MONEY_REVIEW.md) for detection fields and
 [XLSX money export](XLSX_MONEY_EXPORT.md) for dependencies, coverage, recovery
 and supported/refusal cases.
 
+### `POST /api/review-xlsx-money-selection`
+
+Uses the same `file` or private `session_id`, `assignments`, explicit
+`selected_types` containing `amount`, and current `analysis_id` as XLSX review.
+Multipart `selection` is JSON `{sheet, row, column, start?, end?, value?}` with
+one-based coordinates. `value` is the full exact original cell text, required
+for text subranges; offsets are Python code points and cannot split a grapheme.
+Omitting bounds selects the whole cell. Numeric cells require the whole original
+raw decimal lexeme; formula/range-owned and empty cells are rejected. Returns
+one pending monetary candidate or the existing candidate for the exact range.
+Invalid/stale selections return 422 with a value-free Russian message.
+
+The `money_review` export/preview/impact JSON optionally adds `manual: [...]`
+(maximum 1000 selections; omitted means empty). Candidate IDs bind source SHA,
+sheet, coordinates and range. The server regenerates manual candidates from
+the original and requires exactly all automatic and manual decision IDs.
+Manual source text, ranges and overlaps are revalidated; no pending final
+export or legacy amount assignment is accepted. These candidates use the same
+atomic dependency/cache protection and separate recovery keys as detected money.
+
 ## Attribute selection before DOCX/XLSX analysis
 
 `GET /api/review-types?format=docx|xlsx` returns `{format, labels: [{id,

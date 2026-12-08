@@ -56,7 +56,16 @@ export type MoneyReview = {
         limitations: string[];
     }[];
 };
+export type ManualMoneySelection = {
+    sheet: string;
+    row: number;
+    column: number;
+    start?: number;
+    end?: number;
+    value?: string;
+};
 export type MoneyExportReview = {
+    manual?: ManualMoneySelection[];
     source_sha256: string;
     decisions: { id: string; decision: Decision }[];
 };
@@ -232,6 +241,7 @@ export function moneyPreviewProposal(item: MoneyItem, decision: Decision): XlsxP
         label: "amount",
         decision,
         assigned: false,
+        origin: item.id.startsWith("money:manual:") ? "manual" : "automatic",
     };
 }
 

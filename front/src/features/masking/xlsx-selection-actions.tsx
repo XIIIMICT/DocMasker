@@ -54,7 +54,11 @@ export function XlsxTargetMenu({
                 >
                     {LABEL_CATALOGUE.filter(
                         (item) =>
-                            item.id !== "amount" &&
+                            (item.id !== "amount" ||
+                                target.axis === "text" ||
+                                (target.axis === "range" &&
+                                    target.top === target.bottom &&
+                                    target.left === target.right)) &&
                             (!allowedTypes || allowedTypes.includes(item.id)),
                     ).map((item) => (
                         <Dropdown.Item key={item.id} id={item.id}>
@@ -181,7 +185,8 @@ export function XlsxCellTextSelection({
                     </p>
                 ) : !cell.editable ? (
                     <p className="text-muted text-sm">
-                        В этой ячейке нет доступного для маскировки текста. Формулы не изменяются.
+                        Текстовый фрагмент здесь недоступен. Числовую ячейку можно назначить суммой
+                        целиком через меню «Назначить тип». Формулы не изменяются.
                     </p>
                 ) : (
                     <p
@@ -220,9 +225,7 @@ export function XlsxCellTextSelection({
                                 }}
                             >
                                 {LABEL_CATALOGUE.filter(
-                                    (item) =>
-                                        item.id !== "amount" &&
-                                        (!allowedTypes || allowedTypes.includes(item.id)),
+                                    (item) => !allowedTypes || allowedTypes.includes(item.id),
                                 ).map((item) => (
                                     <Menu.Item key={item.id} id={item.id}>
                                         {item.title}

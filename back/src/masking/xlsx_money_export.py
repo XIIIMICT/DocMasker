@@ -6,9 +6,9 @@ import hashlib
 from decimal import Decimal
 from typing import TYPE_CHECKING, Literal
 
-from pydantic import BaseModel, ConfigDict
+from pydantic import BaseModel, ConfigDict, Field
 
-from .xlsx_money import review_money
+from .xlsx_manual_money import ManualMoneySelection, review_money_with_manual
 
 if TYPE_CHECKING:
     from openpyxl.workbook.workbook import Workbook
@@ -43,6 +43,7 @@ class MoneyExportReview(BaseModel):
     model_config = ConfigDict(extra="forbid")
     source_sha256: str
     decisions: list[MoneyExportDecision]
+    manual: list[ManualMoneySelection] = Field(default_factory=list, max_length=1000)
 
 
 def resolve_money_export(
@@ -57,7 +58,7 @@ def resolve_money_export(
         return []
     if not hashlib.sha256(source).hexdigest() == payload.source_sha256:
         raise XlsxMoneyDecisionError("Исходная книга изменилась. Выполните поиск и проверку сумм заново.")
-    report = review_money(source, workbook)
+    report = review_money_with_manual(source, workbook, payload.manual)
     candidates = {candidate.id: candidate for candidate in map(_Candidate.model_validate, report["candidates"])}
     decisions = {item.id: item.decision for item in payload.decisions}
     if len(decisions) != len(payload.decisions) or decisions.keys() != candidates.keys():

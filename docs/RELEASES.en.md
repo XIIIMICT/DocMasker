@@ -1,5 +1,18 @@
 # Kashtanka releases
 
+## 0.2.0 — December 8, 2026
+
+Added manual Excel amounts. Enable amounts before analysis; on step 2 select
+one cell or an exact fragment in its text panel, then choose «Суммы». The new
+card stays pending until explicitly confirmed. Numerical cells are replaced
+as a whole; text cells retain unselected text. Statistics identify manual additions.
+
+Manual amounts use the existing source validation, overlap refusal, calculation
+and chart preflight, and separate YAML recovery. Formula/range-owned cells cannot
+be assigned; ambiguous text needs clarification. Equal amounts remain independent.
+After editing a generated result, download a fresh document/key pair and keep keys
+separate.
+
 ## 0.1.1 — December 8, 2026
 
 Returning from the result to step 2 now opens the marked original in both

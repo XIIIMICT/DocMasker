@@ -58,11 +58,13 @@ from .schemas import (
 )
 from .service import mask_document, mask_stats, unmask_document
 from .variant_keys import VariantKeysError
+from .xlsx_manual_money import ManualMoneySelection, ManualMoneySelectionError
 from .xlsx_money_export import MoneyExportReview, XlsxMoneyDecisionError
 from .xlsx_money_package import MoneyRecoveryError, MoneySafetyError
 from .xlsx_service import (
     apply_xlsx_review_in_memory,
     inspect_xlsx_in_memory,
+    locate_xlsx_manual_money,
     mask_xlsx_in_memory,
     preview_xlsx_in_memory,
     review_xlsx_in_memory,
@@ -285,6 +287,33 @@ async def preview_xlsx_endpoint(
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось прочитать книгу Excel."
         ) from error
+
+
+@router.post("/review-xlsx-money-selection")
+async def xlsx_money_selection_endpoint(
+    request: Request,
+    response: Response,
+    selection: Annotated[str, Form()],
+    assignments: Annotated[str, Form()] = "[]",
+    selected_types: Annotated[str | None, Form()] = None,
+    analysis_id: Annotated[str | None, Form()] = None,
+    file: Annotated[UploadFile | None, File()] = None,
+    session_id: Annotated[str | None, Form()] = None,
+) -> dict[str, object]:
+    response.headers["Cache-Control"] = "no-store"
+    chosen = await _selected_types("xlsx", selected_types, request)
+    source = await _review_source(file, session_id, "xlsx")
+    axis = _parse_xlsx_assignments(assignments)
+    try:
+        target = ManualMoneySelection.model_validate_json(selection)
+        return await run_cpu(lambda: locate_xlsx_manual_money(source, target, axis, chosen, analysis_id))
+    except ExecutorBusyError as error:
+        raise _busy() from error
+    except (ValueError, KeyError) as error:
+        detail = "Не удалось добавить сумму. Проверьте ячейку, границы и выбранные типы."
+        if isinstance(error, ManualMoneySelectionError):
+            detail = str(error)
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail) from error
 
 
 @router.post("/xlsx-money-impact")

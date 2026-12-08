@@ -47,12 +47,17 @@ regressions in `test_xlsx_money.py` cover `array` and `dataTable` ownership and
 prove that cached B3 is not a confirmable price.
 
 The existing export still accepts only its original complete proposal set.
-`amount` is excluded from automatic XLSX masks and manual assignments. Unknown
+`amount` is excluded from legacy automatic XLSX masks and legacy assignments. Unknown
 money IDs, money-tagged decisions and amount assignments are rejected by the
 server. The mask plan has a second explicit amount guard. Client filtering
 alone is not the security boundary. No money placeholders or money YAML keys
 are generated. Input bytes are never rewritten by this analysis; the existing
 export behavior for other entities is retained.
+
+The paragraphs above describe the initial read-only MVP. Current explicit
+monetary export and manual selections are documented in
+[XLSX_MONEY_EXPORT.md](XLSX_MONEY_EXPORT.md); they use separate validated monetary
+payloads rather than legacy assignments.
 
 ## Values, formats and context
 

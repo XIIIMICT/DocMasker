@@ -144,5 +144,29 @@ draft actions. A blocked plan never generates a partial result. Regression:
 Returning from step 3 to step 2 selects the marked original rather than the
 masked result. Existing entity decisions survive; new manual entity assignments
 invalidate the download, and regeneration returns a new XLSX/YAML pair. This
-does not enable manual monetary assignments: amounts retain their separate
-source-bound export validator. See `e2e/reopen-review.smoke.spec.ts`.
+also supports manual amounts through the separate source-bound monetary validator.
+See `e2e/reopen-review.smoke.spec.ts` and `e2e/xlsx-manual-money.smoke.spec.ts`.
+
+## Manual monetary selections
+
+On step 2, the selected-type menu exposes «Суммы» only when the analysis includes
+`amount` and the target is one cell or an exact cell-local text fragment. It
+creates a pending monetary candidate, never a legacy accepted assignment. The
+operator confirms it explicitly. Whole numerical cells use the raw XML decimal
+lexeme; text selections bind the full original cell text and Python-code-point
+range, checked against whole grapheme boundaries. A strict decimal/currency
+parser refuses ambiguous text instead of guessing. Normalized numeric scale
+remains unset for manual cells; the card asks the operator to check it.
+
+`xlsx_manual_money.py` validates these selections against the immutable source.
+Its candidates join the existing complete decision set and dependency/cache
+protections. Formula owners and shared/array/dataTable followers are excluded.
+Duplicate detected ranges reuse their original card; overlapping accepted masks
+fail atomically. Source/type resets clear manual candidates and downloads.
+Manual amounts contribute protected values when rebuilding totals and chart
+caches. Recovery retains original numerical types and exact text through the
+same separate keys; neither keys nor originals are inserted in the masked XLSX.
+
+Regression: `tests/test_xlsx_manual_money.py` and
+`front/e2e/xlsx-manual-money.smoke.spec.ts` cover source binding, pending decisions,
+formula ranges, cached totals/charts, real downloads and recovery.

@@ -598,3 +598,8 @@ source and existing decisions; manual changes invalidate the old result/keys.
 Regression: `e2e/reopen-review.smoke.spec.ts` uses actual downloads before and
 after manual additions for organizations and another catalogue type. Monetary
 XLSX manual assignment remains excluded; do not bypass its separate validator.
+
+Manual XLSX monetary selection uses the existing type menu for a single cell or
+exact text fragment, then a pending monetary card. Keep these selections separate
+from legacy assignments and clear them on source/type resets; preserve them only
+for matching-source review refreshes. See `docs/XLSX_MONEY_EXPORT.md`.

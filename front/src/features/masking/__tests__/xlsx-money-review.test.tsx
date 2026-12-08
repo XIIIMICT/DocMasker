@@ -2,7 +2,12 @@ import { expect, test } from "bun:test";
 
 import { renderToStaticMarkup } from "react-dom/server";
 
-import { XlsxMoneyReview, type MoneyReview, type MoneyItem } from "../xlsx-money-review";
+import {
+    XlsxMoneyReview,
+    moneyPreviewProposal,
+    type MoneyReview,
+    type MoneyItem,
+} from "../xlsx-money-review";
 
 function render(report?: MoneyReview, decisions = {}, busy = false) {
     const host = document.createElement("div");
@@ -48,6 +53,14 @@ const item: MoneyItem = {
 function report(candidates = [item]): MoneyReview {
     return { source_sha256: "source", candidates, observations: [], coverage: [] };
 }
+
+test("manual money is counted as a manual addition without becoming a legacy assignment", () => {
+    const manual = moneyPreviewProposal({ ...item, id: "money:manual:source:range" }, "pending");
+    expect(manual.origin).toBe("manual");
+    expect(manual.assigned).toBe(false);
+    expect(manual.decision).toBe("pending");
+    expect(moneyPreviewProposal(item, "accepted").origin).toBe("automatic");
+});
 
 test("analysis preparation disables acceptance and shows the waiting status", () => {
     const host = render(undefined, {}, true);

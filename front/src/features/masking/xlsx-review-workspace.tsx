@@ -37,6 +37,7 @@ import {
     XlsxMoneySelection,
     moneyPreviewProposal,
     type MoneyItem,
+    type ManualMoneySelection,
     type MoneyExportReview,
 } from "./xlsx-money-review";
 import { XlsxPreviewPane } from "./xlsx-preview-pane";
@@ -111,6 +112,7 @@ async function postWorkbookRequest(
         moneyReview?: MoneyExportReview;
         selectedTypes?: string[];
         analysisId?: string;
+        moneySelection?: ManualMoneySelection;
     } = {},
     sessionId?: string,
 ): Promise<Response> {
@@ -125,6 +127,7 @@ async function postWorkbookRequest(
         options;
     if (options.selectedTypes !== undefined)
         form.append("selected_types", JSON.stringify(options.selectedTypes));
+    if (options.moneySelection) form.append("selection", JSON.stringify(options.moneySelection));
     if (options.analysisId) form.append("analysis_id", options.analysisId);
     if (assignments?.length) form.append("assignments", JSON.stringify(assignments));
     if (preview) form.append("preview", "true");
@@ -165,6 +168,7 @@ export function XlsxReviewWorkspace({
     onChooseAnotherFile: () => void;
 }) {
     const [step, setStep] = useState<Step>("1");
+    const [manualMoney, setManualMoney] = useState<Record<string, ManualMoneySelection>>({});
     const [moneyPanel, setMoneyPanel] = useState(false);
     const [moneyDecisions, setMoneyDecisions] = useState<Record<string, Decision>>({});
     const [impact, setImpact] = useState<{ version: string; report: MoneyImpact } | null>(null);
@@ -233,6 +237,7 @@ export function XlsxReviewWorkspace({
         setSelectedTypes(undefined);
         setMoneyPanel(false);
         setMoneyDecisions({});
+        setManualMoney({});
         setImpact(null);
         setImpactAcknowledged(false);
         setImpactError(null);
@@ -317,13 +322,14 @@ export function XlsxReviewWorkspace({
             includeAmounts && review?.money_review
                 ? {
                       source_sha256: review.money_review.source_sha256,
+                      manual: Object.values(manualMoney),
                       decisions: review.money_review.candidates.map((item) => ({
                           id: item.id,
                           decision: moneyDecisions[item.id] ?? "pending",
                       })),
                   }
                 : undefined,
-        [review, moneyDecisions, includeAmounts],
+        [review, moneyDecisions, includeAmounts, manualMoney],
     );
     const conflicts = useMemo(
         () =>
@@ -724,6 +730,7 @@ export function XlsxReviewWorkspace({
         setReview(null);
         setAssignments([]);
         setMoneyDecisions({});
+        setManualMoney({});
         setSelectedMoney(null);
         setProposals([]);
         setMoneyPanel(false);
@@ -773,7 +780,7 @@ export function XlsxReviewWorkspace({
                 data = (await response.json()) as ReviewResponse;
             }
             if (signal.aborted) return;
-            setReview(data);
+            setReview(preserveManualMoney(data));
             setMoneyPanel(data.proposals.length === 0 && Boolean(data.money_review));
             if (data.proposals.length === 0 && data.money_review?.candidates[0])
                 selectMoney(data.money_review.candidates[0]);
@@ -790,12 +797,98 @@ export function XlsxReviewWorkspace({
         });
     }
 
+    function preserveManualMoney(data: ReviewResponse): ReviewResponse {
+        if (
+            !data.money_review ||
+            data.money_review.source_sha256 !== review?.money_review?.source_sha256
+        )
+            return data;
+        return {
+            ...data,
+            money_review: {
+                ...data.money_review,
+                candidates: [
+                    ...data.money_review.candidates,
+                    ...review.money_review.candidates.filter((item) => manualMoney[item.id]),
+                ],
+            },
+        };
+    }
+
+    async function assignMoney(target: XlsxTarget) {
+        const selection: ManualMoneySelection | null =
+            target.axis === "text"
+                ? {
+                      sheet: target.sheet,
+                      row: target.row,
+                      column: target.column,
+                      start: target.start,
+                      end: target.end,
+                      value: target.value,
+                  }
+                : target.axis === "range" &&
+                    target.top === target.bottom &&
+                    target.left === target.right
+                  ? { sheet: target.sheet, row: target.top, column: target.left }
+                  : null;
+        if (!selection || !review?.money_review) {
+            setError("Выделите одну ячейку или фрагмент текста и включите суммы на шаге 1.");
+            return;
+        }
+        await runRequest("Не удалось добавить ручную сумму.", async (signal) => {
+            const response = await postWorkbook(
+                "/api/review-xlsx-money-selection",
+                file,
+                signal,
+                "Не удалось добавить ручную сумму.",
+                { assignments, moneySelection: selection },
+                reviewSessionId.current ?? undefined,
+            );
+            const item = (await response.json()) as MoneyItem;
+            if (signal.aborted) return;
+            if (item.id.startsWith("money:manual:"))
+                setManualMoney((current) => ({ ...current, [item.id]: selection }));
+            setReview((current) =>
+                current?.money_review
+                    ? {
+                          ...current,
+                          money_review: {
+                              ...current.money_review,
+                              candidates: [
+                                  ...current.money_review.candidates.filter(
+                                      (c) => c.id !== item.id,
+                                  ),
+                                  item,
+                              ],
+                          },
+                      }
+                    : current,
+            );
+            setMoneyDecisions((current) => ({ ...current, [item.id]: "pending" }));
+            setDownload(null);
+            setMaskedPreview(null);
+            setDisplayPreview(null);
+            setImpact(null);
+            setImpactAcknowledged(false);
+            setMoneyPanel(true);
+            selectMoney(item);
+            setStep("2");
+            setNotice(
+                "Ручная сумма добавлена на проверку. Подтвердите её явно перед формированием результата.",
+            );
+        });
+    }
+
     async function assignType(target: XlsxTarget, label: string | null) {
         if (label && !selectedTypes?.includes(label)) {
             setError("Выбранный тип данных выключен для этого анализа.");
             return;
         }
         if (busy) return;
+        if (label === "amount") {
+            await assignMoney(target);
+            return;
+        }
         const next = assignments.filter((item) => !sameAxis(item, target));
         if (label) next.push({ ...target, label });
         const fallback = "Не удалось назначить тип данным Excel.";
@@ -851,7 +944,7 @@ export function XlsxReviewWorkspace({
                 };
             });
             setAssignments(next);
-            setReview(data);
+            setReview(preserveManualMoney(data));
             setProposals(updated);
             setAcceptedExpanded(hits.length > 0);
             setActiveSheet(target.sheet);
@@ -975,7 +1068,7 @@ export function XlsxReviewWorkspace({
                         ),
                 );
                 setAssignments(next);
-                setReview(data);
+                setReview(preserveManualMoney(data));
                 setProposals(updated);
                 setAcceptedExpanded(true);
                 setSelectedId(acceptedMatches[0]?.id ?? null);

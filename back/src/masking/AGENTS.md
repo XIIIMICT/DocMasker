@@ -185,3 +185,7 @@ with an explicit `<f>`; the canonical range/cache rules are in that document.
 legacy omission, reject explicit empty/unknown sets, validate active manual
 and export types on the original. Do not expand the accepted chart undo patch
 or embed it in XLSX. Canonical contract: `docs/REVIEW_TYPE_SELECTION.md`.
+
+Manual XLSX amounts use `xlsx_manual_money.py` and the existing monetary export
+validator; never route them through legacy assignments. Source binding, range
+validation and formula ownership are specified in `docs/XLSX_MONEY_EXPORT.md`.
