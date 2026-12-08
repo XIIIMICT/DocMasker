@@ -78,6 +78,12 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
 
 ## Health & lifecycle
 
+The OCR text-check helper requires the local Hunspell binary and the pinned
+dictionary under `back/config/ocr/`. Both application image and backend CI
+install the binary. Copy the dictionary/license with the existing config tree;
+never fetch a dictionary during a document request. Its contract and limits are
+owned by `docs/OCR_TEXT_REVIEW.md`.
+
 - Backend `GET /health` is a simple liveness probe (`{"status":"ok"}`, no
   model to load); front `/api/health` is a Next route. Phase 6 added
   `GET /ready` (PostgreSQL check, 503 when down) and `GET /metrics` (coarse

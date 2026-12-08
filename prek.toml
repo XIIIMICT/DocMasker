@@ -11,6 +11,8 @@ id = "check-merge-conflict"
 
 [[repos.hooks]]
 id = "check-added-large-files"
+# Pinned third-party dictionary, licensed and checksum-audited in SOURCE.json.
+exclude = '^back/config/ocr/ru_RU\.dic$'
 
 [[repos.hooks]]
 id = "check-yaml"

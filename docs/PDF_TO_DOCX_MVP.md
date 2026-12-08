@@ -20,7 +20,7 @@ rectangular merged headings when its separators are unambiguous. Verified cell
 crops may be re-read within the original page OCR time/pixel budget when word
 boxes cross separators. Remaining ambiguous or broken grids fall back to readable
 lines with an explicit warning. Complex columns,
-multiple tables, signatures/images and arbitrary Word formatting fidelity are
+multiple independent tables, signatures/images and arbitrary Word formatting fidelity are
 unsupported. Paragraphs are reconstructed as OCR lines, not semantic paragraphs.
 The operator must check numbers, roles and reading order against the scan.
 
@@ -45,6 +45,14 @@ remains editable. No disabled button silently means OCR correction was accepted.
 The editor and XLSX use consecutive paragraph rows and one blank row after a table;
 table cell addresses and rectangular merges match the generated workbook. Optional
 `source_box` is only a raster navigation hint, never a masking/export coordinate.
+The local next-build change adds per-cell `source_cells` (row/column, canonical
+box, page-local word IDs), paragraph word IDs/boxes and immutable page word
+snapshots before/after bounded cell retries. Selecting a cell centers its source
+region even after text edits. Stepped merged headings use proven row spans;
+nonexistent cells outside a stepped span remain blank, unmerged and unreviewable.
+Unresolved lines remain explicitly marked as text in column A; no neighbouring
+column or numeric type is guessed. Each PDF page gets its own generic worksheet;
+cross-page table identity is not inferred. See [local text review](OCR_TEXT_REVIEW.md).
 Fallback text remains correctable in individual rows; it does not claim that an
 unresolved table structure was recovered.
 
@@ -83,7 +91,10 @@ blocks; the parent owns PDF entity detectors.
 
 Shared hard limits remain 25 MiB streamed input, 40 pages, 200 DPI, 10 million
 pixels/page, 600 seconds and 768 MiB measured native processing tree. Review
-metadata/correction JSON is at most 2 MiB; result entries total at most 128 MiB.
+correction requests are at most 2 MiB; immutable review metadata with word
+provenance is bounded at 16 MiB. The frontend exports only corrected block values
+and page identities, without echoing word/geometry snapshots. Result entries
+total at most 128 MiB.
 No input, source filename, corrected values or keys enter DB rows or logs.
 Native stdout/stderr is discarded. Error responses use the existing safe
 Russian envelope and request ID.

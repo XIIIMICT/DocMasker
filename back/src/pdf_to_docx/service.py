@@ -16,10 +16,12 @@ from src.pdf_ocr.runtime import digest
 from src.pdf_ocr.tesseract import recognize
 
 from .layout import reconstruct
+from .provenance import word_snapshot
 from .refine import refine_cells
 
-VERSION = "pdf-to-docx-v4"
+VERSION = "pdf-to-docx-v6"
 MAX_EDIT_BYTES = 2 * 1024**2
+MAX_REVIEW_BYTES = 16 * 1024**2
 
 
 def sha(path: Path) -> str:
@@ -63,14 +65,16 @@ def analyze(folder: Path) -> None:
                 raster = folder / f"page-{index + 1:04d}.png"
                 image.save(raster)
                 blocks, warnings, state = [], [], "ready"
+                original_words, words = [], []
                 try:
                     started = time.monotonic()
                     words = recognize(image, raster)
+                    original_words = words
                     if not words and float((np.asarray(image.convert("L")) < 180).mean()) > 0.0005:
                         msg = "pdf_unreadable_page"
                         raise PdfReviewError(msg)  # noqa: TRY301 - page-local failure must remain unchecked
                     words = refine_cells(words, image, started)
-                    blocks, warnings = reconstruct(words, image)
+                    blocks, warnings = reconstruct(words, image, include_sources=True)
                 except Exception:  # noqa: BLE001 - page stays visibly unchecked, native errors are private
                     state = "error"
                     warnings = [
@@ -79,11 +83,15 @@ def analyze(folder: Path) -> None:
                 pages.append(
                     {
                         "page": index + 1,
+                        "width": image.width,
+                        "height": image.height,
                         "raster_sha256": sha(raster),
                         "status": state,
                         "blocks": blocks,
                         "warnings": warnings,
                         "transform": transform,
+                        "words": word_snapshot(words, original_words),
+                        "original_words": word_snapshot(original_words, []),
                     }
                 )
                 if sum(p.stat().st_size for p in folder.iterdir() if p.is_file()) > MAX_ARTIFACT_BYTES:
@@ -94,7 +102,7 @@ def analyze(folder: Path) -> None:
             (folder / "progress").write_text(str(round((index + 1) / len(document) * 90)))
     payload = {"analysis_id": identity, "source_sha256": source_hash, "version": VERSION, "pages": pages}
     encoded = json.dumps(payload, ensure_ascii=False).encode()
-    if len(encoded) > MAX_EDIT_BYTES:
+    if len(encoded) > MAX_REVIEW_BYTES:
         msg = "pdf_edit_limit"
         raise PdfReviewError(msg)
     (folder / "review.json").write_bytes(encoded)

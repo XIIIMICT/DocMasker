@@ -1,5 +1,24 @@
 # Kashtanka releases
 
+## 0.5.0 — 9 December 2026
+
+PDF to Excel checks every cell on the open page for protected finite-rule
+OCR typos without selecting cells individually. One Text menu selects automatic,
+suggestions-only or off mode. Page undo preserves later manual edits. PDF to Word
+applies the same automatic rules to the selected cell's unsaved draft.
+
+Improved immutable scan/cell navigation and stepped merged headers; words centered
+on table separators no longer fail a page. Page acceptance sits beside single
+acceptance and spelling status is visible without opening a popover. PDF startup
+now distinguishes authentication/capacity/upstream errors and retains the file
+for retry after re-entry.
+
+Spelling uses the pinned local Russian Hunspell/project dictionaries. There are
+no external text services or document learning. Automatic replacements are finite
+ordinary-word rules; numbers, identities and ambiguous tables still require scan
+review. OCR edits never accept masking decisions, and page acknowledgement remains
+explicit before conversion. Existing uploaded DOCX/XLSX masking is unchanged.
+
 ## 0.4.2 — 8 December 2026
 
 PDF-to-Word/Excel cell acceptance now selects and centers the next pending

@@ -1,5 +1,6 @@
 """Bounded ruled-grid reconstruction with rectangular header merges."""
 
+import itertools
 from bisect import bisect_right
 from statistics import median
 
@@ -36,7 +37,9 @@ def _fraction(pixels: np.ndarray, a: int, b: int, at: int, axis: int) -> float:
     return float(strip.any(axis=1 - axis).mean()) if strip.size else 0
 
 
-def reconstruct_ruled(words: list[Word], image: Image.Image, *, allow_crossing: bool = False) -> list[dict] | None:
+def reconstruct_ruled(
+    words: list[Word], image: Image.Image, *, allow_crossing: bool = False, include_sources: bool = False
+) -> list[dict] | None:
     """Require connected outer rules and complete or absent inner separators."""
     pixels = np.asarray(image.convert("L")) < 130
     height = max(16, int(median(w.height for w in words))) if words else 16
@@ -55,14 +58,27 @@ def reconstruct_ruled(words: list[Word], image: Image.Image, *, allow_crossing: 
     ys = [y for y in ys if sum((x, y) in intersections for x in xs) >= 2]
     if not 2 <= len(xs) <= 16 or not 2 <= len(ys) <= 101:
         return None
-    if any(_fraction(pixels, ys[0] + 3, ys[-1] - 3, x, 0) < 0.95 for x in (xs[0], xs[-1])) or any(
-        _fraction(pixels, xs[0] + 3, xs[-1] - 3, y, 1) < 0.95 for y in (ys[0], ys[-1])
+    # A merged heading may begin above only the monetary columns. Prove each
+    # row's actual closed span instead of inventing cells left of that heading.
+    spans = []
+    for top, bottom in itertools.pairwise(ys):
+        edges = [i for i, x in enumerate(xs) if _fraction(pixels, top + 3, bottom - 3, x, 0) >= 0.95]
+        if len(edges) < 2:
+            return None
+        left, right = edges[0], edges[-1]
+        spans.append((left, right))
+    if any(
+        _fraction(pixels, xs[left] + 3, xs[right] - 3, y, 1) < 0.95
+        for (left, right), y in [(spans[0], ys[0]), (spans[-1], ys[-1])]
     ):
+        return None
+    if any(max(a, c) >= min(b, d) for (a, b), (c, d) in itertools.pairwise(spans)):
         return None
     clean = pixels.copy()
     for word in words:
         clean[max(0, int(word.y)) : int(word.y + word.height), max(0, int(word.x)) : int(word.x + word.width)] = False
     nr, nc = len(ys) - 1, len(xs) - 1
+    present = {(row, col) for row, (left, right) in enumerate(spans) for col in range(left, right)}
     parents = list(range(nr * nc))
 
     def owner(value: int) -> int:
@@ -92,14 +108,16 @@ def reconstruct_ruled(words: list[Word], image: Image.Image, *, allow_crossing: 
 
     for row in range(nr):
         for col in range(nc):
+            if (row, col) not in present:
+                continue
             here = row * nc + col
-            if col + 1 < nc:
+            if (row, col + 1) in present:
                 boundary = separator(ys[row], ys[row + 1], xs[col + 1], 0)
                 if boundary is None:
                     return None
                 if not boundary:
                     parents[owner(here + 1)] = owner(here)
-            if row + 1 < nr:
+            if (row + 1, col) in present:
                 boundary = separator(xs[col], xs[col + 1], ys[row + 1], 1)
                 if boundary is None:
                     return None
@@ -108,6 +126,8 @@ def reconstruct_ruled(words: list[Word], image: Image.Image, *, allow_crossing: 
     groups: dict[int, list[tuple[int, int]]] = {}
     for row in range(nr):
         for col in range(nc):
+            if (row, col) not in present:
+                continue
             groups.setdefault(owner(row * nc + col), []).append((row, col))
     areas = {}
     merges = []
@@ -127,6 +147,8 @@ def reconstruct_ruled(words: list[Word], image: Image.Image, *, allow_crossing: 
         x, y = word.center
         if xs[0] < x < xs[-1] and ys[0] < y < ys[-1]:
             row, col = bisect_right(ys, y) - 1, bisect_right(xs, x) - 1
+            if (row, col) not in present:
+                return None
             key = owner(row * nc + col)
             a, b, c, d = areas[key]
             if (
@@ -156,6 +178,21 @@ def reconstruct_ruled(words: list[Word], image: Image.Image, *, allow_crossing: 
         a, b, _, _ = areas[key]
         values[a][b] = "\n".join(" ".join(w.text for w in line) for line in rows(cell_words))
     table: dict = {"kind": "table", "rows": values, "source_box": [xs[0], ys[0], xs[-1], ys[-1]]}
+    absent = [[row, col] for row in range(nr) for col in range(nc) if (row, col) not in present]
+    if absent:
+        table["absent_cells"] = absent
+    if include_sources:
+        indices = {id(word): index for index, word in enumerate(words)}
+        table["source_cells"] = [
+            {
+                "row": a,
+                "column": b,
+                "box": [xs[b], ys[a], xs[d + 1], ys[c + 1]],
+                "word_ids": [indices[id(word)] for word in content[key]],
+                "status": "mapped",
+            }
+            for key, (a, b, c, d) in areas.items()
+        ]
     if merges:
         table["merges"] = merges
     if refine:

@@ -11,6 +11,13 @@ import {
     type OcrCell,
 } from "./ocr-cell-review";
 export type { OcrBlock } from "./ocr-cell-review";
+import {
+    applyAutoTextPatches,
+    autoTextIdentity,
+    checkAutomaticPage,
+    type AutoTextPatch,
+} from "./ocr-auto-page";
+import { OcrSpelling } from "./ocr-spelling";
 
 /** Correct recognized cell text before the separate masking review. */
 export function OcrPageEditor({
@@ -21,6 +28,13 @@ export function OcrPageEditor({
     onReviewedChange,
     onChange,
     onEditingChange,
+    onSelectionChange,
+    spellingEnabled = false,
+    autoCorrect = false,
+    automaticPage = false,
+    autoPatches = [],
+    onAutoPatchesChange,
+    sourceWords = [],
 }: {
     page: number;
     blocks: OcrBlock[];
@@ -29,17 +43,107 @@ export function OcrPageEditor({
     onReviewedChange: (keys: string[]) => void;
     onChange: (blocks: OcrBlock[]) => void;
     onEditingChange: (editing: boolean) => void;
+    onSelectionChange?: (cell: OcrCell | null) => void;
+    spellingEnabled?: boolean;
+    autoCorrect?: boolean;
+    automaticPage?: boolean;
+    autoPatches?: AutoTextPatch[];
+    onAutoPatchesChange?: (patches: AutoTextPatch[]) => void;
+    sourceWords?: { id: number; text: string }[];
 }) {
     const [selected, setSelected] = useState<OcrCell | null>(null);
     const [draft, setDraft] = useState("");
     const [editing, setEditing] = useState(false);
+    const [automaticallyEdited, setAutomaticallyEdited] = useState(false);
+    const automaticallyHandled = useRef(new Set<string>());
+    const checkedAutomaticCells = useRef(new Set<string>());
+    const [pageCheck, setPageCheck] = useState<"idle" | "checking" | "ready" | "error" | "limited">(
+        "idle",
+    );
+    const runtime = useRef({
+        blocks,
+        editing,
+        selected,
+        onChange,
+        onReviewedChange,
+        reviewed,
+        onAutoPatchesChange,
+        autoPatches,
+    });
+    runtime.current = {
+        blocks,
+        editing,
+        selected,
+        onChange,
+        onReviewedChange,
+        reviewed,
+        onAutoPatchesChange,
+        autoPatches,
+    };
+    useEffect(() => {
+        if (!autoCorrect) {
+            automaticallyHandled.current.clear();
+            checkedAutomaticCells.current.clear();
+        }
+    }, [autoCorrect]);
+    useEffect(() => {
+        if (!automaticPage || busy || editing) {
+            setPageCheck("idle");
+            return;
+        }
+        const controller = new AbortController();
+        setPageCheck("checking");
+        checkAutomaticPage(blocks, checkedAutomaticCells.current, controller.signal)
+            .then((result) => {
+                if (
+                    controller.signal.aborted ||
+                    runtime.current.blocks !== blocks ||
+                    runtime.current.editing
+                )
+                    return;
+                for (const key of result.checked) checkedAutomaticCells.current.add(key);
+                for (const patch of result.patches)
+                    checkedAutomaticCells.current.add(autoTextIdentity(patch.key, patch.after));
+                setPageCheck(result.skipped ? "limited" : "ready");
+                if (!result.patches.length) return;
+                const current = runtime.current;
+                const history = new Map(current.autoPatches.map((patch) => [patch.key, patch]));
+                for (const patch of result.patches)
+                    history.set(patch.key, {
+                        ...patch,
+                        before: history.get(patch.key)?.before ?? patch.before,
+                    });
+                current.onAutoPatchesChange?.([...history.values()]);
+                const changed = new Set(result.patches.map((patch) => patch.key));
+                current.onReviewedChange(current.reviewed.filter((key) => !changed.has(key)));
+                const next = applyAutoTextPatches(blocks, result.patches);
+                current.onChange(next);
+                const replacement =
+                    current.selected &&
+                    result.patches.find((patch) => patch.key === current.selected!.key);
+                if (current.selected && replacement) {
+                    setDraft(replacement.after);
+                    setSelected({ ...current.selected, value: replacement.after });
+                }
+            })
+            .catch(() => {
+                if (!controller.signal.aborted) setPageCheck("error");
+            });
+        return () => controller.abort();
+    }, [blocks, automaticPage, busy, editing]);
     const accepted = new Set(reviewed);
     const source: OcrBlock[] = blocks.length ? blocks : [{ kind: "paragraph", text: "" }];
     const cells = reviewCells(source);
+    const cellIndex = new Map(cells.map((cell) => [cell.key, cell]));
     const acceptedCount = cells.filter((cell) => accepted.has(cell.key)).length;
     const complete = acceptedCount === cells.length;
+    const sourceIndex = new Map(sourceWords.map((word) => [word.id, word.text]));
+    const sourceText = selected?.sourceIds?.map((id) => sourceIndex.get(id) ?? "").join(" ");
     const input = useRef<HTMLTextAreaElement>(null);
     const grid = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        onSelectionChange?.(selected);
+    }, [selected, onSelectionChange]);
     useEffect(() => {
         if (busy || selected || !blocks.length) return;
         const entries = reviewCells(blocks);
@@ -67,15 +171,16 @@ export function OcrPageEditor({
         return () => cancelAnimationFrame(frame);
     }, [selected?.key, page]);
     useEffect(() => {
-        onEditingChange(editing);
+        onEditingChange(editing || (automaticPage && pageCheck === "checking"));
         if (editing) input.current?.focus();
         return () => onEditingChange(false);
-    }, [editing, onEditingChange]);
+    }, [editing, automaticPage, pageCheck, onEditingChange]);
     const columns = Math.max(1, ...source.map((b) => (b.kind === "table" ? b.rows[0].length : 1)));
     const key = (at: Pick<OcrCell, "block" | "row" | "column">) =>
         `${at.block}:${at.row}:${at.column}`;
     function choose(at: OcrCell, value: string) {
         if (editing) return;
+        setAutomaticallyEdited(false);
         setSelected(at);
         setDraft(value);
     }
@@ -97,6 +202,7 @@ export function OcrPageEditor({
         const checked = new Set([...reviewed, selected.key]);
         onReviewedChange([...checked]);
         setEditing(false);
+        setAutomaticallyEdited(false);
         const following = nextReviewCell(reviewCells(next), selected.key, checked);
         if (following) {
             setSelected(following);
@@ -110,6 +216,7 @@ export function OcrPageEditor({
             block.kind === "paragraph" ? block.text : block.rows[selected.row!][selected.column],
         );
         setEditing(false);
+        setAutomaticallyEdited(false);
     }
     let offset = 0;
     return (
@@ -117,18 +224,28 @@ export function OcrPageEditor({
             className="flex min-h-0 min-w-0 flex-1 flex-col gap-2"
             aria-label="Правка распознанных ячеек"
         >
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2">
+            <div className="flex min-w-0 shrink-0 flex-wrap items-center gap-2">
                 <Label>
                     {selected ? `Ячейка ${selected.address}` : "Выберите ячейку в таблице"}
                 </Label>
+                {editing && (
+                    <Chip size="sm" variant="soft">
+                        Не сохранено
+                    </Chip>
+                )}
                 {selected && !editing && accepted.has(key(selected)) && (
                     <Chip size="sm" variant="soft">
                         Проверена
                     </Chip>
                 )}
-                <div className="flex flex-wrap gap-1">
+                <p className="text-muted text-xs" role="status">
+                    <span className="sr-only min-[40rem]:not-sr-only">Проверено ячеек: </span>
+                    {acceptedCount} / {cells.length}
+                </p>
+                <div className="flex min-w-0 flex-wrap gap-1">
                     <Button
                         size="sm"
+                        className="px-2"
                         variant="tertiary"
                         isDisabled={busy || !selected || editing}
                         onPress={() => setEditing(true)}
@@ -137,25 +254,56 @@ export function OcrPageEditor({
                     </Button>
                     <Button
                         size="sm"
-                        isDisabled={busy || !selected || (complete && !editing)}
+                        className="px-2"
+                        isDisabled={
+                            busy || pageCheck === "checking" || !selected || (complete && !editing)
+                        }
                         onPress={accept}
                     >
                         Принять
                     </Button>
                     <Button
                         size="sm"
-                        variant="ghost"
-                        isDisabled={busy || !editing}
-                        onPress={cancel}
+                        className="px-2"
+                        variant="secondary"
+                        aria-label="Принять все на странице"
+                        isDisabled={busy || pageCheck === "checking" || editing || complete}
+                        onPress={() => onReviewedChange(cells.map((cell) => cell.key))}
                     >
-                        Отменить
+                        <span aria-hidden className="min-[40rem]:hidden">
+                            Принять все
+                        </span>
+                        <span aria-hidden className="hidden min-[40rem]:inline">
+                            Принять все на странице
+                        </span>
                     </Button>
+                    {editing && (
+                        <Button
+                            size="sm"
+                            className="px-2"
+                            variant="ghost"
+                            isDisabled={busy || !editing}
+                            onPress={cancel}
+                        >
+                            Отменить
+                        </Button>
+                    )}
                 </div>
             </div>
+            {selected?.uncertain && (
+                <p role="alert" className="text-warning text-xs">
+                    Колонка не определена. Это строка OCR в колонке A, а не восстановленная строка
+                    таблицы. Сверьте её со сканом.
+                </p>
+            )}
             <TextArea
                 ref={input}
-                rows={2}
-                className="max-h-24 min-h-14 shrink-0"
+                spellCheck={false}
+                autoCorrect="off"
+                autoCapitalize="off"
+                autoComplete="off"
+                rows={1}
+                className="max-h-24 min-h-10 shrink-0 min-[40rem]:min-h-14"
                 aria-label="Значение ячейки OCR"
                 value={draft}
                 readOnly={!editing}
@@ -165,27 +313,92 @@ export function OcrPageEditor({
                     if (e.key === "Escape") cancel();
                 }}
             />
-            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1">
-                <p className="text-muted text-xs" role="status">
-                    Проверено ячеек: {acceptedCount} / {cells.length}
+            {selected && spellingEnabled && (
+                <OcrSpelling
+                    key={selected.key}
+                    text={draft}
+                    busy={busy}
+                    sourceText={sourceText}
+                    autoApply={
+                        autoCorrect &&
+                        (!automaticPage || editing) &&
+                        !automaticallyHandled.current.has(`${selected.key}:${draft}`)
+                    }
+                    onEdit={(value, automatic) => {
+                        if (automatic) {
+                            automaticallyHandled.current.add(`${selected.key}:${draft}`);
+                            setAutomaticallyEdited(true);
+                        }
+                        setDraft(value);
+                        setEditing(true);
+                        requestAnimationFrame(() => input.current?.focus());
+                    }}
+                />
+            )}
+            {automaticallyEdited && (
+                <p role="status" className="text-accent shrink-0 text-xs">
+                    Опечатки исправлены автоматически в черновике. Проверьте и нажмите «Принять» или
+                    «Отменить».
                 </p>
-                <Button
-                    size="sm"
-                    variant="tertiary"
-                    aria-label="Принять все на странице"
-                    isDisabled={busy || editing || complete}
-                    onPress={() => onReviewedChange(cells.map((cell) => cell.key))}
+            )}
+            {automaticPage &&
+                (pageCheck === "checking" ||
+                    pageCheck === "error" ||
+                    pageCheck === "limited" ||
+                    autoPatches.length > 0) && (
+                    <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs">
+                        <p role="status" className="text-muted min-w-0 flex-1">
+                            {pageCheck === "checking"
+                                ? "Автоматически проверяем текст всех ячеек страницы…"
+                                : pageCheck === "error"
+                                  ? "Автопроверка страницы недоступна. Сверьте текст вручную."
+                                  : pageCheck === "limited"
+                                    ? "Часть текста вне лимита проверки. Сверьте со сканом."
+                                    : `Текст страницы проверен по правилам опечаток. Исправлено ячеек: ${autoPatches.length}.`}
+                        </p>
+                        {autoPatches.length > 0 && (
+                            <Button
+                                size="sm"
+                                variant="tertiary"
+                                isDisabled={busy || editing || pageCheck === "checking"}
+                                onPress={() => {
+                                    const next = applyAutoTextPatches(blocks, autoPatches, true);
+                                    for (const patch of autoPatches)
+                                        checkedAutomaticCells.current.add(
+                                            autoTextIdentity(patch.key, patch.before),
+                                        );
+                                    onChange(next);
+                                    onAutoPatchesChange?.([]);
+                                    if (selected) {
+                                        const restored = reviewCells(next).find(
+                                            (cell) => cell.key === selected.key,
+                                        );
+                                        if (restored) {
+                                            setSelected(restored);
+                                            setDraft(restored.value);
+                                        }
+                                    }
+                                }}
+                            >
+                                Отменить автоисправления
+                            </Button>
+                        )}
+                    </div>
+                )}
+            {spellingEnabled && (
+                <p
+                    className="text-muted hidden shrink-0 text-xs min-[40rem]:block"
+                    aria-label="Исходный OCR ячейки"
                 >
-                    <span aria-hidden className="min-[40rem]:hidden">
-                        Принять все
-                    </span>
-                    <span aria-hidden className="hidden min-[40rem]:inline">
-                        Принять все на странице
-                    </span>
-                </Button>
-            </div>
+                    Исходный OCR:{" "}
+                    {sourceText ||
+                        (selected?.sourceBox
+                            ? "Пустая область скана"
+                            : "Точная привязка слов недоступна; сверьте по скану")}
+                </p>
+            )}
             {complete && (
-                <p role="status" className="sr-only">
+                <p role="status" className="text-success shrink-0 text-xs">
                     Ячейки проверены. Подтвердите сверку всей страницы ниже.
                 </p>
             )}
@@ -232,6 +445,19 @@ export function OcrPageEditor({
                                             {start + rowIndex + 1}
                                         </th>
                                         {row.map((cell, col) => {
+                                            if (
+                                                block.kind === "table" &&
+                                                block.absent_cells?.some(
+                                                    ([r, c]) => r === rowIndex && c === col,
+                                                )
+                                            )
+                                                return (
+                                                    <td
+                                                        key={col}
+                                                        aria-label="Вне границ таблицы"
+                                                        className="border-border border"
+                                                    />
+                                                );
                                             const area =
                                                 block.kind === "table"
                                                     ? block.merges?.find(
@@ -251,6 +477,15 @@ export function OcrPageEditor({
                                                 address: `${letter(col)}${start + rowIndex + 1}`,
                                                 key: `${blockIndex}:${block.kind === "table" ? rowIndex : null}:${col}`,
                                                 value: cell,
+                                                sourceBox: cellIndex.get(
+                                                    `${blockIndex}:${block.kind === "table" ? rowIndex : null}:${col}`,
+                                                )?.sourceBox,
+                                                sourceIds: cellIndex.get(
+                                                    `${blockIndex}:${block.kind === "table" ? rowIndex : null}:${col}`,
+                                                )?.sourceIds,
+                                                uncertain:
+                                                    block.kind === "paragraph" &&
+                                                    block.placement_status === "unresolved",
                                             };
                                             return (
                                                 <td

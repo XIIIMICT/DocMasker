@@ -23,9 +23,11 @@ from src.uploads import UploadTooLargeError, cleanup, stage_upload
 lazy from src.jobs.schemas import JobAccepted
 
 from .runner import run
-from .service import MAX_EDIT_BYTES, VERSION
+from .service import MAX_EDIT_BYTES, MAX_REVIEW_BYTES, VERSION
+from .spelling_router import router as spelling_router
 
 router = APIRouter(prefix="/pdf-to-docx", tags=["pdf-to-docx"])
+router.include_router(spelling_router)
 
 
 def _error(error: PdfReviewError) -> ApiError:
@@ -63,7 +65,7 @@ def _inventory(archive: zipfile.ZipFile) -> list[zipfile.ZipInfo]:
     ):
         msg = "pdf_invalid_artifact"
         raise PdfReviewError(msg)
-    if "review.json" not in {i.filename for i in infos} or archive.getinfo("review.json").file_size > MAX_EDIT_BYTES:
+    if "review.json" not in {i.filename for i in infos} or archive.getinfo("review.json").file_size > MAX_REVIEW_BYTES:
         msg = "pdf_invalid_artifact"
         raise PdfReviewError(msg)
     return infos

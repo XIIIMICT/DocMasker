@@ -25,3 +25,18 @@ source boxes are navigation hints, never export or masking coordinates.
 Run the converter, converter-jobs and XLSX-builder tests, existing job/Word
 regressions, Ruff and ty. Job integration uses a disposable PostgreSQL only.
 Acceptance artifacts belong outside Git.
+
+`provenance.py` owns immutable page word IDs and cell source references. Cell
+geometry comes from proven separators, including stepped header spans, never
+corrected text length. Missing stepped-header cells are not merged or reviewed.
+Keep the original recognition snapshot separate from cell-retry words. Local
+text checking and its protections/limits are specified in `docs/OCR_TEXT_REVIEW.md`;
+`spelling.py` must not learn input, change source words, or accept mask decisions.
+
+A word centered exactly on a grid separator has no proven cell. Preserve all
+source words in the uncertain line fallback rather than raising or choosing a
+neighbouring cell. The boundary regression lives in `test_pdf_table_provenance.py`.
+
+The spelling helper's bounded obvious-only cell batches reuse the same protected
+finite-rule filter; no native dictionary guessing, cell acceptance or mask
+acceptance belongs there. Limits and response ordering live in docs/API.md.

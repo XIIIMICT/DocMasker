@@ -67,6 +67,10 @@ jobs:
           enable-cache: true
           cache-dependency-glob: back/uv.lock
       - run: uv sync --locked
+      - name: Install local spelling runtime
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends hunspell
       - run: uv run --no-sync ruff check
       - run: uv run --no-sync ruff format --check
       - run: uv run --no-sync ty check

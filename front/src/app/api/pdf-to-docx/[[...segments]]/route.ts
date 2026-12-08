@@ -5,7 +5,11 @@ export const dynamic = "force-dynamic";
 async function forward(request: Request, context: { params: Promise<{ segments?: string[] }> }) {
     const { segments = [] } = await context.params;
     const path = segments.join("/");
-    if (path && !/^[0-9a-f-]{36}(?:\/(?:docx|xlsx)|\/pages\/[1-9][0-9]?)?$/.test(path)) {
+    if (
+        path &&
+        path !== "spelling" &&
+        !/^[0-9a-f-]{36}(?:\/(?:docx|xlsx)|\/pages\/[1-9][0-9]?)?$/.test(path)
+    ) {
         const requestId = crypto.randomUUID();
         return Response.json(
             {
@@ -26,7 +30,7 @@ async function forward(request: Request, context: { params: Promise<{ segments?:
                 },
                 ...(request.method === "POST" ? { body: request.body, duplex: "half" } : {}),
             } as RequestInit,
-            request.method === "POST" ? "review-file" : "job-status",
+            path === "spelling" ? "mask" : request.method === "POST" ? "review-file" : "job-status",
             request.signal,
         );
         const result = passThrough(response, ["Content-Disposition"]);

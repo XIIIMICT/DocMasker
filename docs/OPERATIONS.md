@@ -84,6 +84,13 @@ This is open test access, not user authentication. Clicking the same-origin
 form creates an anonymous HttpOnly visitor cookie and redirects to the public
 `AUTH_APP_ORIGIN`; logout clears it and returns to the welcome page.
 
+Temporary entry also requires a random `AUTH_SESSION_SECRET` of at least 32
+characters in the gitignored root `.env`. A 303 alone does not prove successful
+entry: verify the redirect targets the application root and sets the visitor
+cookie. `/login?error=setup` without a cookie means configuration is incomplete.
+Apply local configuration through the normal `just dev` restart; never copy
+secrets into source files or the running container.
+
 Keep the existing HTTPS origin and session secret, bot configuration and
 approval database intact. Recreate only the frontend with
 `AUTH_ACCESS_MODE=telegram` (or remove the override) to restore the existing

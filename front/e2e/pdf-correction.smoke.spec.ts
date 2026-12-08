@@ -50,6 +50,65 @@ async function upload(page: import("@playwright/test").Page, path: string) {
     return (await metadata).json();
 }
 
+test("stepped monetary heading: actual downloaded Excel keeps quantity, price, VAT and total in different cells", async ({
+    page,
+}, info) => {
+    test.setTimeout(180000);
+    test.skip(!process.env.PDF_OCR_STEPPED_FILE, "Set the synthetic stepped-header estimate");
+    const review = await upload(page, process.env.PDF_OCR_STEPPED_FILE!);
+    const blocks = review.pages[0].blocks;
+    const index = blocks.findIndex((block: any) => block.kind === "table");
+    expect(index).toBeGreaterThanOrEqual(0);
+    const table = blocks[index];
+    expect(table.rows[0]).toHaveLength(6);
+    expect(table.absent_cells).toEqual([
+        [0, 0],
+        [0, 1],
+    ]);
+    expect(table.rows[2][1]).toBe("20");
+    expect(table.rows[2][2].replace(/\s/g, "")).toBe("1250,00");
+    expect(table.rows[2][4]).toBe("250,00");
+    expect(table.rows[2][5].replace(/\s/g, "")).toBe("1500,00");
+    const offset = blocks
+        .slice(0, index)
+        .reduce(
+            (sum: number, block: any) => sum + (block.kind === "table" ? block.rows.length + 1 : 1),
+            0,
+        );
+    const address = `C${offset + 3}`;
+    await page.getByRole("button", { name: `Ячейка ${address}`, exact: true }).click();
+    const region = page
+        .getByLabel(`Источник ячейки ${address} на скане`, { exact: true })
+        .locator("rect");
+    const expected = table.source_cells.find(
+        (cell: any) => cell.row === 2 && cell.column === 2,
+    ).box;
+    await expect(region).toHaveAttribute("x", String(expected[0]));
+    await expect(region).toHaveAttribute("y", String(expected[1]));
+    await page.screenshot({ path: info.outputPath("stepped-price-source.png"), fullPage: true });
+    await page.getByRole("button", { name: "Принять все на странице", exact: true }).click();
+    await page
+        .getByText(
+            "Сверил всю страницу со сканом, исправил текст и проверил порядок чисел и столбцов",
+            { exact: true },
+        )
+        .click();
+    const exported = page.waitForResponse(
+        (r) => r.request().method() === "POST" && new URL(r.url()).pathname.endsWith("/xlsx"),
+    );
+    await page
+        .getByRole("button", { name: "Создать Excel и перейти к проверке маскировки", exact: true })
+        .click();
+    const response = await exported;
+    expect(response.ok()).toBe(true);
+    const zip = await JSZip.loadAsync(await response.body());
+    await writeFile(
+        info.outputPath("recognized.xlsx"),
+        await zip.file("recognized.xlsx")!.async("nodebuffer"),
+    );
+    await writeFile(info.outputPath("review.json"), JSON.stringify(review));
+});
+
 test("OCR cells: replace, cancel and accept preserve the generated Excel address and text", async ({
     page,
 }, info) => {

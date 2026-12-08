@@ -1,6 +1,20 @@
-export type OcrBlock =
-    | { kind: "paragraph"; text: string }
-    | { kind: "table"; rows: string[][]; merges?: number[][]; source_box?: number[] };
+export type SourceCell = {
+    row: number;
+    column: number;
+    box: number[];
+    word_ids: number[];
+    status: string;
+};
+export type OcrBlock = (
+    | { kind: "paragraph"; text: string; word_ids?: number[]; placement_status?: string }
+    | {
+          kind: "table";
+          rows: string[][];
+          merges?: number[][];
+          source_cells?: SourceCell[];
+          absent_cells?: number[][];
+      }
+) & { source_box?: number[] };
 
 export type OcrCell = {
     block: number;
@@ -9,6 +23,9 @@ export type OcrCell = {
     address: string;
     key: string;
     value: string;
+    sourceBox?: number[];
+    sourceIds?: number[];
+    uncertain?: boolean;
 };
 
 export function columnLetter(column: number): string {
@@ -26,6 +43,11 @@ export function reviewCells(blocks: OcrBlock[]): OcrCell[] {
         const values = item.kind === "table" ? item.rows : [[item.text]];
         for (const [row, valuesRow] of values.entries())
             for (const [column, value] of valuesRow.entries()) {
+                if (
+                    item.kind === "table" &&
+                    item.absent_cells?.some(([r, c]) => r === row && c === column)
+                )
+                    continue;
                 const merge =
                     item.kind === "table"
                         ? item.merges?.find(
@@ -41,6 +63,19 @@ export function reviewCells(blocks: OcrBlock[]): OcrCell[] {
                     value,
                     address: `${columnLetter(column)}${offset + row + 1}`,
                     key: `${block}:${sourceRow}:${column}`,
+                    sourceBox:
+                        item.kind === "paragraph"
+                            ? item.source_box
+                            : item.source_cells?.find(
+                                  (cell) => cell.row === row && cell.column === column,
+                              )?.box,
+                    sourceIds:
+                        item.kind === "paragraph"
+                            ? item.word_ids
+                            : item.source_cells?.find(
+                                  (cell) => cell.row === row && cell.column === column,
+                              )?.word_ids,
+                    uncertain: item.kind === "paragraph" && item.placement_status === "unresolved",
                 });
             }
         offset += values.length + (item.kind === "table" ? 1 : 0);

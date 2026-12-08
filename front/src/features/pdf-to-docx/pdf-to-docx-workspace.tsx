@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Card, Checkbox, Label, ProgressBar } from "@heroui/react";
+import { Button, Card, Checkbox, Dropdown, Label, ProgressBar } from "@heroui/react";
 import JSZip from "jszip";
 import { useEffect, useRef, useState } from "react";
 
@@ -28,13 +28,19 @@ export type PdfImportContext = {
     candidates: (MoneyItem & { pdf_import_header: string })[];
 };
 
+import type { AutoTextPatch } from "./ocr-auto-page";
+import type { OcrCell } from "./ocr-cell-review";
 import { OcrPageEditor, type OcrBlock } from "./ocr-page-editor";
+import { parsePdfAccepted, pdfResponseFailure, PdfRequestError } from "./pdf-request";
 type Page = {
     page: number;
+    width?: number;
+    height?: number;
     raster_sha256: string;
     status: string;
     warnings: string[];
     blocks: OcrBlock[];
+    words?: { id: number; text: string; box: number[]; original_ids: number[] }[];
     checked?: boolean;
 };
 type Review = { analysis_id: string; source_sha256: string; pages: Page[] };
@@ -60,11 +66,17 @@ export function PdfToDocxWorkspace({
     const profiles = useProfileSetup();
     const [pageIndex, setPageIndex] = useState(0);
     const [editingCell, setEditingCell] = useState(false);
+    const [automaticPatches, setAutomaticPatches] = useState<Record<number, AutoTextPatch[]>>({});
     const [reviewedCells, setReviewedCells] = useState<Record<number, string[]>>({});
     const [zoom, setZoom] = useState(100);
     const [showScan, setShowScan] = useState(true);
     const [scanShare, setScanShare] = useState(40);
     const panes = useRef<HTMLDivElement>(null);
+    const scanViewport = useRef<HTMLDivElement>(null);
+    const [selectedSource, setSelectedSource] = useState<OcrCell | null>(null);
+    const [textMode, setTextMode] = useState<"auto" | "suggest" | "off">("auto");
+    const textCheck = textMode !== "off";
+    const autoCorrect = textMode === "auto";
     const [mobilePane, setMobilePane] = useState<"cells" | "scan">("cells");
     const [review, setReview] = useState<Review | null>(null);
     const [id, setId] = useState("");
@@ -72,11 +84,24 @@ export function PdfToDocxWorkspace({
     const [progress, setProgress] = useState<number | null>(null);
     const activeJob = useRef<JobAccepted | null>(null);
     const [error, setError] = useState("");
+    const [loginRequired, setLoginRequired] = useState(false);
     const [loaded, setLoaded] = useState<Record<number, boolean>>({});
     const [scanFailed, setScanFailed] = useState<Record<number, boolean>>({});
     const [scanAttempt, setScanAttempt] = useState(0);
     const generation = useRef(0);
     const controller = useRef<AbortController | null>(null);
+    useEffect(() => {
+        const panel = scanViewport.current;
+        const target = panel?.querySelector<SVGRectElement>("[data-source-region]");
+        if (!panel || !target) return;
+        const frame = requestAnimationFrame(() => {
+            const rect = panel.getBoundingClientRect();
+            const box = target.getBoundingClientRect();
+            panel.scrollTop += box.top - rect.top - (panel.clientHeight - box.height) / 2;
+            panel.scrollLeft += box.left - rect.left - (panel.clientWidth - box.width) / 2;
+        });
+        return () => cancelAnimationFrame(frame);
+    }, [selectedSource, pageIndex, zoom, loaded, showScan]);
     useEffect(() => {
         generation.current++;
         controller.current?.abort();
@@ -84,12 +109,15 @@ export function PdfToDocxWorkspace({
         setPageIndex(0);
         setEditingCell(false);
         setReviewedCells({});
+        setAutomaticPatches({});
+        setTextMode("auto");
         setZoom(100);
         setShowScan(true);
         setId("");
         setLoaded({});
         setScanFailed({});
         setError("");
+        setLoginRequired(false);
         setBusy(false);
         setProgress(null);
         activeJob.current = null;
@@ -105,7 +133,9 @@ export function PdfToDocxWorkspace({
         controller.current = abort;
         setBusy(true);
         setReviewedCells({});
+        setAutomaticPatches({});
         setError("");
+        setLoginRequired(false);
         try {
             const form = new FormData();
             form.append("file", file);
@@ -114,11 +144,7 @@ export function PdfToDocxWorkspace({
                 body: form,
                 signal: abort.signal,
             });
-            if (response.status === 429)
-                throw new Error("Другой PDF ещё обрабатывается. Дождитесь завершения и повторите.");
-            if (!response.ok)
-                throw new Error("Не удалось начать распознавание. Проверьте PDF и повторите.");
-            const submitted = (await response.json()) as JobAccepted;
+            const submitted = await parsePdfAccepted(response);
             if (generation.current !== current) {
                 void cancelJob(submitted);
                 return;
@@ -133,12 +159,14 @@ export function PdfToDocxWorkspace({
                 signal: abort.signal,
                 cache: "no-store",
             });
-            if (!metadata.ok) throw new Error("Предпросмотр недоступен. Повторите распознавание.");
+            if (!metadata.ok) throw await pdfResponseFailure(metadata);
             const recognized = await metadata.json();
             if (generation.current === current) setReview(recognized);
         } catch (reason) {
-            if (generation.current === current && !abort.signal.aborted)
+            if (generation.current === current && !abort.signal.aborted) {
+                setLoginRequired(reason instanceof PdfRequestError && reason.status === 401);
                 setError(reason instanceof Error ? reason.message : "Ошибка распознавания.");
+            }
         } finally {
             if (generation.current === current) {
                 setBusy(false);
@@ -169,7 +197,26 @@ export function PdfToDocxWorkspace({
             const response = await fetch(`/api/pdf-to-docx/${id}/${destination}`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
-                body: JSON.stringify(review),
+                body: JSON.stringify(
+                    review && {
+                        analysis_id: review.analysis_id,
+                        source_sha256: review.source_sha256,
+                        pages: review.pages.map((page) => ({
+                            page: page.page,
+                            raster_sha256: page.raster_sha256,
+                            checked: page.checked,
+                            blocks: page.blocks.map((block) =>
+                                block.kind === "paragraph"
+                                    ? { kind: block.kind, text: block.text }
+                                    : {
+                                          kind: block.kind,
+                                          rows: block.rows,
+                                          ...(block.merges ? { merges: block.merges } : {}),
+                                      },
+                            ),
+                        })),
+                    },
+                ),
                 signal: controller.current?.signal,
             });
             if (!response.ok) throw new Error("Проверьте все страницы и повторите создание Word.");
@@ -242,7 +289,7 @@ export function PdfToDocxWorkspace({
     }
     return (
         <section
-            className="mx-auto flex min-h-0 w-full max-w-[100rem] flex-1 flex-col gap-2 overflow-hidden p-3"
+            className="mx-auto flex min-h-0 w-full max-w-[100rem] min-w-0 flex-1 flex-col gap-2 overflow-hidden p-3"
             aria-label={destination === "xlsx" ? "PDF в Excel" : "PDF в Word"}
         >
             <Card className="shrink-0 p-3">
@@ -309,9 +356,20 @@ export function PdfToDocxWorkspace({
                 </Button>
             )}
             {error && (
-                <p role="alert" className="text-danger text-sm">
-                    {error}
-                </p>
+                <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <p role="alert" className="text-danger min-w-0 flex-1 text-sm">
+                        {error}
+                    </p>
+                    {loginRequired && (
+                        <Button
+                            size="sm"
+                            variant="tertiary"
+                            onPress={() => window.open("/login", "_blank", "noopener,noreferrer")}
+                        >
+                            Войти заново
+                        </Button>
+                    )}
+                </div>
             )}
             {page && review && (
                 <>
@@ -420,48 +478,77 @@ export function PdfToDocxWorkspace({
                             }
                         >
                             <Card.Content
+                                ref={scanViewport}
                                 className="min-h-0 flex-1 overflow-auto p-2"
                                 aria-label="Исходный скан"
                             >
-                                {/* eslint-disable-next-line @next/next/no-img-element */}
-                                <img
-                                    alt={`Скан страницы ${page.page}`}
-                                    src={`/api/pdf-to-docx/${id}/pages/${page.page}?attempt=${scanAttempt}`}
-                                    onError={() => {
-                                        setLoaded((previous) => ({
-                                            ...previous,
-                                            [page.page]: false,
-                                        }));
-                                        setScanFailed((previous) => ({
-                                            ...previous,
-                                            [page.page]: true,
-                                        }));
-                                    }}
-                                    onLoad={(event) => {
-                                        setScanFailed((previous) => ({
-                                            ...previous,
-                                            [page.page]: false,
-                                        }));
-                                        setLoaded((previous) => ({
-                                            ...previous,
-                                            [page.page]: true,
-                                        }));
-                                        const box = page.blocks.find(
-                                            (block) => block.kind === "table",
-                                        )?.source_box;
-                                        const image = event.currentTarget;
-                                        const frame = image.parentElement;
-                                        if (box && frame)
-                                            frame.scrollTop = Math.max(
-                                                0,
-                                                (((box[1] + box[3]) / 2) * image.clientWidth) /
-                                                    image.naturalWidth -
-                                                    frame.clientHeight / 2,
-                                            );
-                                    }}
-                                    className="h-auto max-w-none shrink-0"
-                                    style={{ width: `${zoom}%` }}
-                                />
+                                <div className="relative shrink-0" style={{ width: `${zoom}%` }}>
+                                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                                    <img
+                                        alt={`Скан страницы ${page.page}`}
+                                        src={`/api/pdf-to-docx/${id}/pages/${page.page}?attempt=${scanAttempt}`}
+                                        onError={() => {
+                                            setLoaded((previous) => ({
+                                                ...previous,
+                                                [page.page]: false,
+                                            }));
+                                            setScanFailed((previous) => ({
+                                                ...previous,
+                                                [page.page]: true,
+                                            }));
+                                        }}
+                                        onLoad={(event) => {
+                                            setScanFailed((previous) => ({
+                                                ...previous,
+                                                [page.page]: false,
+                                            }));
+                                            setLoaded((previous) => ({
+                                                ...previous,
+                                                [page.page]: true,
+                                            }));
+                                            const box = page.blocks.find(
+                                                (block) => block.kind === "table",
+                                            )?.source_box;
+                                            const image = event.currentTarget;
+                                            const frame = scanViewport.current;
+                                            if (box && frame)
+                                                frame.scrollTop = Math.max(
+                                                    0,
+                                                    (((box[1] + box[3]) / 2) * image.clientWidth) /
+                                                        image.naturalWidth -
+                                                        frame.clientHeight / 2,
+                                                );
+                                        }}
+                                        className="h-auto max-w-none shrink-0"
+                                        style={{ width: "100%" }}
+                                    />
+                                    {selectedSource?.sourceBox && page.width && page.height && (
+                                        <svg
+                                            aria-label={`Источник ячейки ${selectedSource.address} на скане`}
+                                            className="pointer-events-none absolute inset-0 h-full w-full"
+                                            viewBox={`0 0 ${page.width} ${page.height}`}
+                                        >
+                                            <rect
+                                                data-source-region
+                                                x={selectedSource.sourceBox[0]}
+                                                y={selectedSource.sourceBox[1]}
+                                                width={
+                                                    selectedSource.sourceBox[2] -
+                                                    selectedSource.sourceBox[0]
+                                                }
+                                                height={
+                                                    selectedSource.sourceBox[3] -
+                                                    selectedSource.sourceBox[1]
+                                                }
+                                                fill="var(--accent)"
+                                                fillOpacity={0.12}
+                                                stroke="var(--accent)"
+                                                strokeWidth={2}
+                                                vectorEffect="non-scaling-stroke"
+                                            />
+                                        </svg>
+                                    )}
+                                </div>
                             </Card.Content>
                         </Card>
                         {showScan && (
@@ -522,8 +609,71 @@ export function PdfToDocxWorkspace({
                         <Card
                             className={`min-h-0 min-w-0 gap-0 overflow-hidden p-0 ${mobilePane === "cells" ? "flex" : "hidden lg:flex"}`}
                         >
-                            <Card.Header className="shrink-0 gap-1 px-3 py-2">
-                                <Card.Title>Распознанный лист · страница {page.page}</Card.Title>
+                            <Card.Header className="min-w-0 shrink-0 gap-1 px-3 py-2">
+                                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                                    <Card.Title>
+                                        <span className="min-[40rem]:hidden">
+                                            Страница {page.page}
+                                        </span>
+                                        <span className="hidden min-[40rem]:inline">
+                                            Распознанный лист · страница {page.page}
+                                        </span>
+                                    </Card.Title>
+                                    <Dropdown>
+                                        <Button
+                                            size="sm"
+                                            variant="secondary"
+                                            isDisabled={busy}
+                                            aria-label="Режим исправления текста"
+                                        >
+                                            Текст:{" "}
+                                            {textMode === "auto"
+                                                ? "автоматически"
+                                                : textMode === "suggest"
+                                                  ? "подсказки"
+                                                  : "без проверки"}
+                                        </Button>
+                                        <Dropdown.Popover>
+                                            <Dropdown.Menu
+                                                aria-label="Исправление OCR-текста"
+                                                selectedKeys={new Set([textMode])}
+                                                selectionMode="single"
+                                                onSelectionChange={(keys) => {
+                                                    if (keys === "all") return;
+                                                    const [key] = keys;
+                                                    if (
+                                                        key === "auto" ||
+                                                        key === "suggest" ||
+                                                        key === "off"
+                                                    )
+                                                        setTextMode(key);
+                                                }}
+                                            >
+                                                <Dropdown.Item id="auto" textValue="Автоматически">
+                                                    <Dropdown.ItemIndicator />
+                                                    Автоматически
+                                                </Dropdown.Item>
+                                                <Dropdown.Item
+                                                    id="suggest"
+                                                    textValue="Только подсказки"
+                                                >
+                                                    <Dropdown.ItemIndicator />
+                                                    Только подсказки
+                                                </Dropdown.Item>
+                                                <Dropdown.Item id="off" textValue="Без проверки">
+                                                    <Dropdown.ItemIndicator />
+                                                    Без проверки
+                                                </Dropdown.Item>
+                                            </Dropdown.Menu>
+                                        </Dropdown.Popover>
+                                    </Dropdown>
+                                </div>
+                                {!textCheck && (
+                                    <p className="text-muted text-xs">
+                                        Проверка текста отключена. Для включения выберите
+                                        «Автоматически» или «Только подсказки» в меню «Текст».
+                                    </p>
+                                )}
                                 {page.status !== "ready" && (
                                     <p role="alert" className="text-warning text-xs">
                                         Ошибка OCR: исправьте содержимое по скану и завершите ручную
@@ -550,6 +700,18 @@ export function PdfToDocxWorkspace({
                                         }))
                                     }
                                     onEditingChange={setEditingCell}
+                                    onSelectionChange={setSelectedSource}
+                                    spellingEnabled={textCheck}
+                                    autoCorrect={autoCorrect}
+                                    automaticPage={destination === "xlsx" && autoCorrect}
+                                    autoPatches={automaticPatches[page.page] ?? []}
+                                    onAutoPatchesChange={(patches) =>
+                                        setAutomaticPatches((previous) => ({
+                                            ...previous,
+                                            [page.page]: patches,
+                                        }))
+                                    }
+                                    sourceWords={page.words}
                                     onChange={(blocks) =>
                                         updatePage(pageIndex, { blocks, checked: false })
                                     }

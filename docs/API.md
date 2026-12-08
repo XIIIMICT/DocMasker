@@ -788,3 +788,20 @@ text-only XLSX exports are specified in [PDF conversion](PDF_TO_DOCX_MVP.md).
 The XLSX transport ZIP contains a separate source-bound pending-only handoff,
 never YAML keys embedded in the workbook. Existing format review/export remains
 authoritative for all masking and restoration decisions.
+
+The local next-build `POST /api/pdf-to-docx/spelling` helper accepts strict JSON
+`{text:string}` (at most 8,000 Unicode code points, 64 KiB streamed body). It is
+behind the existing authenticated BFF, CPU-pool bounded, `Cache-Control:no-store`,
+and uses a local fixed Hunspell dictionary. It returns advisory exact source
+`[start,end)` code-point ranges, original `word`, up to three `suggestions`,
+`obvious`, `reason`, counts and `limited`. The helper itself does not store or apply a response; the correction editor may
+apply protected finite-rule proposals according to its explicit text mode. No mask decision is accepted. Native timeout/dictionary failures are
+503 with the usual safe envelope; queue pressure remains 429. See
+[OCR text review](OCR_TEXT_REVIEW.md) for protections and finite batch rules.
+
+The same spelling helper also accepts `{texts:string[], obvious_only:true}` for
+PDF → Excel page automation: 1–64 cells, at most 8,000 code points in total and
+the same 64 KiB body limit. It returns `{reports:[...]}` in the exact input order,
+using the same protected finite rules without a native dictionary process.
+Unknown fields, oversized/empty batches and `obvious_only:false` are rejected.
+No page acknowledgement, masking decision or export is accepted by this helper.

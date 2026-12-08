@@ -1,0 +1,24 @@
+# Static technical vocabulary, reviewed in code; never populated from documents.
+снилс
+инн
+кпп
+бик
+ндс
+рф
+ооо
+пао
+ао
+ип
+гост
+тко
+фгуп
+муп
+руб
+коп
+тыс
+млн
+млрд
+ресурсно
+сметно
+дефектовка
+машиночас

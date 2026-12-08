@@ -163,6 +163,15 @@ deterministic and offline: no model downloads, no network.
 
 ## 4. Browser smoke and local Chrome
 
+OCR text/structure local checks: install native Hunspell for host-side backend
+tests (the app image and CI include it). Run `test_ocr_spelling.py` and
+`test_pdf_table_provenance.py` plus the converter/Word/XLSX regressions. The
+`ocr-text.smoke.spec.ts` scenarios require the same synthetic
+`PDF_TO_DOCX_ACCEPTANCE_FILE` as PDF conversion and temporary test entry. They
+verify draft-only proposals/batch preview, explicit save/cancel, source geometry,
+service failure, narrow/dark layout and actual corrected DOCX/XLSX bytes.
+See [OCR text review](OCR_TEXT_REVIEW.md) for private corpus replay commands.
+
 The `smoke` project needs a running stack (no auto-start):
 
 ```sh

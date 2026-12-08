@@ -46,3 +46,13 @@ modules and proposal transports are unchanged relative to the help baseline.
 
 Sender name/email was a separately requested preceding change; its scoped diff
 is kept apart from this help task. The help content describes that current form.
+
+
+## Release 0.5.0: OCR correction
+
+The guide's `ocr-text` section is backed by `pdf-to-docx-workspace.tsx`,
+`ocr-page-editor.tsx`, `ocr-auto-page.ts` and the existing spelling router.
+`e2e/ocr-text.smoke.spec.ts` verifies default modes, all-page independent cell
+patches, protected numbers, undo, actual DOCX/XLSX generation and source geometry.
+`test_ocr_spelling.py` verifies protected spans and bounded obvious-only batches.
+No claim is made that spelling proves table structure or scans every hidden part.
