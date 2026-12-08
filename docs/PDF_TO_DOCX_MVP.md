@@ -48,6 +48,15 @@ table cell addresses and rectangular merges match the generated workbook. Option
 Fallback text remains correctable in individual rows; it does not claim that an
 unresolved table structure was recovered.
 
+After explicit cell acceptance, select and center the next unreviewed cell in
+reading order, wrapping to earlier pending cells. Equal text remains independent
+by page/block/row/column. Covered merged cells are excluded. «Принять все на
+странице» marks only the current page's cells; it is disabled during an unsaved
+edit and never checks the whole-page acknowledgement or accepts masking proposals.
+Progress survives page/output navigation within the same draft and is cleared by
+a new source or analysis. It stays in browser component state, never in keys or
+the exported document.
+
 `corrected_pages` validates the same source SHA, analysis identity, ordered
 complete page/raster identities, explicit acknowledgements and bounded blocks
 for both builders. Outputs become new immutable sources for the existing

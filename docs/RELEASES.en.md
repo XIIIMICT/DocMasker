@@ -1,5 +1,14 @@
 # Kashtanka releases
 
+## 0.4.2 — 8 December 2026
+
+PDF-to-Word/Excel cell acceptance now selects and centers the next pending
+cell. A page-scoped bulk action reviews current cells without acknowledging
+the entire page or accepting any masking proposal. Equal values remain
+independent and merged covered cells are excluded. Review progress survives
+page navigation and resets for a new source or analysis. Bulk acceptance is
+disabled while an edit is unsaved. This release changes the frontend only.
+
 ## 0.4.1 — 8 December 2026
 
 PDF-to-Word/Excel correction now provides editable cells with explicit Replace,

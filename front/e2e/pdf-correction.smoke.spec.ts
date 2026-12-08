@@ -116,6 +116,12 @@ test("OCR cells: replace, cancel and accept preserve the generated Excel address
     await value.fill("0017");
     await page.getByRole("button", { name: "Принять", exact: true }).click();
     await expect(cell).toHaveText("0017");
+    await expect(cell).toHaveAttribute("data-reviewed", "true");
+    await expect(cell).toHaveAttribute("aria-pressed", "false");
+    await expect(
+        page.getByRole("button", { name: `Ячейка B${previousRows + 2}`, exact: true }),
+    ).toHaveAttribute("aria-pressed", "true");
+    await cell.click();
     await page
         .getByText(
             "Сверил всю страницу со сканом, исправил текст и проверил порядок чисел и столбцов",
@@ -171,6 +177,90 @@ test("OCR cells: replace, cancel and accept preserve the generated Excel address
         page.getByRole("heading", { name: "Профиль маскирования", exact: true }),
     ).toBeVisible();
 });
+
+for (const destination of ["Word", "Excel"] as const)
+    test(`${destination}: accept advances through OCR cells, bulk action stays page-local and progress survives navigation`, async ({
+        page,
+    }, info) => {
+        test.setTimeout(240000);
+        page.setDefaultTimeout(20000);
+        test.skip(!process.env.PDF_OCR_TWO_PAGE_FILE, "Set a synthetic two-page scan");
+        if (destination === "Word")
+            await page.getByRole("tab", { name: "Word + YAML", exact: true }).click();
+        const review = await upload(page, process.env.PDF_OCR_TWO_PAGE_FILE!);
+        expect(review.pages).toHaveLength(2);
+        const firstPage = review.pages[0];
+        const index = firstPage.blocks.findIndex((block: any) => block.kind === "table");
+        const before = firstPage.blocks
+            .slice(0, index)
+            .reduce(
+                (sum: number, block: any) =>
+                    sum + (block.kind === "table" ? block.rows.length + 1 : 1),
+                0,
+            );
+        const first = page.getByRole("button", { name: `Ячейка A${before + 1}`, exact: true });
+        const second = page.getByRole("button", { name: `Ячейка B${before + 1}`, exact: true });
+        const third = page.getByRole("button", { name: `Ячейка A${before + 2}`, exact: true });
+        await expect(first).toHaveAttribute("aria-pressed", "true");
+        const accept = page.getByRole("button", { name: "Принять", exact: true });
+        await accept.click();
+        await expect(first).toHaveAttribute("data-reviewed", "true");
+        await expect(second).toHaveAttribute("aria-pressed", "true");
+        await accept.click();
+        await expect(second).toHaveAttribute("data-reviewed", "true");
+        await expect(third).toHaveAttribute("aria-pressed", "true");
+        const original = firstPage.blocks[index].rows[1][0];
+        const value = page.getByRole("textbox", { name: "Значение ячейки OCR", exact: true });
+        await expect(value).toHaveValue(original);
+        await page.getByRole("button", { name: "Заменить", exact: true }).click();
+        await value.fill("0009");
+        const bulk = page.getByRole("button", { name: "Принять все на странице", exact: true });
+        await expect(bulk).toBeDisabled();
+        await page.getByRole("button", { name: "Отменить", exact: true }).click();
+        await expect(value).toHaveValue(original);
+        await expect(third).toHaveAttribute("data-reviewed", "false");
+        await bulk.click();
+        const count = page.getByRole("status").filter({ hasText: /^Проверено ячеек:/ });
+        const completed = await count.textContent();
+        const match = completed!.match(/(\d+) \/ (\d+)/)!;
+        expect(Number(match[1])).toBe(Number(match[2]));
+        await expect(bulk).toBeDisabled();
+        const acknowledgement = page.getByRole("checkbox");
+        await expect(acknowledgement).not.toBeChecked();
+        await expect(acknowledgement).toBeEnabled({ timeout: 30000 });
+        await page
+            .getByText(
+                "Сверил всю страницу со сканом, исправил текст и проверил порядок чисел и столбцов",
+                { exact: true },
+            )
+            .click();
+        await page.getByRole("button", { name: "Следующая", exact: true }).click();
+        await expect(count).toContainText("Проверено ячеек: 0 /");
+        await expect(acknowledgement).not.toBeChecked();
+        await page.getByRole("button", { name: "Предыдущая", exact: true }).click();
+        await expect(count).toHaveText(completed!);
+        await expect(acknowledgement).toBeChecked();
+        await page.getByRole("button", { name: "Следующая", exact: true }).click();
+        await bulk.click();
+        await expect(acknowledgement).not.toBeChecked();
+        const output = page.getByRole("button", {
+            name: `Создать ${destination} и перейти к проверке маскировки`,
+            exact: true,
+        });
+        await expect(output).toBeDisabled();
+        await expect(acknowledgement).toBeEnabled({ timeout: 30000 });
+        await page
+            .getByText(
+                "Сверил всю страницу со сканом, исправил текст и проверил порядок чисел и столбцов",
+                { exact: true },
+            )
+            .click();
+        await expect(output).toBeEnabled();
+        await page.screenshot({
+            path: info.outputPath("page-review-complete.png"),
+            fullPage: true,
+        });
+    });
 
 test("complex ruled public scan retains table columns instead of a wall of text", async ({
     page,

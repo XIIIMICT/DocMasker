@@ -634,6 +634,11 @@ Use explicit width breakpoints here: the application's sm/md tokens are zero.
 Correction, page acknowledgement and subsequent mask acceptance remain distinct.
 Conversion smoke tests await the successful conversion response before asserting
 the format-review handoff; network latency must not be mistaken for lost state.
+OCR cell acceptance advances to the next pending structural cell, including a
+wrap to earlier pending cells. Merged covered cells are not separate decisions.
+Keep page-local progress in the conversion workspace across page navigation;
+clear it for a new source/analysis. Bulk acceptance is page-scoped, disabled for
+unsaved edits, and never acknowledges the entire page or accepts masking.
 See `docs/PDF_TO_DOCX_MVP.md` for correction and layout limits.
 
 ## Operator selection profiles

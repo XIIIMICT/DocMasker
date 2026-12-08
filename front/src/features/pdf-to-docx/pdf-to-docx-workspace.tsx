@@ -60,6 +60,7 @@ export function PdfToDocxWorkspace({
     const profiles = useProfileSetup();
     const [pageIndex, setPageIndex] = useState(0);
     const [editingCell, setEditingCell] = useState(false);
+    const [reviewedCells, setReviewedCells] = useState<Record<number, string[]>>({});
     const [zoom, setZoom] = useState(100);
     const [showScan, setShowScan] = useState(true);
     const [scanShare, setScanShare] = useState(40);
@@ -82,6 +83,7 @@ export function PdfToDocxWorkspace({
         setReview(null);
         setPageIndex(0);
         setEditingCell(false);
+        setReviewedCells({});
         setZoom(100);
         setShowScan(true);
         setId("");
@@ -102,6 +104,7 @@ export function PdfToDocxWorkspace({
         const abort = new AbortController();
         controller.current = abort;
         setBusy(true);
+        setReviewedCells({});
         setError("");
         try {
             const form = new FormData();
@@ -539,6 +542,13 @@ export function PdfToDocxWorkspace({
                                     page={page.page}
                                     blocks={page.blocks}
                                     busy={busy}
+                                    reviewed={reviewedCells[page.page] ?? []}
+                                    onReviewedChange={(keys) =>
+                                        setReviewedCells((previous) => ({
+                                            ...previous,
+                                            [page.page]: keys,
+                                        }))
+                                    }
                                     onEditingChange={setEditingCell}
                                     onChange={(blocks) =>
                                         updatePage(pageIndex, { blocks, checked: false })

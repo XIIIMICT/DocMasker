@@ -3,70 +3,84 @@
 import { Button, Chip, Label, TextArea } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
 
-export type OcrBlock =
-    | { kind: "paragraph"; text: string }
-    | { kind: "table"; rows: string[][]; merges?: number[][]; source_box?: number[] };
-type Location = { block: number; row: number | null; column: number; address: string };
-
-function letter(column: number) {
-    return String.fromCharCode(65 + column);
-}
+import {
+    columnLetter as letter,
+    nextReviewCell,
+    reviewCells,
+    type OcrBlock,
+    type OcrCell,
+} from "./ocr-cell-review";
+export type { OcrBlock } from "./ocr-cell-review";
 
 /** Correct recognized cell text before the separate masking review. */
 export function OcrPageEditor({
     page,
     blocks,
     busy,
+    reviewed,
+    onReviewedChange,
     onChange,
     onEditingChange,
 }: {
     page: number;
     blocks: OcrBlock[];
     busy: boolean;
+    reviewed: string[];
+    onReviewedChange: (keys: string[]) => void;
     onChange: (blocks: OcrBlock[]) => void;
     onEditingChange: (editing: boolean) => void;
 }) {
-    const [selected, setSelected] = useState<Location | null>(null);
+    const [selected, setSelected] = useState<OcrCell | null>(null);
     const [draft, setDraft] = useState("");
     const [editing, setEditing] = useState(false);
-    const [accepted, setAccepted] = useState<Set<string>>(new Set());
+    const accepted = new Set(reviewed);
+    const source: OcrBlock[] = blocks.length ? blocks : [{ kind: "paragraph", text: "" }];
+    const cells = reviewCells(source);
+    const acceptedCount = cells.filter((cell) => accepted.has(cell.key)).length;
+    const complete = acceptedCount === cells.length;
     const input = useRef<HTMLTextAreaElement>(null);
     const grid = useRef<HTMLDivElement>(null);
     useEffect(() => {
         if (busy || selected || !blocks.length) return;
-        const tableIndex = blocks.findIndex((block) => block.kind === "table");
-        const blockIndex = tableIndex < 0 ? 0 : tableIndex;
-        const block = blocks[blockIndex];
-        const previousRows = blocks
-            .slice(0, blockIndex)
-            .reduce((total, item) => total + (item.kind === "table" ? item.rows.length + 1 : 1), 0);
-        setSelected({
-            block: blockIndex,
-            row: block.kind === "table" ? 0 : null,
-            column: 0,
-            address: `A${previousRows + 1}`,
+        const entries = reviewCells(blocks);
+        const checked = new Set(reviewed);
+        const first =
+            entries.find((cell) => cell.row !== null && !checked.has(cell.key)) ??
+            entries.find((cell) => !checked.has(cell.key)) ??
+            entries[0];
+        if (first) {
+            setSelected(first);
+            setDraft(first.value);
+        }
+    }, [blocks, busy, selected, reviewed]);
+    useEffect(() => {
+        if (!selected) return;
+        const frame = requestAnimationFrame(() => {
+            const panel = grid.current;
+            const target = panel?.querySelector<HTMLElement>(`[data-ocr-cell="${selected.key}"]`);
+            if (!panel || !target) return;
+            const bounds = panel.getBoundingClientRect();
+            const cell = target.getBoundingClientRect();
+            panel.scrollTop += cell.top - bounds.top - (panel.clientHeight - cell.height) / 2;
+            panel.scrollLeft += cell.left - bounds.left - (panel.clientWidth - cell.width) / 2;
         });
-        setDraft(block.kind === "table" ? block.rows[0][0] : block.text);
-        const target = grid.current?.querySelector<HTMLElement>("[data-ocr-table-start]");
-        if (target && grid.current)
-            grid.current.scrollTop +=
-                target.getBoundingClientRect().top - grid.current.getBoundingClientRect().top - 32;
-    }, [blocks, busy, selected]);
+        return () => cancelAnimationFrame(frame);
+    }, [selected?.key, page]);
     useEffect(() => {
         onEditingChange(editing);
         if (editing) input.current?.focus();
         return () => onEditingChange(false);
     }, [editing, onEditingChange]);
-    const source: OcrBlock[] = blocks.length ? blocks : [{ kind: "paragraph", text: "" }];
     const columns = Math.max(1, ...source.map((b) => (b.kind === "table" ? b.rows[0].length : 1)));
-    const key = (at: Location) => `${at.block}:${at.row}:${at.column}`;
-    function choose(at: Location, value: string) {
+    const key = (at: Pick<OcrCell, "block" | "row" | "column">) =>
+        `${at.block}:${at.row}:${at.column}`;
+    function choose(at: OcrCell, value: string) {
         if (editing) return;
         setSelected(at);
         setDraft(value);
     }
     function accept() {
-        if (!selected) return;
+        if (busy || !selected) return;
         const next = [...source];
         const block = source[selected.block];
         if (block.kind === "paragraph") next[selected.block] = { ...block, text: draft };
@@ -75,9 +89,19 @@ export function OcrPageEditor({
             rows[selected.row!][selected.column] = draft;
             next[selected.block] = { ...block, rows };
         }
-        onChange(next);
-        setAccepted((old) => new Set([...old, key(selected)]));
+        if (
+            draft !==
+            (block.kind === "paragraph" ? block.text : block.rows[selected.row!][selected.column])
+        )
+            onChange(next);
+        const checked = new Set([...reviewed, selected.key]);
+        onReviewedChange([...checked]);
         setEditing(false);
+        const following = nextReviewCell(reviewCells(next), selected.key, checked);
+        if (following) {
+            setSelected(following);
+            setDraft(following.value);
+        }
     }
     function cancel() {
         if (!selected) return;
@@ -97,7 +121,7 @@ export function OcrPageEditor({
                 <Label>
                     {selected ? `Ячейка ${selected.address}` : "Выберите ячейку в таблице"}
                 </Label>
-                {selected && accepted.has(key(selected)) && (
+                {selected && !editing && accepted.has(key(selected)) && (
                     <Chip size="sm" variant="soft">
                         Проверена
                     </Chip>
@@ -111,7 +135,11 @@ export function OcrPageEditor({
                     >
                         Заменить
                     </Button>
-                    <Button size="sm" isDisabled={busy || !selected} onPress={accept}>
+                    <Button
+                        size="sm"
+                        isDisabled={busy || !selected || (complete && !editing)}
+                        onPress={accept}
+                    >
                         Принять
                     </Button>
                     <Button
@@ -137,9 +165,30 @@ export function OcrPageEditor({
                     if (e.key === "Escape") cancel();
                 }}
             />
-            <p className="text-muted shrink-0 text-xs">
-                Здесь исправляется текст OCR. Проверка маскировки — на следующем этапе.
-            </p>
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-1">
+                <p className="text-muted text-xs" role="status">
+                    Проверено ячеек: {acceptedCount} / {cells.length}
+                </p>
+                <Button
+                    size="sm"
+                    variant="tertiary"
+                    aria-label="Принять все на странице"
+                    isDisabled={busy || editing || complete}
+                    onPress={() => onReviewedChange(cells.map((cell) => cell.key))}
+                >
+                    <span aria-hidden className="min-[40rem]:hidden">
+                        Принять все
+                    </span>
+                    <span aria-hidden className="hidden min-[40rem]:inline">
+                        Принять все на странице
+                    </span>
+                </Button>
+            </div>
+            {complete && (
+                <p role="status" className="sr-only">
+                    Ячейки проверены. Подтвердите сверку всей страницы ниже.
+                </p>
+            )}
             <div
                 ref={grid}
                 className="min-h-0 flex-1 overflow-auto"
@@ -195,11 +244,13 @@ export function OcrPageEditor({
                                                     : null;
                                             if (area && (area[0] !== rowIndex || area[1] !== col))
                                                 return null;
-                                            const at: Location = {
+                                            const at: OcrCell = {
                                                 block: blockIndex,
                                                 row: block.kind === "table" ? rowIndex : null,
                                                 column: col,
                                                 address: `${letter(col)}${start + rowIndex + 1}`,
+                                                key: `${blockIndex}:${block.kind === "table" ? rowIndex : null}:${col}`,
+                                                value: cell,
                                             };
                                             return (
                                                 <td
@@ -224,6 +275,10 @@ export function OcrPageEditor({
                                                         aria-label={`Ячейка ${at.address}`}
                                                         aria-pressed={
                                                             !!selected && key(selected) === key(at)
+                                                        }
+                                                        data-ocr-cell={at.key}
+                                                        data-reviewed={
+                                                            accepted.has(at.key) ? "true" : "false"
                                                         }
                                                         isDisabled={busy || editing}
                                                         className="h-auto min-h-8 w-full min-w-0 justify-start px-2 py-1 text-left font-normal whitespace-normal"
