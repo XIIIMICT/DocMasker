@@ -16,6 +16,12 @@ admission and the same native lock. The router prefix excludes `/api`.
 `xlsx.py` emits exact text and separate pending-only monetary hints validated
 against actual workbook bytes; never autoaccept them or change legacy detectors.
 
+`ruled_tables.py` and `refine.py` belong to this conversion adapter only. Keep
+cell re-reading within the original page deadline and native limits. Preserve
+the conservative line fallback when a grid cannot be proved. The editor's row
+addresses must match `xlsx.py`, including paragraph/table spacing; optional
+source boxes are navigation hints, never export or masking coordinates.
+
 Run the converter, converter-jobs and XLSX-builder tests, existing job/Word
 regressions, Ruff and ty. Job integration uses a disposable PostgreSQL only.
 Acceptance artifacts belong outside Git.

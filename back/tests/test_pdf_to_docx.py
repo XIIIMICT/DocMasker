@@ -99,12 +99,43 @@ def test_complete_ruled_grid_and_ambiguous_fallback():
     ]
     blocks, warnings = reconstruct(words, image)
     assert not warnings
-    assert blocks == [{"kind": "table", "rows": [["Количество", "Цена, руб."], ["2", "1250"]]}]
+    assert blocks == [
+        {"kind": "table", "source_box": [100, 200, 900, 800], "rows": [["Количество", "Цена, руб."], ["2", "1250"]]}
+    ]
     draw.rectangle((495, 400, 505, 600), fill="white")
     blocks, warnings = reconstruct(words, image)
     assert warnings
     assert all(block["kind"] == "paragraph" for block in blocks)
     assert "1250" in " ".join(block["text"] for block in blocks)
+
+
+def test_short_estimate_table_keeps_columns_and_merged_heading():
+    image = Image.new("RGB", (1000, 1400), "white")
+    draw = ImageDraw.Draw(image)
+    for x in (100, 400, 900):
+        draw.line((x, 900, x, 1200), fill="black", width=3)
+    draw.line((650, 1000, 650, 1200), fill="black", width=3)
+    for y in (900, 1100, 1200):
+        draw.line((100, y, 900, y), fill="black", width=3)
+    draw.line((400, 1000, 900, 1000), fill="black", width=3)
+    words = [
+        Word("Наименование", 120, 950, 200, 25),
+        Word("Стоимость, руб.", 470, 930, 300, 25),
+        Word("Цена", 430, 1030, 100, 25),
+        Word("Итого", 690, 1030, 100, 25),
+        Word("Позиция А", 120, 1130, 180, 25),
+        Word("1250", 430, 1130, 80, 25),
+        Word("2500", 690, 1130, 80, 25),
+    ]
+    blocks, _ = reconstruct(words, image)
+    assert len(blocks) == 1
+    assert blocks[0]["kind"] == "table"
+    assert blocks[0]["rows"] == [
+        ["Наименование", "Стоимость, руб.", ""],
+        ["", "Цена", "Итого"],
+        ["Позиция А", "1250", "2500"],
+    ]
+    assert sorted(blocks[0]["merges"]) == [[0, 0, 1, 0], [0, 1, 0, 2]]
 
 
 def test_failed_ocr_remains_visible_and_requires_acknowledgement(tmp_path, monkeypatch):

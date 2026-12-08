@@ -155,3 +155,11 @@ reports a nonzero bounding box.
 The duplicate step-3 `Create another variant` button has been removed from
 Word and Excel. Use the existing upper `Изменить профиль` action for the same
 original; `Выбрать другой файл` loads a different source.
+
+## Compact profile workspace
+
+The profile screen is centered at a maximum of 72rem. Purpose cards and settings
+scroll within the body when space is constrained; Back and Analyze stay outside
+that scrolling region. Long filenames are truncated with their full title.
+`profile-density.smoke.spec.ts` covers Word, Excel and PDF at desktop, laptop
+and phone dimensions. This layout does not alter profile categories or decisions.

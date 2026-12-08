@@ -38,6 +38,42 @@ def test_xlsx_preserves_text_zeros_and_never_executes_formulas(tmp_path):
     assert workbook.active["B4"].value == "12345678901234567890"
 
 
+def test_xlsx_keeps_recognized_header_merges_and_cell_addresses(tmp_path):
+    request = bound_review(
+        tmp_path,
+        [
+            {
+                "kind": "table",
+                "rows": [["Стоимость, руб.", ""], ["Цена", "Итого"], ["001250", "2500"]],
+                "merges": [[0, 0, 0, 1]],
+            }
+        ],
+    )
+    book = load_workbook(io.BytesIO(create_xlsx(tmp_path, request)))
+    assert str(next(iter(book.active.merged_cells.ranges))) == "A1:B1"
+    assert book.active["A3"].value == "001250"
+    assert book.active["B3"].value == "2500"
+    assert book.active["A3"].data_type == "s"
+    assert book.active["B3"].alignment.wrap_text is True
+
+
+@pytest.mark.parametrize(
+    "merges", [None, "A1:B1", [[True, 0, 0, 1]], [[0, 0, 2, 1]], [[0, 0, 0, 1], [0, 0, 0, 1]], [[0, 0, 0, 0]]]
+)
+def test_invalid_or_overlapping_header_merges_are_rejected(tmp_path, merges):
+    request = bound_review(tmp_path, [{"kind": "table", "rows": [["Текст", ""], ["0012", "1250"]], "merges": merges}])
+    with pytest.raises(PdfReviewError, match="pdf_invalid_table"):
+        create_xlsx(tmp_path, request)
+
+
+def test_merge_cannot_hide_a_nonempty_cell(tmp_path):
+    request = bound_review(
+        tmp_path, [{"kind": "table", "rows": [["Текст", "Исходное значение"]], "merges": [[0, 0, 0, 1]]}]
+    )
+    with pytest.raises(PdfReviewError, match="pdf_invalid_table"):
+        create_xlsx(tmp_path, request)
+
+
 def test_existing_xlsx_reviewer_does_not_infer_pure_numeric_text_price(tmp_path):
     request = bound_review(tmp_path, [{"kind": "table", "rows": [["Цена, руб.", "Количество"], ["1250", "20"]]}])
     source = create_xlsx(tmp_path, request)

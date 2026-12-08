@@ -3,6 +3,7 @@
 import hashlib
 import json
 import math
+import time
 from pathlib import Path
 
 import numpy as np
@@ -15,8 +16,9 @@ from src.pdf_ocr.runtime import digest
 from src.pdf_ocr.tesseract import recognize
 
 from .layout import reconstruct
+from .refine import refine_cells
 
-VERSION = "pdf-to-docx-v2"
+VERSION = "pdf-to-docx-v4"
 MAX_EDIT_BYTES = 2 * 1024**2
 
 
@@ -62,10 +64,12 @@ def analyze(folder: Path) -> None:
                 image.save(raster)
                 blocks, warnings, state = [], [], "ready"
                 try:
+                    started = time.monotonic()
                     words = recognize(image, raster)
                     if not words and float((np.asarray(image.convert("L")) < 180).mean()) > 0.0005:
                         msg = "pdf_unreadable_page"
                         raise PdfReviewError(msg)  # noqa: TRY301 - page-local failure must remain unchecked
+                    words = refine_cells(words, image, started)
                     blocks, warnings = reconstruct(words, image)
                 except Exception:  # noqa: BLE001 - page stays visibly unchecked, native errors are private
                     state = "error"
@@ -149,7 +153,30 @@ def corrected_pages(folder: Path, request: dict) -> list[dict]:
             ):
                 msg = "pdf_invalid_table"
                 raise PdfReviewError(msg)
+            validated_merges(block)
     return pages
+
+
+def validated_merges(block: dict) -> list[list[int]]:
+    """Reject overlapping, out-of-bounds or content-hiding table merges."""
+    merges = block.get("merges", [])
+    values = block["rows"]
+    msg = "pdf_invalid_table"
+    if not isinstance(merges, list) or len(merges) > 1500:
+        raise PdfReviewError(msg)
+    occupied = set()
+    for area in merges:
+        if not isinstance(area, list) or len(area) != 4 or any(type(n) is not int for n in area):
+            raise PdfReviewError(msg)
+        a, b, c, d = area
+        if not 0 <= a <= c < len(values) or not 0 <= b <= d < len(values[0]) or (a == c and b == d):
+            raise PdfReviewError(msg)
+        for row in range(a, c + 1):
+            for col in range(b, d + 1):
+                if (row, col) in occupied or ((row, col) != (a, b) and values[row][col]):
+                    raise PdfReviewError(msg)
+                occupied.add((row, col))
+    return merges
 
 
 def create_docx(folder: Path, request: dict) -> bytes:
@@ -170,6 +197,8 @@ def create_docx(folder: Path, request: dict) -> bytes:
                 for row_index, row in enumerate(table_rows):
                     for col_index, text in enumerate(row):
                         table.cell(row_index, col_index).text = text
+                for a, b, c, d in validated_merges(block):
+                    table.cell(a, b).merge(table.cell(c, d))
     stream = io.BytesIO()
     document.save(stream)
     return stream.getvalue()

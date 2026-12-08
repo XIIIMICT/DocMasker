@@ -7,11 +7,13 @@ from pathlib import Path
 
 from openpyxl import Workbook, load_workbook
 from openpyxl.cell.cell import Cell
+from openpyxl.styles import Alignment
+from openpyxl.utils import get_column_letter
 
 from src.masking.xlsx_manual_money import ManualMoneySelection, manual_money_candidate
 from src.pdf_ocr.limits import PdfReviewError
 
-from .service import corrected_pages
+from .service import corrected_pages, validated_merges
 
 
 def _text(cell: Cell, value: str) -> None:
@@ -36,11 +38,16 @@ def create_xlsx(folder: Path, request: dict) -> bytes:
             if block["kind"] == "paragraph":
                 _text(sheet.cell(row_index, 1), block["text"])
                 row_index += 1
-            else:
-                for row in block["rows"]:
-                    for column, value in enumerate(row, start=1):
-                        _text(sheet.cell(row_index, column), value)
-                    row_index += 1
+                continue
+            start = row_index
+            for row in block["rows"]:
+                for column, value in enumerate(row, start=1):
+                    _text(sheet.cell(row_index, column), value)
+                    sheet.cell(row_index, column).alignment = Alignment(wrap_text=True, vertical="top")
+                    sheet.column_dimensions[get_column_letter(column)].width = 22
+                row_index += 1
+            for a, b, c, d in validated_merges(block):
+                sheet.merge_cells(start_row=start + a, start_column=b + 1, end_row=start + c, end_column=d + 1)
             row_index += 1
         sheet.column_dimensions["A"].width = 45
         sheet.freeze_panes = "A1"
@@ -62,7 +69,7 @@ def pending_money_hints(source: bytes, pages: list[dict]) -> dict:
         row_index = 1
         for block in page["blocks"]:
             if block["kind"] == "paragraph":
-                row_index += 2
+                row_index += 1
                 continue
             table_rows = block["rows"]
             for column, heading in enumerate(table_rows[0], start=1):

@@ -1,5 +1,7 @@
 # Scanned PDF to editable Word and Excel
 
+Russian operator notes: [PDF_TO_DOCX_MVP.ru.md](PDF_TO_DOCX_MVP.ru.md).
+
 Unreleased local MVP, baseline `27bcaab1c9556d47f98312d10508f21e73570eaf`.
 OCR is only the input stage; existing Word/Excel review owns masking and keys.
 The original PDF is never modified. No cloud OCR, LLM or embedded PDF text is used.
@@ -12,12 +14,38 @@ page's acknowledgement. OCR failure remains visible and unchecked with an
 empty editor; it requires explicit correction/acknowledgement. Intentionally
 empty corrected pages also require acknowledgement. Page order is preserved.
 
-Only a single fully ruled rectangular grid with continuous borders and no
-crossing word boxes is reconstructed as a table. Ambiguous/partial/merged grids
-fall back to readable lines with an explicit warning. Complex columns,
+The local correction update reconstructs a single bounded ruled grid, including
+rectangular merged headings when its separators are unambiguous. Verified cell
+crops may be re-read within the original page OCR time/pixel budget when word
+boxes cross separators. Remaining ambiguous or broken grids fall back to readable
+lines with an explicit warning. Complex columns,
 multiple tables, signatures/images and arbitrary Word formatting fidelity are
 unsupported. Paragraphs are reconstructed as OCR lines, not semantic paragraphs.
 The operator must check numbers, roles and reading order against the scan.
+
+## Correction workspace (local update)
+
+The scan and recognized cells share the available workspace height. The compact
+confirmation footer stays visible and does not take spare height from the editor.
+On desktop, drag the separator to change the scan/editor width (30–70%); keyboard
+Left/Right changes it by two points and Home/End selects a bound. Each pane scrolls
+independently. Narrow screens switch between scan and cells without losing edits.
+Only layout uses a custom separator; cards, cell actions and inputs remain the
+installed HeroUI components with theme tokens.
+
+Select a cell, choose «Заменить», edit its text and choose «Принять» or «Отменить».
+The first table cell is initially selected without accepting it. Uncommitted edits
+block page acknowledgement/conversion. A correction invalidates that page's prior
+acknowledgement. Only after inspecting and acknowledging every page can the user
+create Word/Excel and enter the existing separate masking review. A failed raster
+load explicitly disables page acknowledgement and offers a retry; recognized text
+remains editable. No disabled button silently means OCR correction was accepted.
+
+The editor and XLSX use consecutive paragraph rows and one blank row after a table;
+table cell addresses and rectangular merges match the generated workbook. Optional
+`source_box` is only a raster navigation hint, never a masking/export coordinate.
+Fallback text remains correctable in individual rows; it does not claim that an
+unresolved table structure was recovered.
 
 `corrected_pages` validates the same source SHA, analysis identity, ordered
 complete page/raster identities, explicit acknowledgements and bounded blocks

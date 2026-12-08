@@ -6,6 +6,8 @@ from PIL import Image
 from src.pdf_ocr.money import rows
 lazy from src.pdf_ocr.geometry import Word
 
+from .ruled_tables import reconstruct_ruled
+
 
 def _lines(values: np.ndarray) -> list[int]:
     groups: list[list[int]] = []
@@ -55,6 +57,7 @@ def reconstruct(words: list[Word], image: Image.Image) -> tuple[list[dict], list
             blocks.append(
                 {
                     "kind": "table",
+                    "source_box": [xs[0], ys[0], xs[-1], ys[-1]],
                     "rows": [
                         ["\n".join(" ".join(w.text for w in line) for line in rows(cell)) for cell in row]
                         for row in cells
@@ -67,6 +70,9 @@ def reconstruct(words: list[Word], image: Image.Image) -> tuple[list[dict], list
                 if line[0].center[1] >= ys[-1]
             )
             return blocks, warnings
+    ruled = reconstruct_ruled(words, image)
+    if ruled is not None:
+        return ruled, []
     if xs or ys:
         warnings.append(
             "Структура таблицы неоднозначна: строки оставлены текстом. Проверьте столбцы, числа и роли по скану."
