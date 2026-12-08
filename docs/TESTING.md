@@ -364,8 +364,11 @@ For a remote service, await actual PDF export readiness before starting the
 next analysis. The synthetic download assertion allows 30 seconds; closing a
 test browser while export is still running is not proof of native cancellation
 and can leave the shared processing slot busy for the next scenario.
+The profile conversion regression awaits the actual successful DOCX/XLSX
+conversion response (bounded at 60 seconds) before asserting the next screen.
+Do not use the default five-second UI assertion as a conversion deadline.
 
-### Local operator profiles (unreleased)
+### Operator profile regressions
 
 See [the profile contract](MASKING_PROFILES.md). New cases are in
 `back/tests/test_masking_profiles.py`, `front/src/features/masking-profiles/*.test.ts`

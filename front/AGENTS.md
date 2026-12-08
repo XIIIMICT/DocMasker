@@ -632,6 +632,8 @@ Working panes consume remaining height; the page confirmation footer never grows
 to fill the workspace. On narrow screens retain both drafts behind pane buttons.
 Use explicit width breakpoints here: the application's sm/md tokens are zero.
 Correction, page acknowledgement and subsequent mask acceptance remain distinct.
+Conversion smoke tests await the successful conversion response before asserting
+the format-review handoff; network latency must not be mistaken for lost state.
 See `docs/PDF_TO_DOCX_MVP.md` for correction and layout limits.
 
 ## Operator selection profiles

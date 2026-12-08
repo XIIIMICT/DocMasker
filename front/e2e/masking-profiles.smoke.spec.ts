@@ -279,12 +279,21 @@ for (const kind of ["docx", "xlsx"] as const)
         await expect(ack).toBeVisible({ timeout: 90000 });
         await expect(page.getByRole("checkbox")).toBeEnabled();
         await ack.click();
+        const conversion = page.waitForResponse(
+            (response) =>
+                response.request().method() === "POST" &&
+                new RegExp(`/api/pdf-to-docx/[^/]+/${kind}$`).test(
+                    new URL(response.url()).pathname,
+                ),
+            { timeout: 60000 },
+        );
         await page
             .getByRole("button", {
                 name: `Создать ${kind === "docx" ? "Word" : "Excel"} и перейти к проверке маскировки`,
                 exact: true,
             })
             .click();
+        expect((await conversion).ok()).toBe(true);
         await expect(
             page.getByRole("heading", { name: "Профиль маскирования", exact: true }),
         ).toBeVisible();

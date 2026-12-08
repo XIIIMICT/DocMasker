@@ -2,7 +2,8 @@
 
 Russian operator notes: [PDF_TO_DOCX_MVP.ru.md](PDF_TO_DOCX_MVP.ru.md).
 
-Unreleased local MVP, baseline `27bcaab1c9556d47f98312d10508f21e73570eaf`.
+The compact correction workspace shipped in 0.4.1 on 8 December 2026.
+Initial isolated implementation baseline: `27bcaab1c9556d47f98312d10508f21e73570eaf`.
 OCR is only the input stage; existing Word/Excel review owns masking and keys.
 The original PDF is never modified. No cloud OCR, LLM or embedded PDF text is used.
 
@@ -14,7 +15,7 @@ page's acknowledgement. OCR failure remains visible and unchecked with an
 empty editor; it requires explicit correction/acknowledgement. Intentionally
 empty corrected pages also require acknowledgement. Page order is preserved.
 
-The local correction update reconstructs a single bounded ruled grid, including
+The correction adapter reconstructs a single bounded ruled grid, including
 rectangular merged headings when its separators are unambiguous. Verified cell
 crops may be re-read within the original page OCR time/pixel budget when word
 boxes cross separators. Remaining ambiguous or broken grids fall back to readable
@@ -23,7 +24,7 @@ multiple tables, signatures/images and arbitrary Word formatting fidelity are
 unsupported. Paragraphs are reconstructed as OCR lines, not semantic paragraphs.
 The operator must check numbers, roles and reading order against the scan.
 
-## Correction workspace (local update)
+## Correction workspace (0.4.1)
 
 The scan and recognized cells share the available workspace height. The compact
 confirmation footer stays visible and does not take spare height from the editor.
@@ -187,7 +188,8 @@ the original text types. Browser smoke uses real durable API/worker/Tesseract
 for DOCX and XLSX, and a mocked job response only for the cancellation UI test.
 
 Use separate loopback ports/spool and disposable DB only. Never change shared
-Docker services or root `.env`. No commit/push/deployment is part of this work.
+Docker services or root `.env` for isolated acceptance runs. Deployment follows
+the repository release process and requires maintainer authorization.
 Earlier standalone evidence and new durable checks are retained in the external
 handoff report; unchanged shared OCR/job prerequisites are separated from the
 converter task and small parent integration patch.
