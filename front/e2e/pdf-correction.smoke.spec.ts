@@ -28,6 +28,7 @@ async function upload(page: import("@playwright/test").Page, path: string) {
     });
     const metadata = page.waitForResponse(
         (r) => r.ok() && /^\/api\/pdf-to-docx\/[^/]+$/.test(new URL(r.url()).pathname),
+        { timeout: 120000 },
     );
     let response: import("@playwright/test").Response | undefined;
     for (let attempt = 0; attempt < 30; attempt++) {

@@ -367,6 +367,10 @@ and can leave the shared processing slot busy for the next scenario.
 The profile conversion regression awaits the actual successful DOCX/XLSX
 conversion response (bounded at 60 seconds) before asserting the next screen.
 Do not use the default five-second UI assertion as a conversion deadline.
+The OCR cell-review navigation smoke uses a synthetic `PDF_OCR_TWO_PAGE_FILE`
+and checks sequential acceptance, page-scoped bulk review and preserved progress
+in both destinations. Its metadata wait has a separate 120-second recognition
+budget; ordinary UI actions remain bounded at 20 seconds.
 
 ### Operator profile regressions
 
