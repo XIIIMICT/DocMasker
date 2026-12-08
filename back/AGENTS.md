@@ -78,3 +78,14 @@ bot tokens, OIDC credentials, webhook payloads, Telegram IDs or usernames.
 
 When behavior changes, update the matching area guide and `docs/` file in the
 same change; keep each fact in exactly one home.
+
+## Scanned PDF review
+
+`src/pdf_ocr/` is the isolated raster OCR area; its local MVP contract, engine
+benchmark and explicit limits live in `docs/PDF_OCR_MVP.md`. Never route PDF
+through the DOCX/XLSX mask/key services. Native OCR/PDFium runs in a monitored
+child process, not on the API event loop. Keep the synthetic fault executable
+in local test configuration only; never expose an HTTP failure-injection flag.
+`src/pdf_to_docx/` converts corrected OCR blocks into a new DOCX or text-only
+XLSX source, then hands it to existing format review. Its durable contract and
+pending-only workbook hints live in `docs/PDF_TO_DOCX_MVP.md`.

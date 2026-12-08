@@ -41,3 +41,18 @@ button state.
 Use «Инструкция» for help; the Info button and timed mode banner are removed.
 Money cards retain operational values and warnings without raw Excel format
 codes, IDs or locale diagnostics.
+
+The experimental **PDF · скан** mode (0.3.0) offers the Word type catalogue
+(amounts off by default), detects selected types over recognized text and
+supports independent review and manual pixel masks. It exports a fresh PDF.
+Redaction is **irreversible**: no YAML or recovery. Keep your original if you
+need the source version. Failed OCR pages require explicit manual review.
+See [the PDF MVP contract and limits](PDF_OCR_MVP.md).
+
+Inside PDF choose **Word + YAML** or **Excel + YAML** to correct recognized
+text/simple tables, acknowledge every page and enter the existing full type
+picker and format review. Keys restore the corrected new document, never the
+original scan/layout. OCR-generated Excel retains text values, never formulas;
+unambiguous integer prices under supported ruble headings become pending
+source-bound hints only when amounts are selected. Other missed values require
+manual assignment. See [the conversion contract](PDF_TO_DOCX_MVP.md).

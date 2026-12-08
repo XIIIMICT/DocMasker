@@ -132,6 +132,9 @@ class JobRepository:
         now = _now()
         attached_id: str | None = None
         with self._session() as session, session.begin():
+            if kind in ("review_pdf", "review_pdf_docx"):
+                # Serialize PDF admission across API processes, not a local mutex.
+                session.execute(select(func.pg_advisory_xact_lock(72418501)))
             existing = session.execute(
                 select(jobs.c.id)
                 .where(
@@ -144,6 +147,17 @@ class JobRepository:
             if existing is not None:
                 attached_id = str(existing)
             else:
+                if kind in ("review_pdf", "review_pdf_docx"):
+                    pdf_active = session.execute(
+                        select(func.count())
+                        .select_from(jobs)
+                        .where(
+                            jobs.c.kind.in_(("review_pdf", "review_pdf_docx")),
+                            jobs.c.status.in_(("staging", "queued", "running", "cancelling")),
+                        )
+                    ).scalar_one()
+                    if pdf_active:
+                        raise JobQueueFullError("Обработка PDF уже выполняется. Повторите позже.")
                 active = session.execute(
                     select(func.count())
                     .select_from(jobs)

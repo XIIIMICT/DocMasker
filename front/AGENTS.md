@@ -605,3 +605,22 @@ for matching-source review refreshes. See `docs/XLSX_MONEY_EXPORT.md`.
 The Excel step-2 section switch pulses only the active button label through
 `aria-pressed`. Keep the HeroUI surface unchanged and honor reduced-motion
 preferences. See `docs/USER_GUIDE.ru.md`.
+
+## Scanned PDF MVP (0.3.0)
+
+`features/pdf-ocr/` owns page-local raster review. Keep it separate from Word
+and Excel decisions/keys. Reuse job polling, HeroUI surfaces and review quality
+statistics; fetch canonical pages on demand. A region edit is pending, zoom
+never changes source coordinates, and failed pages require explicit manual
+completion. Do not add recovery or a text search layer. See
+`docs/PDF_OCR_MVP.md` and `docs/PDF_OCR_MVP.ru.md` for the release contract.
+
+`features/pdf-to-docx/` owns correction of OCR blocks and creates a new DOCX or
+text-only XLSX File. The common PDF hub keeps this panel mounted across output
+changes and hands it to existing format review via `importMaskingFile`, which
+must preserve the separate demasking draft. PDF-imported Excel may merge only
+source-bound pending monetary hints after ordinary analysis with amounts
+selected; exports remain server-validated. See `docs/PDF_TO_DOCX_MVP.md`.
+PDF region review reuses the accepted-proposal stack; after a decision, raise
+the next pending card and center its canonical source region, including pages
+loaded asynchronously. Do not scroll the whole application to do this.

@@ -11,7 +11,7 @@ export function ReviewTypePicker({
     value,
     onChange,
 }: {
-    format: "docx" | "xlsx";
+    format: "docx" | "xlsx" | "pdf";
     value: string[] | undefined;
     onChange: (labels: string[]) => void;
 }) {
@@ -19,7 +19,10 @@ export function ReviewTypePicker({
     const [error, setError] = useState<string | null>(null);
     useEffect(() => {
         const controller = new AbortController();
-        void fetch(`/api/review-types?format=${format}`, { signal: controller.signal })
+        void fetch(
+            format === "pdf" ? "/api/pdf-review-types" : `/api/review-types?format=${format}`,
+            { signal: controller.signal },
+        )
             .then(async (response) => {
                 if (!response.ok) throw new Error("Не удалось загрузить доступные типы данных.");
                 return response.json() as Promise<ReviewTypeCatalogue>;

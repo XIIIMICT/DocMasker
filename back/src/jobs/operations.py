@@ -84,6 +84,37 @@ def execute(
             raise JobExecutionError("artifact_io", retryable=True) from error
 
     kind = safe_read("kind").decode("utf-8")
+    if kind == "review_pdf_docx":
+        from src.pdf_to_docx.jobs import execute as execute_pdf_docx
+
+        return execute_pdf_docx(store, job_id, progress=progress, checkpoint=check)
+
+    if kind == "review_pdf":
+        import tempfile
+
+        from src.pdf_ocr.isolated import run
+        from src.pdf_ocr.limits import MAX_ARTIFACT_BYTES, PdfReviewError
+
+        with tempfile.TemporaryDirectory(prefix=".pdf-review-", dir=store.path_for(job_id, "input").parent) as temp:
+            folder = Path(temp)
+            (folder / "options.json").write_bytes(safe_read("keys"))
+            try:
+                run(
+                    "analyze",
+                    folder,
+                    source=store.path_for(job_id, "input"),
+                    progress=lambda value: progress("detection", value),
+                    checkpoint=check,
+                )
+            except PdfReviewError as error:
+                raise JobExecutionError(error.code, retryable=error.code == "pdf_busy") from error
+            files = [p for p in folder.iterdir() if p.name == "review.json" or p.name.endswith(".png")]
+            if sum(p.stat().st_size for p in files) > MAX_ARTIFACT_BYTES:
+                raise JobExecutionError("pdf_artifact_limit")
+            check()
+            progress("archive", 95)
+            return {p.name: p.read_bytes() for p in files}
+
     masker = get_masker()
 
     progress("validation", 10)

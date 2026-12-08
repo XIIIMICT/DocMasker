@@ -1,13 +1,19 @@
 "use client";
 
 import { Tabs } from "@heroui/react";
-import { PageEdit, Table2Columns } from "iconoir-react";
+import { Page, PageEdit, Table2Columns } from "iconoir-react";
 import { useState } from "react";
 
 import { DocxReviewWorkspace } from "@/features/masking/docx-review-workspace";
 import { ACCEPTED_EXTENSIONS, fileKind, XLSX_MIME } from "@/features/masking/types";
 import { useMaskerWorkflow } from "@/features/masking/use-masker-workflow";
 import { XlsxReviewWorkspace } from "@/features/masking/xlsx-review-workspace";
+import { PdfEntry, type PdfDestination } from "@/features/pdf-ocr/entry";
+import { PdfWorkspace } from "@/features/pdf-ocr/workspace";
+import {
+    PdfToDocxWorkspace,
+    type PdfImportContext,
+} from "@/features/pdf-to-docx/pdf-to-docx-workspace";
 import { Brand } from "@/shared/ui/brand";
 import {
     DemaskInputPane,
@@ -21,18 +27,34 @@ import { WelcomeGuide } from "@/shared/ui/welcome-guide";
 
 export function MaskerPage({ supportMail }: { supportMail: string }) {
     const w = useMaskerWorkflow();
-    const [documentFormat, setDocumentFormat] = useState<"word" | "excel">("word");
+    const [documentFormat, setDocumentFormat] = useState<"word" | "excel" | "pdf">("word");
+    const [pdfDestination, setPdfDestination] = useState<PdfDestination>("pdf");
+    const [pdfFile, setPdfFile] = useState<File | null>(null);
+    const [pdfImport, setPdfImport] = useState<{ file: File; context?: PdfImportContext } | null>(
+        null,
+    );
     const selectedKind = w.selectedFile ? fileKind(w.selectedFile) : null;
     const shownFormat =
-        selectedKind === "xlsx" ? "excel" : selectedKind === "docx" ? "word" : documentFormat;
-    function chooseDocumentFormat(next: "word" | "excel") {
+        w.inMaskMode && (pdfFile || documentFormat === "pdf")
+            ? "pdf"
+            : selectedKind === "xlsx"
+              ? "excel"
+              : selectedKind === "docx"
+                ? "word"
+                : documentFormat === "pdf"
+                  ? "word"
+                  : documentFormat;
+    function chooseDocumentFormat(next: "word" | "excel" | "pdf") {
         setDocumentFormat(next);
+        if (w.inMaskMode) setPdfFile(null);
         if (w.selectedFile && fileKind(w.selectedFile) !== (next === "excel" ? "xlsx" : "docx")) {
             w.update({ selectedFile: null, docxReview: null, restoredFile: null, error: null });
         }
         if (w.fileInputRef.current) w.fileInputRef.current.value = "";
     }
     function chooseAnotherFile() {
+        setPdfFile(null);
+        setPdfImport(null);
         w.onReviewExit();
         setDocumentFormat("word");
     }
@@ -41,12 +63,14 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
     const reviewActive = reviewState !== null && reviewFile !== null;
     const xlsxFile = w.maskingFile && fileKind(w.maskingFile) === "xlsx" ? w.maskingFile : null;
     const xlsxActive = w.inMaskMode && xlsxFile !== null;
-    const inReview = reviewActive || xlsxActive;
+    const pdfActive = w.inMaskMode && shownFormat === "pdf" && pdfFile !== null;
+    const pdfShown = w.inMaskMode && shownFormat === "pdf";
+    const inReview = reviewActive || xlsxActive || pdfActive;
 
     return (
         <div className="app-shell">
             <header
-                className={`app-header shrink-0 ${inReview ? "app-header--review" : "app-header--upload"}${xlsxActive ? " app-header--xlsx" : ""}`}
+                className={`app-header shrink-0 ${inReview ? "app-header--review" : "app-header--upload"}${xlsxActive ? " app-header--xlsx" : ""}${pdfActive ? " app-header--pdf" : ""}`}
             >
                 <Brand mode={w.mode} onModeChange={w.onModeChange} />
                 <WelcomeGuide />
@@ -55,7 +79,8 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                         className="shrink-0"
                         selectedKey={shownFormat}
                         onSelectionChange={(key) => {
-                            if (key === "word" || key === "excel") chooseDocumentFormat(key);
+                            if (key === "word" || key === "excel" || key === "pdf")
+                                chooseDocumentFormat(key);
                         }}
                     >
                         <Tabs.ListContainer>
@@ -85,6 +110,18 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                     </span>
                                     <Tabs.Indicator />
                                 </Tabs.Tab>
+                                {w.inMaskMode ? (
+                                    <Tabs.Tab
+                                        id="pdf"
+                                        className="gap-2 whitespace-nowrap max-[40rem]:px-2.5"
+                                    >
+                                        <Page className="text-accent size-5 shrink-0" aria-hidden />
+                                        <span>
+                                            PDF<span className="max-[40rem]:sr-only"> · скан</span>
+                                        </span>
+                                        <Tabs.Indicator />
+                                    </Tabs.Tab>
+                                ) : null}
                             </Tabs.List>
                         </Tabs.ListContainer>
                     </Tabs>
@@ -115,6 +152,15 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                         </span>
                     </div>
                 ) : null}
+                {pdfActive && pdfFile ? (
+                    <div className="app-header__review-file">
+                        <Page className="size-5 shrink-0" aria-hidden />
+                        <span className="app-header__review-file-copy">
+                            <strong>{pdfFile.name}</strong>
+                            <span>Рецензирование скана PDF · MVP</span>
+                        </span>
+                    </div>
+                ) : null}
                 <div className="app-header__end">
                     {!inReview ? (
                         <SupportButton supportMail={supportMail} variant="tertiary" />
@@ -133,11 +179,81 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                     <div className={xlsxActive ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}>
                         <XlsxReviewWorkspace
                             file={xlsxFile}
+                            pdfImport={pdfImport?.file === xlsxFile ? pdfImport.context : undefined}
                             onChooseAnotherFile={chooseAnotherFile}
                         />
                     </div>
                 ) : null}
-                {xlsxActive ? null : reviewActive && reviewState && reviewFile ? (
+                {pdfFile ? (
+                    <div className={pdfActive ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}>
+                        <Tabs
+                            selectedKey={pdfDestination}
+                            onSelectionChange={(key) => {
+                                if (key === "pdf" || key === "docx" || key === "xlsx")
+                                    setPdfDestination(key);
+                            }}
+                            className="shrink-0"
+                        >
+                            <Tabs.ListContainer>
+                                <Tabs.List aria-label="Результат PDF">
+                                    <Tabs.Tab id="pdf">
+                                        PDF
+                                        <Tabs.Indicator />
+                                    </Tabs.Tab>
+                                    <Tabs.Tab id="docx">
+                                        Word + YAML
+                                        <Tabs.Indicator />
+                                    </Tabs.Tab>
+                                    <Tabs.Tab id="xlsx">
+                                        Excel + YAML
+                                        <Tabs.Indicator />
+                                    </Tabs.Tab>
+                                </Tabs.List>
+                            </Tabs.ListContainer>
+                        </Tabs>
+                        <div
+                            className={
+                                pdfDestination === "pdf" ? "flex min-h-0 flex-1 flex-col" : "hidden"
+                            }
+                        >
+                            <PdfWorkspace
+                                key={pdfFile.lastModified + pdfFile.name}
+                                file={pdfFile}
+                                onChooseAnotherFile={chooseAnotherFile}
+                            />
+                        </div>
+                        <div
+                            className={
+                                pdfDestination !== "pdf"
+                                    ? "flex min-h-0 flex-1 flex-col overflow-auto"
+                                    : "hidden"
+                            }
+                        >
+                            <PdfToDocxWorkspace
+                                key={pdfFile.lastModified + pdfFile.name}
+                                file={pdfFile}
+                                destination={pdfDestination === "xlsx" ? "xlsx" : "docx"}
+                                onChooseAnotherFile={chooseAnotherFile}
+                                onConvertedFile={(file, context) => {
+                                    setPdfImport({ file, context });
+                                    w.importMaskingFile(file);
+                                    setPdfFile(null);
+                                    setDocumentFormat(fileKind(file) === "xlsx" ? "excel" : "word");
+                                }}
+                            />
+                        </div>
+                    </div>
+                ) : null}
+                {pdfShown && !pdfFile ? (
+                    <PdfEntry
+                        destination={pdfDestination}
+                        onDestinationChange={setPdfDestination}
+                        onFile={setPdfFile}
+                        wordReady
+                        excelReady
+                    />
+                ) : null}
+                {pdfShown || xlsxActive ? null : reviewActive && reviewState && reviewFile ? (
                     <DocxReviewWorkspace
                         file={reviewFile}
                         resultFile={w.maskedFile?.result ?? null}

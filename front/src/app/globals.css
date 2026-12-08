@@ -1835,8 +1835,15 @@ button[aria-pressed="true"] > .xlsx-review__section-label {
     .app-header__review-file-icon,
     .app-header__review-file-copy > span,
     .app-header__end .support-link,
-    .app-header--review:not(.app-header--xlsx) .theme-tabs {
+    .app-header--review:not(.app-header--xlsx):not(.app-header--pdf) .theme-tabs {
         display: none;
+    }
+
+    .app-header--pdf {
+        max-height: none;
+        flex-wrap: wrap;
+        padding-block: 0.35rem;
+        row-gap: 0.25rem;
     }
 
     .app-header__review-file-copy strong {

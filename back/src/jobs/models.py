@@ -17,6 +17,8 @@ JobKind = Literal[
     "review_docx",
     "apply_review",
     "review_xlsx",
+    "review_pdf",
+    "review_pdf_docx",
 ]
 JobStatus = Literal["staging", "queued", "running", "cancelling", "succeeded", "failed", "cancelled", "expired"]
 JobPhase = Literal["queued", "validation", "detection", "rewrite", "archive", "completed", "cancelled"]

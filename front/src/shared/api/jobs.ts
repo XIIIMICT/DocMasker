@@ -43,11 +43,11 @@ function buildResult(entries: Map<string, Blob>): JobResult {
  * results are one flat ZIP whose entries are turned into Blobs (no full
  * archive copy kept in memory).
  */
-export async function waitForJob(
+export async function waitForJobCompletion(
     accepted: JobAccepted,
     signal?: AbortSignal,
     onProgress?: (status: JobStatus) => void,
-): Promise<JobResult> {
+): Promise<JobStatus> {
     let delay = POLL_BASE_MS;
     const deadline = Date.now() + JOB_WAIT_TIMEOUT_MS;
     while (Date.now() < deadline) {
@@ -57,14 +57,7 @@ export async function waitForJob(
         const status = (await statusResponse.json()) as JobStatus;
         onProgress?.(status);
         if (status.status === "succeeded" && status.result_url) {
-            const resultResponse = await fetch(status.result_url, { signal, cache: "no-store" });
-            if (!resultResponse.ok) throw new JobFailedError("result_unavailable");
-            const zip = await JSZip.loadAsync(await resultResponse.blob());
-            const entries = new Map<string, Blob>();
-            for (const [name, entry] of Object.entries(zip.files)) {
-                if (!entry.dir) entries.set(name, await entry.async("blob"));
-            }
-            return buildResult(entries);
+            return status;
         }
         if (
             status.status === "failed" ||
@@ -87,4 +80,21 @@ export async function waitForJob(
         delay = Math.min(delay * 1.5, onProgress ? 1_000 : POLL_MAX_MS);
     }
     throw new JobFailedError("timeout");
+}
+
+/** Retain the existing Word/Excel archive contract. PDF fetches pages on demand. */
+export async function waitForJob(
+    accepted: JobAccepted,
+    signal?: AbortSignal,
+    onProgress?: (status: JobStatus) => void,
+): Promise<JobResult> {
+    const status = await waitForJobCompletion(accepted, signal, onProgress);
+    const response = await fetch(status.result_url!, { signal, cache: "no-store" });
+    if (!response.ok) throw new JobFailedError("result_unavailable");
+    const zip = await JSZip.loadAsync(await response.blob());
+    const entries = new Map<string, Blob>();
+    for (const [name, entry] of Object.entries(zip.files)) {
+        if (!entry.dir) entries.set(name, await entry.async("blob"));
+    }
+    return buildResult(entries);
 }

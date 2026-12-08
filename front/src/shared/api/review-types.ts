@@ -6,7 +6,7 @@ export type ReviewAnalysis = {
 };
 export type ReviewTypeContext = { selectedTypes?: string[]; analysis?: ReviewAnalysis };
 export type ReviewTypeCatalogue = {
-    format: "docx" | "xlsx";
+    format: "docx" | "xlsx" | "pdf";
     labels: { id: string; title: string }[];
     default_types: string[];
     personal_types: string[];

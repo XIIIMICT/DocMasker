@@ -455,6 +455,27 @@ export function useMaskerWorkflow() {
         void applyFile(file);
     }
 
+    /** A converted PDF becomes a new masking source, even after a mode switch. */
+    function importMaskingFile(file: File) {
+        const kind = fileKind(file);
+        if (kind !== "docx" && kind !== "xlsx") return;
+        docxReviewEpoch.current += 1;
+        docxAnalysisRequest.current?.abort();
+        docxReviewSession.current = null;
+        setDocxReviewSessionId(null);
+        setStateByMode((current) => ({
+            ...current,
+            mask: {
+                ...emptyModeState(),
+                selectedFile: file,
+                docxReview:
+                    kind === "docx"
+                        ? { loaded: false, proposals: [], selectedId: null, filter: "all" }
+                        : null,
+            },
+        }));
+    }
+
     async function applyFile(file: File) {
         const kind = fileKind(file);
         if (kind === null) {
@@ -1621,6 +1642,7 @@ export function useMaskerWorkflow() {
 
     return {
         mode,
+        importMaskingFile,
         inMaskMode,
         onModeChange,
         input,

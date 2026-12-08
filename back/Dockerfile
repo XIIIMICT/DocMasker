@@ -14,6 +14,11 @@ RUN --mount=type=cache,target=/root/.cache/uv \
 
 FROM python:${PYTHON_VERSION}-alpine AS pre-prod
 WORKDIR /app
+RUN apk add --no-cache tesseract-ocr
+# The benchmark and runtime use the same verified tessdata_fast weights.
+ADD --chmod=0644 --checksum=sha256:e16e5e036cce1d9ec2b00063cf8b54472625b9e14d893a169e2b0dedeb4df225 https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/rus.traineddata /usr/share/tessdata/rus.traineddata
+ADD --chmod=0644 --checksum=sha256:7d4322bd2a7749724879683fc3912cb542f19906c83bcc1a52132556427170b2 https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/eng.traineddata /usr/share/tessdata/eng.traineddata
+ADD --chmod=0644 --checksum=sha256:9cf5d576fcc47564f11265841e5ca839001e7e6f38ff7f7aacf46d15a96b00ff https://raw.githubusercontent.com/tesseract-ocr/tessdata_fast/main/osd.traineddata /usr/share/tessdata/osd.traineddata
 ENV PYTHONUNBUFFERED=1 \
     PATH="/app/.venv/bin:$PATH"
 

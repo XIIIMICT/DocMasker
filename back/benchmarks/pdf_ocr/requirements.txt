@@ -1,0 +1,9 @@
+# Comparison-only environment: Python 3.12; never install Paddle in the app.
+paddlepaddle==3.3.1
+paddleocr[doc-parser]==3.8.0
+pypdfium2==5.15.2
+pypdf==7.3.0
+Pillow==13.0.0
+numpy==2.3.5
+psutil==7.2.2
+reportlab==5.1.3

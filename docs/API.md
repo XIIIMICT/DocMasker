@@ -773,3 +773,18 @@ transport is equivalent. Keep untouched downloads for restoration. Masking
 sections exclude disabled/unaccepted types; the existing XLSX technical chart
 recovery patch keeps its necessary original fragments without expanding its
 scope and never enters the output XLSX.
+
+## Scanned-PDF MVP (0.3.0)
+
+The durable `review_pdf` kind and `/api/pdf-review-types`, `/api/review-pdf`, `/api/pdf-review/{id}`,
+`/api/pdf-review/{id}/pages/{page}`, `/api/apply-pdf-review` contracts, limits,
+region validation and raster-only output are specified in
+[PDF OCR MVP](PDF_OCR_MVP.md). They do not generate YAML or change the
+DOCX/XLSX endpoints. No deployment is implied by these local routes.
+
+Editable PDF conversion uses `review_pdf_docx` in the same queue and admission
+budget; `/api/pdf-to-docx` returns ordinary JobAccepted. Corrected DOCX and
+text-only XLSX exports are specified in [PDF conversion](PDF_TO_DOCX_MVP.md).
+The XLSX transport ZIP contains a separate source-bound pending-only handoff,
+never YAML keys embedded in the workbook. Existing format review/export remains
+authoritative for all masking and restoration decisions.

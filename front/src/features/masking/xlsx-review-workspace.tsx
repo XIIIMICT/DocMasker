@@ -14,6 +14,7 @@ import {
 import { EditPencil, NavArrowDown, Search } from "iconoir-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
+import { mergePdfMoneyHints, type PdfMoneyHints } from "@/features/pdf-ocr/import-review";
 import { createReviewSession } from "@/shared/api/docx-review";
 import { waitForJob, type JobAccepted, type JobStatus } from "@/shared/api/jobs";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
@@ -163,9 +164,11 @@ async function postWorkbookRequest(
 export function XlsxReviewWorkspace({
     file,
     onChooseAnotherFile,
+    pdfImport,
 }: {
     file: File;
     onChooseAnotherFile: () => void;
+    pdfImport?: PdfMoneyHints;
 }) {
     const [step, setStep] = useState<Step>("1");
     const [manualMoney, setManualMoney] = useState<Record<string, ManualMoneySelection>>({});
@@ -780,6 +783,9 @@ export function XlsxReviewWorkspace({
                 data = (await response.json()) as ReviewResponse;
             }
             if (signal.aborted) return;
+            const imported = mergePdfMoneyHints(data, pdfImport, includeAmounts);
+            data = imported.review;
+            setManualMoney((current) => ({ ...current, ...imported.manual }));
             setReview(preserveManualMoney(data));
             setMoneyPanel(data.proposals.length === 0 && Boolean(data.money_review));
             if (data.proposals.length === 0 && data.money_review?.candidates[0])
@@ -792,7 +798,12 @@ export function XlsxReviewWorkspace({
                 })),
             );
             setSelectedId(data.proposals[0]?.id ?? null);
-            setActiveSheet(data.proposals[0]?.sheet ?? data.sheets[0]?.name ?? "");
+            setActiveSheet(
+                data.proposals[0]?.sheet ??
+                    data.money_review?.candidates[0]?.sheet ??
+                    data.sheets[0]?.name ??
+                    "",
+            );
             setStep("2");
         });
     }

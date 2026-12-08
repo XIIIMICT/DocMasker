@@ -1,0 +1,874 @@
+"use client";
+
+import { Button, Card, Checkbox, Dropdown, Label, ProgressBar, Tabs } from "@heroui/react";
+import { Page, Download, EditPencil, Plus } from "iconoir-react";
+import { useEffect, useRef, useState } from "react";
+
+import { AcceptedProposalsToggle } from "@/features/masking/accepted-proposals-toggle";
+import { ReviewQualitySummary } from "@/features/masking/review-quality-summary";
+import { ReviewTypePicker } from "@/features/masking/review-type-picker";
+import { cancelJob, waitForJobCompletion, type JobAccepted } from "@/shared/api/jobs";
+import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
+
+import {
+    drawnBox,
+    editCandidate,
+    pointInRaster,
+    retypeCandidate,
+    type Box,
+    type PdfCandidate,
+    type PdfReview,
+} from "./model";
+
+const roles: Record<string, string> = {
+    unit_price: "Цена",
+    vat_amount: "Сумма НДС",
+    total: "Итого",
+    money: "Сумма",
+};
+
+function TypeMenu({
+    value,
+    onChange,
+    labels,
+    disabled = false,
+}: {
+    value: string;
+    onChange: (label: string) => void;
+    labels: string[];
+    disabled?: boolean;
+}) {
+    return (
+        <Dropdown>
+            <Button size="sm" variant="tertiary" isDisabled={disabled} aria-label="Тип области PDF">
+                {LABEL_CATALOGUE.find((item) => item.id === value)?.title ?? "Выберите тип"}
+            </Button>
+            <Dropdown.Popover>
+                <Dropdown.Menu
+                    aria-label="Тип области PDF"
+                    onAction={(key) => onChange(String(key))}
+                >
+                    {LABEL_CATALOGUE.filter((item) => labels.includes(item.id)).map((item) => (
+                        <Dropdown.Item key={item.id} id={item.id} textValue={item.title}>
+                            {item.title}
+                        </Dropdown.Item>
+                    ))}
+                </Dropdown.Menu>
+            </Dropdown.Popover>
+        </Dropdown>
+    );
+}
+async function checked(response: Response) {
+    if (!response.ok) {
+        const body = await response.json().catch(() => null);
+        throw new Error(body?.detail ?? "Не удалось обработать PDF. Повторите попытку.");
+    }
+    return response;
+}
+
+export function PdfWorkspace({
+    file,
+    onChooseAnotherFile,
+}: {
+    file: File;
+    onChooseAnotherFile: () => void;
+}) {
+    const [selectedTypes, setSelectedTypes] = useState<string[] | undefined>(undefined);
+    const [manualLabel, setManualLabel] = useState("person");
+    const [review, setReview] = useState<PdfReview | null>(null);
+    const [candidates, setCandidates] = useState<PdfCandidate[]>([]);
+    const [job, setJob] = useState<JobAccepted | null>(null);
+    const [busy, setBusy] = useState(false);
+    const [progress, setProgress] = useState(0);
+    const [error, setError] = useState<string | null>(null);
+    const [step, setStep] = useState("1");
+    const [pageNumber, setPageNumber] = useState(1);
+    const [selected, setSelected] = useState<string | null>(null);
+    const [manualPages, setManualPages] = useState<number[]>([]);
+    const [drawing, setDrawing] = useState<"add" | "edit" | null>(null);
+    const [draft, setDraft] = useState<Box | null>(null);
+    const [zoom, setZoom] = useState(100);
+    const [result, setResult] = useState<Blob | null>(null);
+    const [resultUrl, setResultUrl] = useState<string | null>(null);
+    const [imageReady, setImageReady] = useState(false);
+    const [acceptedExpanded, setAcceptedExpanded] = useState(false);
+    const controller = useRef<AbortController | null>(null);
+    const currentJob = useRef<JobAccepted | null>(null);
+    const origin = useRef<[number, number] | null>(null);
+    const viewport = useRef<HTMLDivElement | null>(null);
+    const cardList = useRef<HTMLDivElement | null>(null);
+    const [navigationEpoch, setNavigationEpoch] = useState(0);
+    const page = review?.pages[pageNumber - 1];
+    const pending = candidates.filter((c) => c.decision === "pending").length;
+    const unreviewed =
+        review?.pages.filter((p) => p.ocr_status !== "ready" && !manualPages.includes(p.page))
+            .length ?? 0;
+    const canExport = !!review && !busy && !pending && !unreviewed;
+    const selectedCandidate = candidates.find((c) => c.id === selected);
+    const acceptedCount = candidates.filter((c) => c.decision === "accepted").length;
+    const visibleCards = candidates
+        .filter((c) => c.decision !== "accepted" || c.id === selected)
+        .toSorted((a, b) => Number(b.id === selected) - Number(a.id === selected));
+    const regionLabel = review?.selected_types.includes(manualLabel)
+        ? manualLabel
+        : (review?.selected_types[0] ?? "person");
+    useEffect(
+        () => () => {
+            controller.current?.abort();
+            if (currentJob.current) void cancelJob(currentJob.current);
+        },
+        [],
+    );
+    useEffect(() => {
+        if (!result) {
+            setResultUrl(null);
+            return;
+        }
+        const url = URL.createObjectURL(result);
+        setResultUrl(url);
+        return () => URL.revokeObjectURL(url);
+    }, [result]);
+    useEffect(() => {
+        setImageReady(false);
+    }, [job?.job_id, pageNumber]);
+    useEffect(() => {
+        const container = viewport.current;
+        const region = selected ? document.getElementById(`pdf-region-${selected}`) : null;
+        if (imageReady && container && region) {
+            const surface = container.getBoundingClientRect();
+            const target = region.getBoundingClientRect();
+            container.scrollTo({
+                top:
+                    container.scrollTop +
+                    target.top -
+                    surface.top -
+                    (surface.height - target.height) / 2,
+                left:
+                    container.scrollLeft +
+                    target.left -
+                    surface.left -
+                    (surface.width - target.width) / 2,
+                behavior: "instant",
+            });
+        }
+    }, [imageReady, selected, pageNumber, navigationEpoch, zoom]);
+
+    function update(items: PdfCandidate[]) {
+        setCandidates(items);
+        setResult(null);
+        setError(null);
+    }
+    function select(item: PdfCandidate) {
+        setPageNumber(item.page);
+        setSelected(item.id);
+        setNavigationEpoch((n) => n + 1);
+        setDrawing(null);
+    }
+    async function analyze() {
+        if (!selectedTypes?.length) return;
+        controller.current?.abort();
+        const request = new AbortController();
+        controller.current = request;
+        setBusy(true);
+        setReview(null);
+        update([]);
+        setManualPages([]);
+        setProgress(0);
+        try {
+            const form = new FormData();
+            form.set("file", file);
+            form.set("selected_types", JSON.stringify(selectedTypes));
+            const accepted = (await (
+                await checked(
+                    await fetch("/api/review-pdf", {
+                        method: "POST",
+                        body: form,
+                        signal: request.signal,
+                    }),
+                )
+            ).json()) as JobAccepted;
+            if (request.signal.aborted) {
+                void cancelJob(accepted);
+                return;
+            }
+            setJob(accepted);
+            currentJob.current = accepted;
+            await waitForJobCompletion(accepted, request.signal, (status) =>
+                setProgress(status.progress),
+            );
+            const data = (await (
+                await checked(
+                    await fetch(`/api/pdf-review/${accepted.job_id}`, {
+                        signal: request.signal,
+                        cache: "no-store",
+                    }),
+                )
+            ).json()) as PdfReview;
+            if (request.signal.aborted) return;
+            setReview(data);
+            setCandidates(data.pages.flatMap((p) => p.candidates));
+            setPageNumber(1);
+            setStep("2");
+            const first = data.pages.flatMap((p) => p.candidates)[0];
+            if (first) select(first);
+        } catch (cause) {
+            if (!request.signal.aborted)
+                setError(cause instanceof Error ? cause.message : "Не удалось подготовить PDF.");
+        } finally {
+            if (!request.signal.aborted) setBusy(false);
+        }
+    }
+    function conflicts(item: PdfCandidate) {
+        return candidates.some(
+            (other) =>
+                other.id !== item.id &&
+                other.page === item.page &&
+                other.decision !== "rejected" &&
+                item.regions.some((a) =>
+                    other.regions.some(
+                        (b) =>
+                            Math.min(a[2], b[2]) > Math.max(a[0], b[0]) &&
+                            Math.min(a[3], b[3]) > Math.max(a[1], b[1]),
+                    ),
+                ),
+        );
+    }
+    function decide(item: PdfCandidate, decision: PdfCandidate["decision"]) {
+        if (decision === "accepted" && conflicts(item)) {
+            setError("Области пересекаются. Уточните границы или отклоните соседнее предложение.");
+            return;
+        }
+        const updated = candidates.map((c) => (c.id === item.id ? { ...c, decision } : c));
+        update(updated);
+        setAcceptedExpanded(false);
+        const index = updated.findIndex((c) => c.id === item.id);
+        const next = [...updated.slice(index + 1), ...updated.slice(0, index)].find(
+            (c) => c.decision === "pending",
+        );
+        if (next) select(next);
+        else setSelected(null);
+        cardList.current?.scrollTo({ top: 0 });
+    }
+    async function generate() {
+        if (!review || !job || !canExport) return;
+        setBusy(true);
+        setError(null);
+        try {
+            const response = await checked(
+                await fetch("/api/apply-pdf-review", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                        job_id: job.job_id,
+                        analysis_id: review.analysis_id,
+                        source_sha256: review.source_sha256,
+                        selected_types: review.selected_types,
+                        decisions: candidates,
+                        manual_reviewed: manualPages,
+                    }),
+                }),
+            );
+            setResult(await response.blob());
+            setStep("3");
+        } catch (cause) {
+            setError(cause instanceof Error ? cause.message : "Не удалось сформировать PDF.");
+        } finally {
+            setBusy(false);
+        }
+    }
+    function finishDraw(event: React.PointerEvent<SVGSVGElement>) {
+        if (!page || !origin.current || !drawing) return;
+        const end = pointInRaster(
+            event.clientX,
+            event.clientY,
+            event.currentTarget.getBoundingClientRect(),
+            page,
+        );
+        const box = drawnBox(origin.current, end);
+        origin.current = null;
+        setDraft(null);
+        if (!box) return;
+        if (drawing === "edit" && selectedCandidate)
+            update(candidates.map((c) => (c.id === selected ? editCandidate(c, box) : c)));
+        else {
+            const item: PdfCandidate = {
+                label: regionLabel,
+                label_title:
+                    LABEL_CATALOGUE.find((item) => item.id === regionLabel)?.title ?? regionLabel,
+                id: `manual-${crypto.randomUUID()}`,
+                page: page.page,
+                raster_sha256: page.raster_sha256,
+                text: "Ручная область",
+                value: null,
+                currency: null,
+                role: regionLabel === "amount" ? "money" : "entity",
+                reason: "Добавлено оператором",
+                warnings: [],
+                box,
+                regions: [box],
+                decision: "pending",
+                review_kind: "manual",
+                origin: "manual",
+            };
+            update([...candidates, item]);
+            setSelected(item.id);
+        }
+        setDrawing(null);
+    }
+    return (
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3" data-testid="pdf-workspace">
+            <Card className="shrink-0 p-2">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <Tabs
+                        selectedKey={step}
+                        onSelectionChange={(key) => {
+                            setStep(String(key));
+                            setDrawing(null);
+                        }}
+                    >
+                        <Tabs.ListContainer>
+                            <Tabs.List aria-label="Этап PDF">
+                                {["1", "2", "3"].map((id) => (
+                                    <Tabs.Tab
+                                        key={id}
+                                        id={id}
+                                        isDisabled={
+                                            (id === "2" && !review) || (id === "3" && !result)
+                                        }
+                                    >
+                                        <span className="whitespace-nowrap">Шаг {id}</span>
+                                        <Tabs.Indicator />
+                                    </Tabs.Tab>
+                                ))}
+                            </Tabs.List>
+                        </Tabs.ListContainer>
+                    </Tabs>
+                    <Button size="sm" variant="outline" onPress={onChooseAnotherFile}>
+                        Выбрать другой файл
+                    </Button>
+                </div>
+            </Card>
+            {error ? (
+                <p role="alert" className="text-danger px-3 text-sm">
+                    {error}
+                </p>
+            ) : null}
+            {step === "1" ? (
+                <Card className="mx-auto w-full max-w-2xl">
+                    <Card.Header>
+                        <Page aria-hidden className="text-accent size-6" />
+                        <Card.Title>PDF со сканера · поиск данных</Card.Title>
+                        <Card.Description>{file.name}</Card.Description>
+                    </Card.Header>
+                    <Card.Content className="flex flex-col gap-4">
+                        <p>
+                            Страницы распознаются локально. Проверьте каждый найденный фрагмент по
+                            скану: OCR может ошибаться в цифрах и пропускать данные.
+                        </p>
+                        <ReviewTypePicker
+                            format="pdf"
+                            value={selectedTypes}
+                            onChange={(labels) => {
+                                controller.current?.abort();
+                                if (currentJob.current) void cancelJob(currentJob.current);
+                                setSelectedTypes(labels);
+                                setBusy(false);
+                                setReview(null);
+                                update([]);
+                                setManualPages([]);
+                            }}
+                        />
+                        <p className="text-muted text-sm">
+                            До 25 МБ и 40 страниц; 200 DPI, до 10 млн пикселей на страницу, 10 минут
+                            на задание, 768 МБ памяти, одна обработка PDF одновременно.
+                        </p>
+                        <p className="text-warning text-sm">
+                            Маскирование необратимо. В PDF нет ключей YAML, восстановления и поиска
+                            по тексту. Ошибки OCR требуют ручной проверки страницы.
+                        </p>
+                        {busy ? (
+                            <ProgressBar value={progress || undefined} isIndeterminate={!progress}>
+                                <Label>Готовим предпросмотр…</Label>
+                                <ProgressBar.Output />
+                                <ProgressBar.Track>
+                                    <ProgressBar.Fill />
+                                </ProgressBar.Track>
+                            </ProgressBar>
+                        ) : null}
+                        <Button
+                            onPress={() => void analyze()}
+                            isDisabled={busy || !selectedTypes?.length}
+                        >
+                            Начать проверку PDF
+                        </Button>
+                        {busy ? (
+                            <Button
+                                variant="tertiary"
+                                onPress={() => {
+                                    controller.current?.abort();
+                                    if (currentJob.current) void cancelJob(currentJob.current);
+                                    setBusy(false);
+                                }}
+                            >
+                                Отменить обработку
+                            </Button>
+                        ) : null}
+                    </Card.Content>
+                </Card>
+            ) : step === "3" && resultUrl ? (
+                <div className="grid min-h-0 flex-1 gap-3 overflow-auto lg:grid-cols-[minmax(0,2fr)_minmax(19rem,1fr)] lg:overflow-hidden">
+                    <Card className="min-h-[65vh] p-2">
+                        <iframe
+                            src={resultUrl}
+                            title="Замаскированный PDF"
+                            className="h-full min-h-[65vh] w-full"
+                        />
+                    </Card>
+                    <Card>
+                        <Card.Header>
+                            <Card.Title>Итоговый PDF</Card.Title>
+                            <Card.Description>
+                                Принятые области закрыты на уровне пикселей. Непринятые значения
+                                остаются видимыми.
+                            </Card.Description>
+                        </Card.Header>
+                        <Card.Content className="flex flex-col gap-4">
+                            <ReviewQualitySummary
+                                proposals={candidates.map((c) => ({
+                                    label: c.label,
+                                    dictionary_match: c.dictionary_match,
+                                    decision: c.decision,
+                                    origin: c.origin,
+                                    manuallyCorrected:
+                                        c.review_kind === "manual" && c.origin !== "manual",
+                                }))}
+                            />
+                            <Button
+                                onPress={() => {
+                                    const link = document.createElement("a");
+                                    link.href = resultUrl;
+                                    link.download = "masked.pdf";
+                                    link.click();
+                                }}
+                            >
+                                <Download aria-hidden className="size-4" />
+                                Скачать PDF
+                            </Button>
+                            <p className="text-muted text-sm">
+                                Новый PDF содержит только изображения страниц. Исходный OCR-слой,
+                                метаданные и вложения не копируются. Проверьте весь результат перед
+                                передачей.
+                            </p>
+                            <Button variant="tertiary" onPress={() => setStep("2")}>
+                                Вернуться к проверке
+                            </Button>
+                        </Card.Content>
+                    </Card>
+                </div>
+            ) : page && review && job ? (
+                <div className="grid min-h-0 flex-1 gap-3 overflow-auto lg:grid-cols-[minmax(0,2fr)_minmax(20rem,1fr)] lg:overflow-hidden">
+                    <Card className="flex min-h-0 min-w-0 flex-col p-3">
+                        <div className="flex flex-wrap items-center gap-2 pb-3">
+                            <Button
+                                size="sm"
+                                variant="tertiary"
+                                isDisabled={pageNumber === 1}
+                                onPress={() => {
+                                    setPageNumber((n) => n - 1);
+                                    setDrawing(null);
+                                }}
+                            >
+                                Предыдущая
+                            </Button>
+                            <span className="text-sm">
+                                Страница {pageNumber} / {review.pages.length}
+                            </span>
+                            <Button
+                                size="sm"
+                                variant="tertiary"
+                                isDisabled={pageNumber === review.pages.length}
+                                onPress={() => {
+                                    setPageNumber((n) => n + 1);
+                                    setDrawing(null);
+                                }}
+                            >
+                                Следующая
+                            </Button>
+                            <Button
+                                size="sm"
+                                variant="ghost"
+                                aria-label="Уменьшить масштаб"
+                                onPress={() => setZoom((z) => Math.max(50, z - 25))}
+                            >
+                                −
+                            </Button>
+                            <span>{zoom}%</span>
+                            <Button
+                                size="sm"
+                                variant="ghost"
+                                aria-label="Увеличить масштаб"
+                                onPress={() => setZoom((z) => Math.min(250, z + 25))}
+                            >
+                                +
+                            </Button>
+                        </div>
+                        <div className="flex flex-wrap gap-2 pb-3">
+                            <TypeMenu
+                                value={regionLabel}
+                                onChange={setManualLabel}
+                                labels={review.selected_types}
+                                disabled={busy || !imageReady}
+                            />
+                            <Button
+                                size="sm"
+                                variant={drawing === "add" ? "secondary" : "tertiary"}
+                                isDisabled={!imageReady || busy}
+                                onPress={() => setDrawing("add")}
+                            >
+                                <Plus className="size-4" aria-hidden />
+                                Добавить ручную маску
+                            </Button>
+                            <Button
+                                size="sm"
+                                variant="tertiary"
+                                isDisabled={
+                                    !selectedCandidate ||
+                                    selectedCandidate.page !== pageNumber ||
+                                    !imageReady ||
+                                    busy
+                                }
+                                onPress={() => setDrawing("edit")}
+                            >
+                                <EditPencil className="size-4" aria-hidden />
+                                Изменить область
+                            </Button>
+                        </div>
+                        {drawing ? (
+                            <p role="status" className="pb-2 text-sm">
+                                Выделите прямоугольник мышью или пальцем на скане. Затем нажмите
+                                «Принять».
+                            </p>
+                        ) : null}
+                        {page.ocr_status !== "ready" ? (
+                            <div className="bg-warning/10 mb-3 rounded-lg p-3">
+                                <p className="text-sm">
+                                    {page.ocr_status === "error"
+                                        ? "OCR не прочитал страницу. Она не проверена автоматически."
+                                        : "Автоматический поиск выключен."}{" "}
+                                    Проверьте страницу вручную, добавьте нужные маски.
+                                </p>
+                                <Checkbox
+                                    isSelected={manualPages.includes(pageNumber)}
+                                    onChange={(value) => {
+                                        setManualPages((p) =>
+                                            value
+                                                ? [...p, pageNumber]
+                                                : p.filter((n) => n !== pageNumber),
+                                        );
+                                        setResult(null);
+                                    }}
+                                >
+                                    <Checkbox.Content>
+                                        <Checkbox.Control>
+                                            <Checkbox.Indicator />
+                                        </Checkbox.Control>
+                                        Ручная проверка страницы завершена
+                                    </Checkbox.Content>
+                                </Checkbox>
+                            </div>
+                        ) : null}
+                        <div
+                            className="bg-default min-h-[50vh] flex-1 overflow-auto"
+                            data-testid="pdf-scroll"
+                            ref={viewport}
+                        >
+                            <div
+                                className="relative"
+                                style={{
+                                    width: `${zoom}%`,
+                                    minWidth: "18rem",
+                                    aspectRatio: `${page.width}/${page.height}`,
+                                }}
+                            >
+                                {/* Canonical pixels are identical to the export source; CSS zoom never changes their coordinates. */}
+                                <img
+                                    src={`/api/pdf-review/${job.job_id}/pages/${pageNumber}`}
+                                    alt={`Скан страницы ${pageNumber}`}
+                                    className="absolute inset-0 h-full w-full"
+                                    onLoad={() => setImageReady(true)}
+                                    onError={() => {
+                                        setImageReady(false);
+                                        setError(
+                                            "Не удалось загрузить страницу. Повторите анализ.",
+                                        );
+                                    }}
+                                />
+                                <svg
+                                    role="group"
+                                    aria-label={`Области страницы ${pageNumber}`}
+                                    className="absolute inset-0 h-full w-full"
+                                    style={{
+                                        touchAction: drawing ? "none" : "auto",
+                                        cursor: drawing ? "crosshair" : "default",
+                                    }}
+                                    viewBox={`0 0 ${page.width} ${page.height}`}
+                                    onPointerDown={(event) => {
+                                        if (!drawing) return;
+                                        event.currentTarget.setPointerCapture(event.pointerId);
+                                        origin.current = pointInRaster(
+                                            event.clientX,
+                                            event.clientY,
+                                            event.currentTarget.getBoundingClientRect(),
+                                            page,
+                                        );
+                                    }}
+                                    onPointerMove={(event) => {
+                                        if (origin.current && drawing)
+                                            setDraft(
+                                                drawnBox(
+                                                    origin.current,
+                                                    pointInRaster(
+                                                        event.clientX,
+                                                        event.clientY,
+                                                        event.currentTarget.getBoundingClientRect(),
+                                                        page,
+                                                    ),
+                                                ),
+                                            );
+                                    }}
+                                    onPointerUp={finishDraw}
+                                    onPointerCancel={() => {
+                                        origin.current = null;
+                                        setDraft(null);
+                                    }}
+                                >
+                                    {candidates
+                                        .filter((c) => c.page === pageNumber)
+                                        .map((c) => (
+                                            <g
+                                                key={c.id}
+                                                id={`pdf-region-${c.id}`}
+                                                role="button"
+                                                tabIndex={0}
+                                                aria-label={`Область ${c.text}`}
+                                                aria-pressed={selected === c.id}
+                                                onClick={() => {
+                                                    if (!drawing) select(c);
+                                                }}
+                                                onKeyDown={(event) => {
+                                                    if (
+                                                        event.key === "Enter" ||
+                                                        event.key === " "
+                                                    ) {
+                                                        event.preventDefault();
+                                                        select(c);
+                                                    }
+                                                }}
+                                            >
+                                                {c.regions.map((b, i) => (
+                                                    <rect
+                                                        key={i}
+                                                        x={b[0]}
+                                                        y={b[1]}
+                                                        width={b[2] - b[0]}
+                                                        height={b[3] - b[1]}
+                                                        fill={
+                                                            selected === c.id
+                                                                ? "var(--accent)"
+                                                                : "transparent"
+                                                        }
+                                                        fillOpacity={selected === c.id ? 0.14 : 0}
+                                                        stroke={
+                                                            c.decision === "accepted"
+                                                                ? "var(--success)"
+                                                                : c.decision === "rejected"
+                                                                  ? "var(--muted)"
+                                                                  : "var(--accent)"
+                                                        }
+                                                        strokeWidth={selected === c.id ? 3 : 1}
+                                                        vectorEffect="non-scaling-stroke"
+                                                    />
+                                                ))}
+                                            </g>
+                                        ))}
+                                    {draft ? (
+                                        <rect
+                                            x={draft[0]}
+                                            y={draft[1]}
+                                            width={draft[2] - draft[0]}
+                                            height={draft[3] - draft[1]}
+                                            fill="none"
+                                            stroke="var(--accent)"
+                                            strokeWidth={3}
+                                            vectorEffect="non-scaling-stroke"
+                                        />
+                                    ) : null}
+                                </svg>
+                            </div>
+                        </div>
+                        {!imageReady ? <p role="status">Готовим предпросмотр…</p> : null}
+                    </Card>
+                    <Card className="flex min-h-0 min-w-0 flex-col">
+                        <Card.Header>
+                            <Card.Title>Проверка данных PDF</Card.Title>
+                            <Card.Description>
+                                Найдено: {candidates.length} · На проверке: {pending}. OCR —
+                                предложение, решение принимаете вы.
+                            </Card.Description>
+                            <span className="sr-only">Принято: {acceptedCount}</span>
+                            {acceptedCount > 0 ? (
+                                <AcceptedProposalsToggle
+                                    count={acceptedCount}
+                                    expanded={acceptedExpanded}
+                                    onToggle={() => setAcceptedExpanded((value) => !value)}
+                                />
+                            ) : null}
+                            {acceptedExpanded ? (
+                                <div
+                                    className="flex max-h-32 flex-col overflow-auto"
+                                    aria-label="Принятые области PDF"
+                                >
+                                    {candidates
+                                        .filter((c) => c.decision === "accepted")
+                                        .map((c) => (
+                                            <Button
+                                                key={c.id}
+                                                size="sm"
+                                                variant="ghost"
+                                                onPress={() => select(c)}
+                                            >
+                                                Стр. {c.page} · {c.text}
+                                            </Button>
+                                        ))}
+                                </div>
+                            ) : null}
+                        </Card.Header>
+                        <Card.Content
+                            ref={cardList}
+                            className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto"
+                            data-testid="pdf-cards"
+                        >
+                            {visibleCards.map((c) => (
+                                <Card
+                                    key={c.id}
+                                    variant={c.id === selected ? "secondary" : "default"}
+                                    className="shrink-0"
+                                    data-testid={`pdf-card-${c.id}`}
+                                >
+                                    <Card.Header>
+                                        <Button
+                                            variant="ghost"
+                                            className="h-auto justify-start text-left whitespace-normal"
+                                            onPress={() => select(c)}
+                                        >
+                                            Стр. {c.page} · {c.text}
+                                        </Button>
+                                        <Card.Description>
+                                            {c.label_title}
+                                            {c.label === "amount"
+                                                ? ` · ${roles[c.role] ?? "Сумма"}`
+                                                : ""}
+                                            {c.label === "amount"
+                                                ? ` · ${c.currency ?? "Валюта не распознана"}`
+                                                : c.dictionary_match
+                                                  ? " · По словарю"
+                                                  : ""}{" "}
+                                            ·{" "}
+                                            {c.decision === "pending"
+                                                ? "На проверке"
+                                                : c.decision === "accepted"
+                                                  ? "Принято"
+                                                  : "Отклонено"}
+                                        </Card.Description>
+                                    </Card.Header>
+                                    <Card.Content className="text-sm">
+                                        <p>{c.reason}</p>
+                                        {conflicts(c) ? (
+                                            <p role="note">
+                                                Область пересекается с другим предложением. Уточните
+                                                границы или отклоните соседнее.
+                                            </p>
+                                        ) : null}
+                                        <TypeMenu
+                                            value={c.label}
+                                            labels={review.selected_types}
+                                            disabled={busy}
+                                            onChange={(label) =>
+                                                update(
+                                                    candidates.map((item) =>
+                                                        item.id === c.id
+                                                            ? retypeCandidate(
+                                                                  item,
+                                                                  label,
+                                                                  LABEL_CATALOGUE.find(
+                                                                      (row) => row.id === label,
+                                                                  )?.title ?? label,
+                                                              )
+                                                            : item,
+                                                    ),
+                                                )
+                                            }
+                                        />
+                                        {c.warnings.map((w, i) => (
+                                            <p key={i} className="text-foreground">
+                                                {w}
+                                            </p>
+                                        ))}
+                                    </Card.Content>
+                                    <Card.Footer className="flex flex-wrap gap-2">
+                                        <Button
+                                            size="sm"
+                                            isDisabled={
+                                                busy || !imageReady || c.page !== pageNumber
+                                            }
+                                            onPress={() => decide(c, "accepted")}
+                                        >
+                                            Принять
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            variant="danger-soft"
+                                            isDisabled={busy}
+                                            onPress={() => decide(c, "rejected")}
+                                        >
+                                            Отклонить
+                                        </Button>
+                                        <Button
+                                            size="sm"
+                                            variant="tertiary"
+                                            isDisabled={busy || !imageReady}
+                                            onPress={() => {
+                                                select(c);
+                                                setDrawing("edit");
+                                            }}
+                                        >
+                                            Изменить область
+                                        </Button>
+                                    </Card.Footer>
+                                </Card>
+                            ))}
+                            {!candidates.length ? (
+                                <p>
+                                    Выбранных данных не найдено. Это не гарантирует их отсутствия.
+                                    Проверьте страницы и добавьте пропущенные области вручную.
+                                </p>
+                            ) : null}
+                        </Card.Content>
+                        <Card.Footer className="flex flex-col gap-2">
+                            <p className="text-muted text-sm">
+                                Осталось решений: {pending} · Непроверенных страниц: {unreviewed}
+                            </p>
+                            <Button
+                                className="w-full"
+                                isDisabled={!canExport}
+                                onPress={() => void generate()}
+                            >
+                                {busy ? "Формируем PDF…" : "Сформировать PDF"}
+                            </Button>
+                        </Card.Footer>
+                    </Card>
+                </div>
+            ) : null}
+        </div>
+    );
+}

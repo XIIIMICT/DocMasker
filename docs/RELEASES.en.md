@@ -1,5 +1,23 @@
 # Kashtanka releases
 
+## 0.3.0 — December 8, 2026
+
+Added experimental scanned-PDF review with the existing attribute catalogue,
+independent occurrence decisions and manual regions. Accepted proposals move
+to the shared stack; the next card rises and its page region is highlighted
+and centered. PDF output is a fresh irreversible raster document, without
+original OCR text, metadata, attachments or restoration keys.
+
+The PDF hub also offers Word + YAML and Excel + YAML. Correct OCR text and
+simple tables, acknowledge every page, then use the existing complete format
+review, document/keys/ZIP delivery, statistics, print and email draft actions.
+YAML restores the corrected new document, never the source scan/layout.
+
+Amounts remain opt-in. OCR-generated Excel preserves text without formulas;
+supported integer prices become pending proposals only. Complex tables and
+OCR errors require manual review. See [PDF OCR](PDF_OCR_MVP.md) and
+[conversion](PDF_TO_DOCX_MVP.md) for limits and coverage.
+
 ## 0.2.2 — December 8, 2026
 
 Removed the Info button, inline mode banner and its timer. The existing

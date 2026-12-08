@@ -23,7 +23,17 @@ STATUSES = (
     "cancelled",
     "expired",
 )
-KINDS = ("mask_text", "mask_file", "unmask_text", "unmask_file", "review_docx", "apply_review", "review_xlsx")
+KINDS = (
+    "mask_text",
+    "mask_file",
+    "unmask_text",
+    "unmask_file",
+    "review_docx",
+    "apply_review",
+    "review_xlsx",
+    "review_pdf",
+    "review_pdf_docx",
+)
 
 #: Allowed transitions (brief §3.2). Enforced centrally by the repository;
 #: the DB CHECK constraint only guards the status vocabulary itself.

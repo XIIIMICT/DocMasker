@@ -1,0 +1,126 @@
+"""Selected existing detector types are mapped to independent OCR regions."""
+
+import json
+
+import pytest
+from PIL import Image
+
+from src.pdf_ocr.entities import find_entities, type_catalogue, validate_types
+from src.pdf_ocr.geometry import Word
+from src.pdf_ocr.limits import PdfReviewError
+from src.pdf_ocr.service import validate_decisions
+
+
+def _words(lines: list[str]) -> list[Word]:
+    result = []
+    for row, text in enumerate(lines):
+        x = 20
+        for token in text.split():
+            result.append(Word(token, x, 30 + row * 80, len(token) * 12, 24, 95))
+            x += len(token) * 12 + 10
+    return result
+
+
+def test_all_original_attribute_types_reuse_text_detectors():
+    lines = [
+        "ФИО: Иванов Иван Иванович",
+        "Организация: ООО «Тестовая Компания»",
+        "СНИЛС: 112-233-445 95",
+        "Паспорт РФ: 00 01 000001",
+        "Телефон: +7 900 123-45-67",
+        "Email: test@example.org",
+        "Сайт: https://example.org",
+        "Адрес: г. Тестоград, ул. Примерная, д. 10",
+        "ИНН: 7707083893",
+        "Цена 1 250 руб. НДС 20%",
+    ]
+    image = Image.new("RGB", (2600, 1500), "white")
+    labels = tuple(item["id"] for item in type_catalogue()["labels"])
+    proposals = find_entities(_words(lines), image, labels)
+    found = {item["label"] for item in proposals}
+    assert set(labels) <= found
+    assert all(item["decision"] == "pending" and item["regions"] and item["label_title"] for item in proposals)
+    assert [item["value"] for item in proposals if item["label"] == "amount"] == ["1250"]
+    assert next(item for item in proposals if item["label"] == "snils")["checksum_valid"] is True
+
+
+def test_selection_filters_before_review_and_keeps_equal_occurrences_independent():
+    image = Image.new("RGB", (1800, 800), "white")
+    words = _words(["Иванов Иван Иванович; цена 1 250 руб.", "Иванов Иван Иванович; цена 1 250 руб."])
+    people = find_entities(words, image, ("person",))
+    assert len(people) == 2
+    assert all(item["label"] == "person" for item in people)
+    assert people[0]["box"] != people[1]["box"]
+    money = find_entities(words, image, ("amount",))
+    assert len(money) == 2
+    assert all(item["label"] == "amount" for item in money)
+    assert "amount" not in type_catalogue()["default_types"]
+
+
+@pytest.mark.parametrize("value", [[], ["unknown"], ["person", "person"], None, "person"])
+def test_empty_unknown_and_duplicate_types_are_rejected(value):
+    with pytest.raises(ValueError, match="Выберите"):
+        validate_types(value)
+
+
+def test_export_cannot_bypass_selected_types_or_accept_overlapping_entities():
+    candidates = [
+        {"id": "p1-c1", "page": 1, "raster_sha256": "pixels", "label": "person", "regions": [[10, 10, 100, 30]]},
+        {"id": "p1-c2", "page": 1, "raster_sha256": "pixels", "label": "amount", "regions": [[150, 10, 200, 30]]},
+    ]
+    review = {
+        "analysis_id": "analysis",
+        "source_sha256": "source",
+        "selected_types": ["person", "amount"],
+        "pages": [
+            {
+                "page": 1,
+                "width": 500,
+                "height": 500,
+                "raster_sha256": "pixels",
+                "ocr_status": "ready",
+                "candidates": candidates,
+            }
+        ],
+    }
+    request = {
+        "analysis_id": "analysis",
+        "source_sha256": "source",
+        "selected_types": ["person", "amount"],
+        "decisions": [{**item, "decision": "accepted"} for item in candidates],
+        "manual_reviewed": [],
+    }
+    assert len(validate_decisions(review, request)[1]) == 2
+    request["decisions"][0]["label"] = "organization"
+    with pytest.raises(PdfReviewError, match="pdf_invalid_decisions"):
+        validate_decisions(review, request)
+    request["decisions"][0].update(label="person", review_kind="manual", regions=[[10, 10, 190, 30]])
+    with pytest.raises(PdfReviewError, match="pdf_region_conflict"):
+        validate_decisions(review, request)
+    request["selected_types"] = ["person"]
+    with pytest.raises(PdfReviewError, match="pdf_stale_review"):
+        validate_decisions(review, request)
+
+
+def test_submission_fingerprint_includes_runtime_and_explicit_selection(monkeypatch, tmp_path):
+    from src.pdf_ocr import router
+
+    source = tmp_path / "synthetic.pdf"
+    source.write_bytes(b"%PDF-synthetic")
+    seen = []
+    monkeypatch.setattr(router, "runtime_digest", lambda: "runtime-a")
+
+    def enqueue(*args: object, **kwargs: object) -> object:
+        payload = kwargs["keys_bytes"]
+        assert isinstance(payload, bytes)
+        seen.append(json.loads(payload))
+        return object()
+
+    monkeypatch.setattr(router, "enqueue_from_path", enqueue)
+    router._submit(source, "source", include=False, labels=("person",))
+    monkeypatch.setattr(router, "runtime_digest", lambda: "runtime-b")
+    router._submit(source, "source", include=True, labels=("amount",))
+    assert seen[0]["runtime_digest"] == "runtime-a"
+    assert seen[1]["runtime_digest"] == "runtime-b"
+    assert seen[0]["selected_types"] == ["person"]
+    assert seen[1]["selected_types"] == ["amount"]

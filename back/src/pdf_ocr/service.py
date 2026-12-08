@@ -1,0 +1,293 @@
+"""
+Page-local review and fresh raster-only PDF creation.
+
+This module runs only in the bounded processing child. The source PDF is never
+cloned. Review identity binds the original bytes, pipeline and canonical pixels.
+"""
+
+import hashlib
+import json
+import math
+import zlib
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+import pypdfium2 as pdfium
+from PIL import Image, ImageDraw
+from pypdf import PdfWriter
+from pypdf.generic import (
+    DecodedStreamObject,
+    DictionaryObject,
+    EncodedStreamObject,
+    NameObject,
+    NumberObject,
+)
+
+from .entities import find_entities
+from .geometry import intersect
+from .limits import (
+    DPI,
+    MAX_ARTIFACT_BYTES,
+    MAX_CANDIDATES,
+    MAX_PAGE_PIXELS,
+    MAX_PAGES,
+    PIPELINE_VERSION,
+    PdfReviewError,
+)
+from .raster import prepare
+from .tesseract import recognize
+
+
+def page_name(index: int) -> str:
+    return f"page-{index:04d}.png"
+
+
+def _digest(path: Path) -> str:
+    with path.open("rb") as stream:
+        return hashlib.file_digest(stream, "sha256").hexdigest()
+
+
+def analyze(
+    source: Path,
+    output: Path,
+    *,
+    include_amounts: bool,
+    progress: Callable[[int], None],
+    runtime_digest: str = "",
+    selected_types: tuple[str, ...] | None = None,
+) -> None:
+    labels = selected_types if selected_types is not None else (("amount",) if include_amounts else ())
+    source_digest = _digest(source)
+    analysis_id = hashlib.sha256(f"{source_digest}:{PIPELINE_VERSION}:{labels}:{runtime_digest}".encode()).hexdigest()
+    document = pdfium.PdfDocument(source)
+    try:
+        if not 1 <= len(document) <= MAX_PAGES:
+            msg = "pdf_page_limit"
+            raise PdfReviewError(msg)
+        pages = []
+        total_bytes = total_candidates = 0
+        for index in range(len(document)):
+            page = document[index]
+            width, height = page.get_size()
+            if not all(math.isfinite(v) and v > 0 for v in (width, height)):
+                msg = "pdf_pixel_limit"
+                raise PdfReviewError(msg)
+            scale = min(round(width * DPI / 72) / width, round(height * DPI / 72) / height) * (1 - 1e-9)
+            if math.ceil(width * scale) * math.ceil(height * scale) > MAX_PAGE_PIXELS:
+                msg = "pdf_pixel_limit"
+                raise PdfReviewError(msg)
+            bitmap = page.render(scale=scale, may_draw_forms=False)
+            raw = bitmap.to_pil().convert("RGB")
+            image, _, transform = prepare(raw)
+            if image.width * image.height > MAX_PAGE_PIXELS:
+                msg = "pdf_pixel_limit"
+                raise PdfReviewError(msg)
+            name = page_name(index + 1)
+            image.save(output / name)
+            raster_hash = _digest(output / name)
+            total_bytes += (output / name).stat().st_size
+            if total_bytes > MAX_ARTIFACT_BYTES:
+                msg = "pdf_artifact_limit"
+                raise PdfReviewError(msg)
+            candidates = []
+            ocr_status = "not_requested"
+            if labels:
+                try:
+                    words = recognize(image, output / name)
+                    # No text on a visibly nonblank raster is not a clean scan.
+                    ink = float((np.asarray(image.convert("L")) < 180).mean())
+                    if not words and ink > 0.0005:
+                        msg = "pdf_unreadable_page"
+                        raise PdfReviewError(msg)  # noqa: TRY301 - page-local native failure becomes manual review
+                    candidates = find_entities(words, image, labels)
+                    ocr_status = "ready"
+                except Exception:  # noqa: BLE001 - native failures become explicit manual-review pages
+                    ocr_status = "error"
+            for number, candidate in enumerate(candidates):
+                candidate.update(id=f"p{index + 1}-c{number + 1}", page=index + 1, raster_sha256=raster_hash)
+                candidate["regions"] = [_clamp(b, image.width, image.height) for b in candidate["regions"]]
+                candidate["box"] = _clamp(candidate["box"], image.width, image.height)
+            total_candidates += len(candidates)
+            if total_candidates > MAX_CANDIDATES:
+                msg = "pdf_candidate_limit"
+                raise PdfReviewError(msg)
+            pages.append(
+                {
+                    "page": index + 1,
+                    "width": image.width,
+                    "height": image.height,
+                    "raster_sha256": raster_hash,
+                    "ocr_status": ocr_status,
+                    "transform": transform,
+                    "candidates": candidates,
+                }
+            )
+            image.close()
+            raw.close()
+            bitmap.close()
+            page.close()
+            progress(round((index + 1) / len(document) * 90))
+        payload = {
+            "analysis_id": analysis_id,
+            "source_sha256": source_digest,
+            "pipeline_version": PIPELINE_VERSION,
+            "include_amounts": "amount" in labels,
+            "selected_types": list(labels),
+            "pages": pages,
+        }
+        (output / "review.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
+    finally:
+        document.close()
+
+
+def _clamp(box: list[float], width: int, height: int) -> list[int]:
+    return [
+        max(0, math.floor(box[0])),
+        max(0, math.floor(box[1])),
+        min(width, math.ceil(box[2])),
+        min(height, math.ceil(box[3])),
+    ]
+
+
+def validate_decisions(review: dict[str, Any], request: dict[str, Any]) -> dict[int, list[list[float]]]:
+    if request.get("analysis_id") != review["analysis_id"] or request.get("source_sha256") != review["source_sha256"]:
+        msg = "pdf_stale_review"
+        raise PdfReviewError(msg)
+    active = review.get("selected_types")
+    if active is not None and request.get("selected_types") != active:
+        msg_0 = "pdf_stale_review"
+        raise PdfReviewError(msg_0)
+    candidates = {c["id"]: c for p in review["pages"] for c in p["candidates"]}
+    decisions = request.get("decisions", [])
+    if not isinstance(decisions, list) or len(decisions) > MAX_CANDIDATES:
+        msg = "pdf_invalid_decisions"
+        raise PdfReviewError(msg)
+    indexed = {d.get("id"): d for d in decisions if isinstance(d, dict)}
+    if len(indexed) != len(decisions) or not set(candidates) <= indexed.keys():
+        msg = "pdf_invalid_decisions"
+        raise PdfReviewError(msg)
+    pages = {p["page"]: p for p in review["pages"]}
+    manual_pages = request.get("manual_reviewed", [])
+    if not isinstance(manual_pages, list) or any(type(p) is not int or p not in pages for p in manual_pages):
+        msg = "pdf_invalid_decisions"
+        raise PdfReviewError(msg)
+    for page in review["pages"]:
+        if page["ocr_status"] != "ready" and page["page"] not in manual_pages:
+            msg = "pdf_page_unreviewed"
+            raise PdfReviewError(msg)
+    accepted: dict[int, list[list[float]]] = {}
+    rejected: dict[int, list[list[float]]] = {}
+    accepted_owners = []
+    for identifier, decision in indexed.items():
+        original = candidates.get(identifier)
+        page = pages.get(decision.get("page"))
+        if not page or decision.get("raster_sha256") != page["raster_sha256"]:
+            msg = "pdf_stale_review"
+            raise PdfReviewError(msg)
+        if active is not None and (
+            decision.get("label") not in active
+            or (original and decision.get("label") != original.get("label") and decision.get("review_kind") != "manual")
+        ):
+            msg_0 = "pdf_invalid_decisions"
+            raise PdfReviewError(msg_0)
+        status = decision.get("decision")
+        if status not in ("accepted", "rejected"):
+            msg = "pdf_unresolved"
+            raise PdfReviewError(msg)
+        regions = decision.get("regions")
+        if not isinstance(regions, list) or not 1 <= len(regions) <= 100:
+            msg = "pdf_invalid_region"
+            raise PdfReviewError(msg)
+        for box in regions:
+            if (
+                not isinstance(box, list)
+                or len(box) != 4
+                or any(type(v) not in (int, float) or not math.isfinite(v) for v in box)
+                or not 0 <= box[0] < box[2] <= page["width"]
+                or not 0 <= box[1] < box[3] <= page["height"]
+            ):
+                msg = "pdf_invalid_region"
+                raise PdfReviewError(msg)
+        if original:
+            if decision["page"] != original["page"]:
+                msg = "pdf_stale_review"
+                raise PdfReviewError(msg)
+            if regions != original["regions"] and decision.get("review_kind") != "manual":
+                msg = "pdf_invalid_region"
+                raise PdfReviewError(msg)
+        elif (
+            not isinstance(identifier, str)
+            or not identifier.startswith("manual-")
+            or decision.get("review_kind") != "manual"
+        ):
+            msg = "pdf_invalid_decisions"
+            raise PdfReviewError(msg)
+        target = accepted if status == "accepted" else rejected
+        target.setdefault(page["page"], []).extend(regions)
+        if status == "accepted":
+            if any(
+                owner != identifier
+                and number == page["page"]
+                and any(intersect(a, b) > 0 for a in regions for b in other)
+                for number, owner, other in accepted_owners
+            ):
+                msg_1 = "pdf_region_conflict"
+                raise PdfReviewError(msg_1)
+            accepted_owners.append((page["page"], identifier, regions))
+    # Refuse silently blackening an independently rejected control occurrence.
+    for page, regions in accepted.items():
+        if any(intersect(a, b) > 0 for a in regions for b in rejected.get(page, [])):
+            msg = "pdf_region_conflict"
+            raise PdfReviewError(msg)
+    return accepted
+
+
+def export(review_dir: Path, request: dict[str, Any], destination: Path) -> None:
+    review = json.loads((review_dir / "review.json").read_bytes())
+    masks = validate_decisions(review, request)
+    writer = PdfWriter()
+    writer.metadata = None
+    for metadata in review["pages"]:
+        source = review_dir / page_name(metadata["page"])
+        if _digest(source) != metadata["raster_sha256"]:
+            msg = "pdf_stale_review"
+            raise PdfReviewError(msg)
+        with Image.open(source) as raw:
+            image = raw.convert("RGB")
+        draw = ImageDraw.Draw(image)
+        for box in masks.get(metadata["page"], []):
+            x1, y1, x2, y2 = _clamp(box, image.width, image.height)
+            draw.rectangle((x1, y1, x2 - 1, y2 - 1), fill="black")
+        width, height = image.size
+        stream = EncodedStreamObject()
+        # A fresh lossless RGB stream: no original PDF object survives.
+        stream._data = zlib.compress(image.tobytes())  # noqa: SLF001 - pypdf's encoded-stream construction API
+        stream.update(
+            {
+                NameObject("/Type"): NameObject("/XObject"),
+                NameObject("/Subtype"): NameObject("/Image"),
+                NameObject("/Width"): NumberObject(width),
+                NameObject("/Height"): NumberObject(height),
+                NameObject("/ColorSpace"): NameObject("/DeviceRGB"),
+                NameObject("/BitsPerComponent"): NumberObject(8),
+                NameObject("/Filter"): NameObject("/FlateDecode"),
+            }
+        )
+        physical_width, physical_height = width * 72 / DPI, height * 72 / DPI
+        page = writer.add_blank_page(physical_width, physical_height)
+        page[NameObject("/Resources")] = DictionaryObject(
+            {NameObject("/XObject"): DictionaryObject({NameObject("/Raster"): writer._add_object(stream)})}  # noqa: SLF001 - pypdf stream construction
+        )
+        content = DecodedStreamObject()
+        content.set_data(f"q {physical_width:.8f} 0 0 {physical_height:.8f} 0 0 cm /Raster Do Q".encode("ascii"))
+        page[NameObject("/Contents")] = writer._add_object(content)  # noqa: SLF001
+        image.close()
+    with destination.open("wb") as out:
+        writer.write(out)
+    writer.close()
+    if destination.stat().st_size > MAX_ARTIFACT_BYTES:
+        destination.unlink()
+        msg = "pdf_artifact_limit"
+        raise PdfReviewError(msg)

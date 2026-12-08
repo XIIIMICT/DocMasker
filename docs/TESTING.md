@@ -336,3 +336,26 @@ preservation, one modal, both tabs/Back, keyboard/Escape/focus and phone light/d
 `e2e/welcome.smoke.spec.ts` preserves the original three-card onboarding contract.
 The optional local watched-data-file acceptance test and restoration safeguards
 are documented in `docs/HELP_CONTENT.md`; do not run it against production.
+
+## Local scanned-PDF MVP
+
+`tests/test_pdf_ocr_review.py` covers independent regions, stale/invalid
+requests, no partial PDF, failed-page gates, page/pixel limits, cross-process
+processing locks and PDF-only queue admission. PostgreSQL cases require the
+normal disposable `TEST_DATABASE_URL`; do not run them against an application DB.
+The OCR comparison/three-page fixture/pixel verifier are in
+`back/benchmarks/pdf_ocr/` and keep generated inputs/results outside Git.
+`e2e/pdf-ocr.smoke.spec.ts` uses actual jobs and downloads; it requires
+`PDF_OCR_ACCEPTANCE_FILE` and a private local Tesseract wrapper that fails only
+page3, then the wrapper must be removed. No fault injection is exposed through
+an API. See [PDF OCR MVP](PDF_OCR_MVP.md) for reproduction and coverage limits.
+
+`test_pdf_ocr_entities.py` reuses configured text detectors for all selected
+types and checks pending decisions, selection/runtime identity and conflicts.
+`test_pdf_to_docx*.py` / `test_pdf_to_xlsx.py` cover correction, both output
+builders, source binding, pending monetary hints and shared queue admission.
+`e2e/pdf-hub.smoke.spec.ts` exercises the main hub through existing Word/Excel
+review, actual document/YAML/ZIP downloads and recovery with each own YAML;
+provide synthetic `PDF_OCR_ATTRIBUTES_FILE` / `PDF_TO_DOCX_ACCEPTANCE_FILE`.
+Run against an isolated local stack so an operator's active PDF admission slot
+is not consumed or interrupted. Preserve generated files outside Git.

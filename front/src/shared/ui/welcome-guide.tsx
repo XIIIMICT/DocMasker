@@ -21,7 +21,7 @@ function StepIllustration({ step }: { step: 1 | 2 | 3 }) {
         >
             {step === 1 ? (
                 <>
-                    <g transform="translate(24 9) rotate(-8 36 42)">
+                    <g transform="translate(10 10) rotate(-8 36 42) scale(.82)">
                         <path
                             d="M0 5Q0 0 5 0H51L72 21V83Q72 88 67 88H5Q0 88 0 83Z"
                             className="fill-surface"
@@ -48,7 +48,7 @@ function StepIllustration({ step }: { step: 1 | 2 | 3 }) {
                         </text>
                         <path d="M12 59H56M12 70H44" className="stroke-muted" />
                     </g>
-                    <g transform="translate(136 9) rotate(8 36 42)">
+                    <g transform="translate(88 8) scale(.82)">
                         <path
                             d="M0 5Q0 0 5 0H51L72 21V83Q72 88 67 88H5Q0 88 0 83Z"
                             className="fill-surface"
@@ -69,6 +69,39 @@ function StepIllustration({ step }: { step: 1 | 2 | 3 }) {
                             d="M12 54H60V77H12ZM12 65H60M28 54V77M44 54V77"
                             className="stroke-muted"
                         />
+                    </g>
+                    <g transform="translate(166 10) rotate(8 36 42) scale(.82)">
+                        <path
+                            d="M0 5Q0 0 5 0H51L72 21V83Q72 88 67 88H5Q0 88 0 83Z"
+                            className="fill-surface"
+                        />
+                        <path d="M51 0V21H72" className="fill-accent stroke-accent" />
+                        <text
+                            x="34"
+                            y="42"
+                            textAnchor="middle"
+                            stroke="none"
+                            className="fill-accent"
+                            fontSize="14"
+                            fontWeight="700"
+                        >
+                            PDF
+                        </text>
+                        <path
+                            d="M12 60V53H20M48 53H56V60M56 71V78H48M20 78H12V71"
+                            className="stroke-muted"
+                        />
+                        <text
+                            x="34"
+                            y="70"
+                            textAnchor="middle"
+                            stroke="none"
+                            className="fill-accent"
+                            fontSize="12"
+                            fontWeight="700"
+                        >
+                            OCR
+                        </text>
                     </g>
                     <path
                         d="M69 106L57 125V148H183V125L171 106M57 125H99L106 134H134L141 125H183"
@@ -171,7 +204,7 @@ const STEPS = [
         step: 1,
         title: "Загрузите",
         description: "Выберите формат и документ",
-        detail: "Word или Excel · Маскировка или демаскировка",
+        detail: "Word / Excel / PDF · выберите формат и дальнейшее действие",
     },
     {
         step: 2,
@@ -342,9 +375,10 @@ export function WelcomeGuide() {
                                     </div>
                                     <p className="text-muted text-sm">
                                         Сохраните ключи отдельно — они позволяют восстановить
-                                        исходные значения. Для восстановления выберите
-                                        «Демаскировка» и загрузите документ вместе с его ключами
-                                        YAML.
+                                        исходные значения Word/Excel. Для восстановления выберите
+                                        «Демаскировка» и загрузите документ вместе с его YAML.
+                                        Если результат — PDF, области закрываются необратимо,
+                                        ключей нет.
                                     </p>
                                 </>
                             )}

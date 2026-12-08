@@ -123,3 +123,9 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
 - `docker compose --profile prod --profile dev config --quiet` and
   `docker compose -f infra/compose.ci.yaml config --quiet` must stay green;
   actionlint via `rhysd/actionlint:1.7.7` must pass after workflow edits.
+
+- The local PDF MVP adds Tesseract and checksum-verified `tessdata_fast`
+  rus/eng/osd assets to the backend image. Paddle is comparison-only, outside
+  production dependencies. No PDF deployment is authorized by implementing
+  or testing the image. Runtime limits and reproducible benchmark setup are
+  specified in `docs/PDF_OCR_MVP.md`.

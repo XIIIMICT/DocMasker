@@ -1,0 +1,112 @@
+"""One bounded native processing tree, shared by OCR and raster export."""
+
+import contextlib
+import fcntl
+import json
+import os
+import signal
+import subprocess
+import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import psutil
+
+from .limits import MAX_ARTIFACT_BYTES, MAX_JOB_SECONDS, MAX_RSS_BYTES, PdfReviewError
+
+
+def run(
+    action: str,
+    folder: Path,
+    *,
+    source: Path | None = None,
+    progress: Callable[[int], None] | None = None,
+    checkpoint: Callable[[], None] | None = None,
+) -> None:
+    lock_path = folder.parent / ".pdf-processing.lock"
+    with lock_path.open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            msg = "pdf_busy"
+            raise PdfReviewError(msg) from None
+        process = subprocess.Popen(  # noqa: S603 - fixed module and server-generated paths, no shell
+            [sys.executable, "-m", "src.pdf_ocr.isolated", action, str(folder), str(source or folder)],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            env={**os.environ, "OMP_THREAD_LIMIT": "2", "OPENBLAS_NUM_THREADS": "2"},
+        )
+        started = time.monotonic()
+        try:
+            while process.poll() is None:
+                if checkpoint:
+                    checkpoint()
+                if time.monotonic() - started > MAX_JOB_SECONDS:
+                    msg = "pdf_time_limit"
+                    raise PdfReviewError(msg) from None
+                try:
+                    parent = psutil.Process(process.pid)
+                    rss = sum(p.memory_info().rss for p in [parent, *parent.children(recursive=True)] if p.is_running())
+                    if rss > MAX_RSS_BYTES:
+                        msg = "pdf_memory_limit"
+                        raise PdfReviewError(msg) from None
+                except psutil.Error:
+                    pass
+                if progress and (folder / "progress").exists():
+                    with contextlib.suppress(ValueError):
+                        progress(int((folder / "progress").read_text()))
+                time.sleep(0.1)
+            if process.returncode != 0:
+                code = (folder / "failure").read_text() if (folder / "failure").exists() else "pdf_processing_failed"
+                if not code.startswith("pdf_") or len(code) > 64:
+                    code = "pdf_processing_failed"
+                raise PdfReviewError(code)
+            if sum(p.stat().st_size for p in folder.iterdir() if p.is_file()) > MAX_ARTIFACT_BYTES * 2:
+                msg = "pdf_artifact_limit"
+                raise PdfReviewError(msg) from None
+        finally:
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(process.pid, signal.SIGKILL)
+            process.wait()
+
+
+def _main() -> None:
+    from .runtime import digest as runtime_digest  # noqa: PLC0415 - verify the actual processing environment
+    from .service import analyze, export  # noqa: PLC0415 - PDFium loads only in the bounded child
+
+    os.umask(0o077)
+    signal.alarm(MAX_JOB_SECONDS)
+    action, folder_arg, source_arg = sys.argv[1:]
+    folder = Path(folder_arg)
+
+    def report_progress(value: int) -> None:
+        (folder / "progress").write_text(str(value))
+
+    try:
+        if action == "analyze":
+            options = json.loads((folder / "options.json").read_bytes())
+            if options.get("runtime_digest") and options["runtime_digest"] != runtime_digest():
+                msg = "pdf_runtime_mismatch"
+                raise PdfReviewError(msg)  # noqa: TRY301 - classified child exit boundary
+            analyze(
+                Path(source_arg),
+                folder,
+                include_amounts=options["include_amounts"],
+                progress=report_progress,
+                runtime_digest=options.get("runtime_digest", ""),
+                selected_types=tuple(options["selected_types"]) if options.get("selected_types") is not None else None,
+            )
+        elif action == "export":
+            export(folder, json.loads((folder / "request.json").read_bytes()), folder / "masked.pdf")
+        else:
+            msg = "pdf_invalid_action"
+            raise PdfReviewError(msg)  # noqa: TRY301 - classified child exit boundary
+    except Exception as error:  # noqa: BLE001 - native errors are classified without logging document content
+        (folder / "failure").write_text(error.code if isinstance(error, PdfReviewError) else "pdf_processing_failed")
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    _main()

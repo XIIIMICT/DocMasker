@@ -96,7 +96,11 @@ describe("current guide truth guards", () => {
                 "missed",
             ] as const)
                 expect(row[key].trim().length).toBeGreaterThan(10);
-        expect(guide.formats.map((item) => item.name)).toEqual(["Word (.docx)", "Excel (.xlsx)"]);
+        expect(guide.formats.map((item) => item.name)).toEqual([
+            "Word (.docx)",
+            "Excel (.xlsx)",
+            "PDF · скан (.pdf)",
+        ]);
     });
     test("keys warnings are exact and money counterexamples are present", () => {
         expect(guide.warnings).toEqual([

@@ -63,3 +63,15 @@ publication, long jobs across lease intervals, queue-full staging cleanup and ac
   payloads. Do not store this source-bound review content in DB rows/logs.
   Selective response shape and cache compatibility are specified in
   `docs/REVIEW_TYPE_SELECTION.md`.
+
+- `review_pdf` uses the existing private spool, fencing, progress and terminal
+  TTL. Migration `0005_pdf_ocr_review_job` extends the kind vocabulary. PDF
+  admission is serialized by a PostgreSQL advisory transaction lock and limits
+  active PDF jobs without blocking legacy kinds. Raster-result and cancellation
+  rules are specified in `docs/PDF_OCR_MVP.md`.
+
+- `review_pdf_docx` uses existing worker/artifact/fencing lifecycle and migration
+  `0006` after parent OCR migration `0005`. Share one admission lock and active
+  count with `review_pdf`; both native runners lock the same spool parent.
+  Converter output contracts and pending XLSX handoff hints live in
+  `docs/PDF_TO_DOCX_MVP.md`. Never add a process-local converter scheduler.

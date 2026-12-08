@@ -208,9 +208,9 @@ export function CapabilitiesGuide() {
                                             <Table.Cell className="align-top [overflow-wrap:anywhere] whitespace-normal">
                                                 <Caption
                                                     icon={
-                                                        item.name.startsWith("Word")
-                                                            ? Page
-                                                            : Table2Columns
+                                                        item.name.startsWith("Excel")
+                                                            ? Table2Columns
+                                                            : Page
                                                     }
                                                 >
                                                     {item.name}
@@ -238,7 +238,7 @@ export function CapabilitiesGuide() {
                             <Card.Header>
                                 <Card.Title>
                                     <Caption
-                                        icon={item.name.startsWith("Word") ? Page : Table2Columns}
+                                        icon={item.name.startsWith("Excel") ? Table2Columns : Page}
                                     >
                                         {item.name}
                                     </Caption>
