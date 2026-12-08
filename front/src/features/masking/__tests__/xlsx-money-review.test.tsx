@@ -73,6 +73,9 @@ test("confirmation cannot turn an ambiguous scale into a normalized amount", () 
     expect(host.textContent).toContain("Нормализованная сумма: не определена");
     expect(host.textContent).toContain("Проверьте масштаб");
     expect(host.textContent).not.toContain("1250000000");
+    expect(host.textContent).not.toContain("Формат:");
+    expect(host.textContent).not.toContain(item.number_format);
+    expect(host.textContent).not.toContain("Локаль:");
 });
 test("formula cache absence, an error and saved zero stay distinct and unconfirmable", () => {
     const data = report([]);

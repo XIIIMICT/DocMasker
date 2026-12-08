@@ -108,44 +108,37 @@ test("суммы DOCX находятся в тексте и таблице и с
     expect(resultText).not.toContain("2 400");
 });
 
-test("Info сворачивает подсказку в шапку и открывает её повторно", async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: "reduce" });
-    await page.clock.install();
+test("стартовый экран использует инструкцию без Info и раскрывающейся плашки", async ({
+    page,
+}, testInfo) => {
     await page.goto("/");
-
     const header = page.getByRole("banner");
-    const info = header.getByRole("button", { name: "Info", exact: true });
-    const maskingGuide = page.getByRole("region", { name: "Сценарий маскировки" });
-    const formats = header.getByRole("tablist", { name: "Формат документа" });
     const editor = page.getByRole("textbox", { name: MASK_DATA });
+    await editor.fill("Синтетический черновик");
+    await page.removeLocatorHandler(page.getByRole("button", { name: "Закрыть инструкцию" }));
+    await expect(header.getByRole("button", { name: "Info", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: /Сценарий .*маскировки/ })).toHaveCount(0);
+    const formats = header.getByRole("tablist", { name: "Формат документа" });
     await expect(formats).toBeVisible();
-    await expect(page.getByRole("tablist", { name: "Формат документа" })).toHaveCount(1);
-    await expect(maskingGuide).toBeVisible();
-    await expect(info).toHaveAttribute("aria-expanded", "true");
-    const openTop = (await editor.boundingBox())!.y;
-
-    await page.clock.fastForward(10_000);
-    await expect(info).toHaveAttribute("aria-expanded", "false");
-    await expect(maskingGuide).toBeHidden();
-    await expect.poll(async () => (await editor.boundingBox())!.y).toBeLessThan(openTop);
-
-    await info.hover();
-    await expect(maskingGuide).toBeVisible();
-    await expect.poll(async () => (await editor.boundingBox())!.y).toBeCloseTo(openTop, 0);
-    await page.clock.fastForward(10_000);
-    await expect(maskingGuide).toBeHidden();
-
-    await info.press("Enter");
-    await expect(maskingGuide).toBeVisible();
+    await header.getByRole("button", { name: "Инструкция", exact: true }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(editor).toHaveValue("Синтетический черновик");
     await switchMode(page, "Демаскировка");
-    await expect(page.getByRole("region", { name: "Сценарий демаскировки" })).toBeVisible();
-
+    await expect(header.getByRole("button", { name: "Info", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("region", { name: /Сценарий .*маскировки/ })).toHaveCount(0);
+    await expect(formats.getByRole("tab", { name: /Excel/ })).toBeVisible();
+    await switchMode(page, "Маскировка");
+    await expect(editor).toHaveValue("Синтетический черновик");
+    await page.screenshot({ path: testInfo.outputPath("start-desktop.png"), fullPage: true });
     await page.setViewportSize({ width: 390, height: 844 });
-    await expect(info).toBeVisible();
+    await expect(header.getByRole("button", { name: "Инструкция", exact: true })).toBeVisible();
     await expect(formats.getByRole("tab", { name: /Excel/ })).toBeVisible();
     expect(await header.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(
         true,
     );
+    await page.screenshot({ path: testInfo.outputPath("start-mobile.png"), fullPage: true });
 });
 
 test("заголовок вкладки следует за режимом", async ({ page }) => {

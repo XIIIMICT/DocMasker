@@ -346,10 +346,6 @@ export function XlsxMoneyReview({
                                         Основание: {item.reason}
                                         {item.heading ? ` · ${item.heading}` : ""}
                                     </p>
-                                    <p className="text-muted">
-                                        Формат: {item.number_format} · ID {item.num_fmt_id} ·
-                                        Локаль: {item.locale ?? "не задана"}
-                                    </p>
                                     {item.hidden ? (
                                         <p role="status">
                                             Место скрыто в исходной книге. Просмотрщик может его не

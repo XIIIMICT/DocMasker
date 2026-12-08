@@ -1,5 +1,12 @@
 # Kashtanka releases
 
+## 0.2.2 — December 8, 2026
+
+Removed the Info button, inline mode banner and its timer. The existing
+instruction dialog remains the help entry. Excel money cards omit raw number
+format codes, format IDs and locale diagnostics while preserving values,
+currency, detection reasons and scale warnings.
+
 ## 0.2.1 — December 8, 2026
 
 On Excel step 2, only the active data/money section label gently pulses.

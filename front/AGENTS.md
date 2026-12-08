@@ -104,7 +104,7 @@ Rules:
 - `app/masker-page.tsx` — thin view (header + editor grid + hidden file inputs);
   it calls `features/masking/use-masker-workflow.ts` for all state/handlers and
   renders `shared/ui/panes.tsx`; it owns no business logic. Keep the Word/Excel
-  picker in the header next to «Info», using primary HeroUI `Tabs` with the
+  picker in the header next to «Инструкция», using primary HeroUI `Tabs` with the
   built-in indicator and decorative Iconoir icons.
 - `features/masking/` — `types.ts` (ModeState, value types, constants,
   `emptyModeState`, `fileKind`), `use-masker-workflow.ts` (state, derived values,
@@ -289,11 +289,9 @@ Rules:
    small Каштанка dog mascot, «Маскировщик документов Каштанка» and a clearly
    labeled «Режим: …» tertiary HeroUI `Button` with a dropdown cue. It opens a
    `Dropdown.Menu` on hover or press via `shared/ui/hover-dropdown.tsx` (the mode items are
-   `menuitemradio`). On the upload screen, `shared/ui/workflow-guide.tsx`
-   pairs the header's «Info» Button with an in-flow HeroUI `Disclosure` below
-   the header. Hover and press open the guide for ten seconds. Keep the
-   trigger fixed in the header as the guide expands and collapses. Scope the
-   timer to the guide so mode changes preserve each editor draft.
+   `menuitemradio`). The upload header keeps only the existing «Инструкция»
+   help entry; do not restore the retired Info disclosure or its timer.
+   Keep the header non-shrinking and preserve each editor draft on mode changes.
    In DOCX review, step 3 exposes the recovery-keys
    download alongside the always-visible final DOCX action. Keep the download
    and upload actions readable at narrow widths. Mode state is per-mode:

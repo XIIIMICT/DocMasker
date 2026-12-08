@@ -37,3 +37,7 @@ versions and dates. Unreleased local drafts remain in the repository and are not
 On Excel step 2, the active data/money section label gently pulses.
 Reduced-motion preferences disable the pulse while preserving the selected
 button state.
+
+Use «Инструкция» for help; the Info button and timed mode banner are removed.
+Money cards retain operational values and warnings without raw Excel format
+codes, IDs or locale diagnostics.

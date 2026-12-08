@@ -18,7 +18,6 @@ import {
 import { SupportButton } from "@/shared/ui/support-button";
 import { ThemeSwitcher } from "@/shared/ui/theme-switcher";
 import { WelcomeGuide } from "@/shared/ui/welcome-guide";
-import { WorkflowGuide } from "@/shared/ui/workflow-guide";
 
 export function MaskerPage({ supportMail }: { supportMail: string }) {
     const w = useMaskerWorkflow();
@@ -46,99 +45,88 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
 
     return (
         <div className="app-shell">
-            <WorkflowGuide
-                enabled={!inReview}
-                mode={w.mode}
-                renderHeader={(info) => (
-                    <header
-                        className={`app-header ${inReview ? "app-header--review" : "app-header--upload"}${xlsxActive ? " app-header--xlsx" : ""}`}
+            <header
+                className={`app-header shrink-0 ${inReview ? "app-header--review" : "app-header--upload"}${xlsxActive ? " app-header--xlsx" : ""}`}
+            >
+                <Brand mode={w.mode} onModeChange={w.onModeChange} />
+                <WelcomeGuide />
+                {!inReview ? (
+                    <Tabs
+                        className="shrink-0"
+                        selectedKey={shownFormat}
+                        onSelectionChange={(key) => {
+                            if (key === "word" || key === "excel") chooseDocumentFormat(key);
+                        }}
                     >
-                        <Brand mode={w.mode} onModeChange={w.onModeChange} />
-                        {info}
-                        <WelcomeGuide />
-                        {!inReview ? (
-                            <Tabs
-                                className="shrink-0"
-                                selectedKey={shownFormat}
-                                onSelectionChange={(key) => {
-                                    if (key === "word" || key === "excel")
-                                        chooseDocumentFormat(key);
-                                }}
-                            >
-                                <Tabs.ListContainer>
-                                    <Tabs.List aria-label="Формат документа">
-                                        <Tabs.Tab
-                                            id="word"
-                                            className="gap-2 whitespace-nowrap max-[40rem]:px-2.5"
-                                        >
-                                            <PageEdit
-                                                className="text-accent size-5 shrink-0"
-                                                aria-hidden
-                                            />
-                                            <span>
-                                                Word
-                                                <span className="max-[40rem]:sr-only"> .docx</span>
-                                            </span>
-                                            <Tabs.Indicator />
-                                        </Tabs.Tab>
-                                        <Tabs.Tab
-                                            id="excel"
-                                            className="gap-2 whitespace-nowrap max-[40rem]:px-2.5"
-                                        >
-                                            <Table2Columns
-                                                className="text-success size-5 shrink-0"
-                                                aria-hidden
-                                            />
-                                            <span>
-                                                Excel
-                                                <span className="max-[40rem]:sr-only"> .xlsx</span>
-                                            </span>
-                                            <Tabs.Indicator />
-                                        </Tabs.Tab>
-                                    </Tabs.List>
-                                </Tabs.ListContainer>
-                            </Tabs>
-                        ) : null}
-                        {reviewActive && reviewState && reviewFile ? (
-                            <div className="app-header__review-file">
-                                <span className="app-header__review-file-icon" aria-hidden="true">
-                                    ▤
-                                </span>
-                                <span className="app-header__review-file-copy">
-                                    <strong title={reviewFile.name}>{reviewFile.name}</strong>
+                        <Tabs.ListContainer>
+                            <Tabs.List aria-label="Формат документа">
+                                <Tabs.Tab
+                                    id="word"
+                                    className="gap-2 whitespace-nowrap max-[40rem]:px-2.5"
+                                >
+                                    <PageEdit className="text-accent size-5 shrink-0" aria-hidden />
                                     <span>
-                                        {reviewState.loaded
-                                            ? "Рецензирование документа"
-                                            : "ШАГ 1 · Проверка предложений"}
+                                        Word
+                                        <span className="max-[40rem]:sr-only"> .docx</span>
                                     </span>
-                                </span>
-                            </div>
-                        ) : null}
-                        {xlsxActive && xlsxFile ? (
-                            <div className="app-header__review-file">
-                                <span className="app-header__review-file-icon" aria-hidden="true">
-                                    ▦
-                                </span>
-                                <span className="app-header__review-file-copy">
-                                    <strong title={xlsxFile.name}>{xlsxFile.name}</strong>
-                                    <span>Рецензирование книги Excel</span>
-                                </span>
-                            </div>
-                        ) : null}
-                        <div className="app-header__end">
-                            {!inReview ? (
-                                <SupportButton supportMail={supportMail} variant="tertiary" />
-                            ) : null}
-                            <ThemeSwitcher />
-                            <form action="/api/auth/logout" method="post">
-                                <button className="auth-signout" type="submit">
-                                    Выйти
-                                </button>
-                            </form>
-                        </div>
-                    </header>
-                )}
-            />
+                                    <Tabs.Indicator />
+                                </Tabs.Tab>
+                                <Tabs.Tab
+                                    id="excel"
+                                    className="gap-2 whitespace-nowrap max-[40rem]:px-2.5"
+                                >
+                                    <Table2Columns
+                                        className="text-success size-5 shrink-0"
+                                        aria-hidden
+                                    />
+                                    <span>
+                                        Excel
+                                        <span className="max-[40rem]:sr-only"> .xlsx</span>
+                                    </span>
+                                    <Tabs.Indicator />
+                                </Tabs.Tab>
+                            </Tabs.List>
+                        </Tabs.ListContainer>
+                    </Tabs>
+                ) : null}
+                {reviewActive && reviewState && reviewFile ? (
+                    <div className="app-header__review-file">
+                        <span className="app-header__review-file-icon" aria-hidden="true">
+                            ▤
+                        </span>
+                        <span className="app-header__review-file-copy">
+                            <strong title={reviewFile.name}>{reviewFile.name}</strong>
+                            <span>
+                                {reviewState.loaded
+                                    ? "Рецензирование документа"
+                                    : "ШАГ 1 · Проверка предложений"}
+                            </span>
+                        </span>
+                    </div>
+                ) : null}
+                {xlsxActive && xlsxFile ? (
+                    <div className="app-header__review-file">
+                        <span className="app-header__review-file-icon" aria-hidden="true">
+                            ▦
+                        </span>
+                        <span className="app-header__review-file-copy">
+                            <strong title={xlsxFile.name}>{xlsxFile.name}</strong>
+                            <span>Рецензирование книги Excel</span>
+                        </span>
+                    </div>
+                ) : null}
+                <div className="app-header__end">
+                    {!inReview ? (
+                        <SupportButton supportMail={supportMail} variant="tertiary" />
+                    ) : null}
+                    <ThemeSwitcher />
+                    <form action="/api/auth/logout" method="post">
+                        <button className="auth-signout" type="submit">
+                            Выйти
+                        </button>
+                    </form>
+                </div>
+            </header>
 
             <main className={`masker-body${inReview ? " masker-body--review" : ""}`}>
                 {xlsxFile ? (
