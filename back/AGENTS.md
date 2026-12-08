@@ -86,6 +86,9 @@ benchmark and explicit limits live in `docs/PDF_OCR_MVP.md`. Never route PDF
 through the DOCX/XLSX mask/key services. Native OCR/PDFium runs in a monitored
 child process, not on the API event loop. Keep the synthetic fault executable
 in local test configuration only; never expose an HTTP failure-injection flag.
+OCR entity geometry must preserve visual line and ruled-cell boundaries; never
+flatten different table rows into a numeric identifier. Keep wrapped text
+within a cell supported. The layout contract lives in `docs/PDF_OCR_MVP.md`.
 `src/pdf_to_docx/` converts corrected OCR blocks into a new DOCX or text-only
 XLSX source, then hands it to existing format review. Its durable contract and
 pending-only workbook hints live in `docs/PDF_TO_DOCX_MVP.md`.

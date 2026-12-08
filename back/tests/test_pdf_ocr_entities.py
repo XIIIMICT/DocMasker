@@ -3,7 +3,7 @@
 import json
 
 import pytest
-from PIL import Image
+from PIL import Image, ImageDraw
 
 from src.pdf_ocr.entities import find_entities, type_catalogue, validate_types
 from src.pdf_ocr.geometry import Word
@@ -55,6 +55,69 @@ def test_selection_filters_before_review_and_keeps_equal_occurrences_independent
     assert len(money) == 2
     assert all(item["label"] == "amount" for item in money)
     assert "amount" not in type_catalogue()["default_types"]
+
+
+@pytest.mark.parametrize("ruled", [False, True])
+@pytest.mark.parametrize("number", ["766200", "766200,5"])
+def test_stacked_table_numbers_are_not_one_passport(ruled, number):
+    image = Image.new("RGB", (700, 400), "white")
+    if ruled:
+        draw = ImageDraw.Draw(image)
+        for x in (100, 400):
+            draw.line((x, 0, x, 350), fill="black", width=2)
+        draw.line((100, 62, 400, 62), fill="black", width=2)
+    words = [Word("8520", 300, 40, 44, 16, 95), Word(number, 256, 66, 88, 16, 95)]
+    assert find_entities(words, image, ("passport_ru",)) == []
+
+
+def test_horizontal_cell_border_stops_cross_row_person():
+    image = Image.new("RGB", (700, 400), "white")
+    draw = ImageDraw.Draw(image)
+    for x in (100, 600):
+        draw.line((x, 0, x, 350), fill="black", width=2)
+    draw.line((100, 62, 600, 62), fill="black", width=2)
+    words = [
+        Word("Иванов", 120, 40, 70, 16, 95),
+        Word("Иван", 120, 66, 50, 16, 95),
+        Word("Иванович", 180, 66, 90, 16, 95),
+    ]
+    found = find_entities(words, image, ("person",))
+    assert all(len(item["regions"]) == 1 for item in found)
+    assert all("Иванов Иван" not in item["text"] for item in found)
+
+
+def test_wrapped_name_inside_one_cell_remains_detectable():
+    image = Image.new("RGB", (700, 400), "white")
+    words = [
+        Word("Иванов", 120, 40, 70, 16, 95),
+        Word("Иван", 120, 66, 50, 16, 95),
+        Word("Иванович", 180, 66, 90, 16, 95),
+    ]
+    found = find_entities(words, image, ("person",))
+    assert len(found) == 1
+    assert found[0]["text"].split() == ["Иванов", "Иван", "Иванович"]
+    assert len(found[0]["regions"]) == 2
+
+
+def test_wrapped_address_inside_one_cell_remains_detectable():
+    words = [
+        Word("Адрес: г. Тестоград,", 20, 40, 180, 16, 95),
+        Word("ул. Примерная, д. 10", 20, 66, 180, 16, 95),
+    ]
+    found = find_entities(words, Image.new("RGB", (700, 400), "white"), ("address",))
+    assert len(found) == 1
+    assert "Тестоград" in found[0]["text"]
+    assert "Примерная" in found[0]["text"]
+    assert len(found[0]["regions"]) == 2
+
+
+@pytest.mark.parametrize("value", ["0001 000001", "00-01 № 000001", "серия 00-01, номер: 000001"])
+def test_passport_on_one_visual_row_keeps_exact_regions(value):
+    words = _words(["Паспорт РФ: " + value])
+    found = find_entities(words, Image.new("RGB", (1400, 400), "white"), ("passport_ru",))
+    assert len(found) == 1
+    assert found[0]["text"].endswith("000001")
+    assert len(found[0]["regions"]) == 1
 
 
 @pytest.mark.parametrize("value", [[], ["unknown"], ["person", "person"], None, "person"])

@@ -9,7 +9,7 @@ OCR_PAGE_SECONDS = 45
 MAX_RSS_BYTES = 768 * 1024**2
 MAX_ARTIFACT_BYTES = 128 * 1024**2
 MAX_CANDIDATES = 5000
-PIPELINE_VERSION = "pdf-raster-entities-v2"
+PIPELINE_VERSION = "pdf-raster-entities-v3"
 
 
 class PdfReviewError(ValueError):

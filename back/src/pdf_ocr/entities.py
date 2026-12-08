@@ -29,7 +29,7 @@ def validate_types(value: object) -> tuple[str, ...]:
 
 
 def _blocks(words: list[Word], image: Image.Image) -> list[list[Word]]:
-    """Never concatenate neighboring columns merely because their rows align."""
+    """Keep neighboring columns and horizontally ruled cells independent."""
     dividers, _ = grid(image)
     pixels = np.asarray(image.convert("L"))
     groups: list[tuple[tuple[float, float], list[Word]]] = []
@@ -51,11 +51,22 @@ def _blocks(words: list[Word], image: Image.Image) -> list[list[Word]]:
                 previous
                 and len(previous) < 2000
                 and min(w.y for w in segment) - max(w.y + w.height for w in previous) < h * 1.1
+                and not _row_boundary(pixels, previous, segment, left, right)
             ):
                 previous.extend(segment)
             else:
                 groups.append(((left, right), segment))
     return [group for _, group in groups]
+
+
+def _row_boundary(pixels: np.ndarray, previous: list[Word], segment: list[Word], left: float, right: float) -> bool:
+    """Detect a horizontal cell rule in the actual gap, within this column."""
+    top = max(0, int(max(w.y + w.height for w in previous)))
+    bottom = min(pixels.shape[0], int(min(w.y for w in segment)) + 1)
+    a = max(0, int(left) + 3)
+    b = min(pixels.shape[1], int(right) - 3)
+    gap = pixels[top:bottom, a:b]
+    return bool(gap.size and ((gap < 150).mean(axis=1) >= 0.8).any())
 
 
 def find_entities(words: list[Word], image: Image.Image, labels: tuple[str, ...]) -> list[dict]:
@@ -68,15 +79,19 @@ def find_entities(words: list[Word], image: Image.Image, labels: tuple[str, ...]
         return found
     detector = scoped_masker(get_masker(), selected)
     for block_index, block in enumerate(_blocks(words, image)):
-        ordered = [word for line in rows(block) for word in line]
         text = ""
         spans = []
-        for word in ordered:
+        for line in rows(block):
             if text:
-                text += " "
-            start = len(text)
-            text += word.text
-            spans.append((start, len(text), word))
+                # Preserve the visual break without creating a Natasha paragraph:
+                # wrapped names stay whole, numeric identifier gaps cannot cross it.
+                text += "\u2028"
+            for index, word in enumerate(line):
+                if index:
+                    text += " "
+                start = len(text)
+                text += word.text
+                spans.append((start, len(text), word))
         for entity in detector.detect(text, prefilter=True, include_amounts=False):
             if entity.label not in selected:
                 continue

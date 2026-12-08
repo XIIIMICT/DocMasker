@@ -82,6 +82,20 @@ by actual ruled columns; the unchanged existing text detectors return spans
 which are mapped to canonical page regions. This is not a claim that scan
 recognition has the same accuracy as native Word/Excel text.
 
+Local follow-up (not yet released): the entity adapter respects horizontal
+cell rules as well as vertical dividers. Within a cell, visual lines are
+separated by U+2028 rather than an invented space. This preserves wrapped names
+and addresses without allowing horizontal-only numeric identifier patterns to
+join digits on separate lines: `8520` above `766200,5` is not a passport.
+A passport split across visual lines is not automatically joined; use manual
+review if needed. OCR geometry and faint/missing rules remain fallible.
+`pdf-raster-entities-v3` invalidates cached analyses from the older layout path;
+existing results require a fresh analysis. Native Word/Excel detection is
+unchanged. Regression cases: `tests/test_pdf_ocr_entities.py`;
+`benchmarks/pdf_ocr/row_boundaries.py` generates the synthetic browser source
+for `front/e2e/pdf-row-boundaries.smoke.spec.ts`
+(`PDF_OCR_ROW_BOUNDARIES_FILE`).
+
 Changing a type or region returns that occurrence to pending and clears stale
 detector metadata. Only active types can be accepted or exported. The server
 binds selection to analysis identity and rejects stale sets and overlapping
