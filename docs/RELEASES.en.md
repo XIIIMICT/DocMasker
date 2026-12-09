@@ -1,5 +1,12 @@
 # Kashtanka releases
 
+## 0.5.5 — 2026-12-09
+
+- Nonempty Author and Last saved by properties in DOCX/XLSX receive neutral labels independently of profile and amounts.
+- Separate own YAML restores each exact value to its field; foreign or edited keys are rejected. Metadata-only recovery is supported.
+- Empty/absent fields are not filled. Other Word metadata/history cleanup and existing Excel/PDF content processing remain unchanged.
+- Keep the untouched downloaded document and its own YAML. Keys contain original data and must not accompany the masked document.
+
 ## 0.5.4 — 2026-12-09
 
 - Word marked-source review no longer waits for provisional DOCX/YAML construction.
