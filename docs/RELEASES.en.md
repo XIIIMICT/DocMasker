@@ -1,5 +1,12 @@
 # Kashtanka releases
 
+## 0.5.6 — 2026-12-09
+
+- Current and corporate palettes on login and inside the application; corporate uses green actions with neutral surfaces and the existing layout.
+- Corporate is the first-entry default; an explicit current selection persists in the browser. Light/dark/system appearance remains independent, preserving documents and review decisions.
+- An explicit PDF page-limit explanation suggests splitting the document.
+- Frontend-only release; backend/worker remain on 0.5.5. PDF region absorption is not included in this release.
+
 ## 0.5.5 — 2026-12-09
 
 - Nonempty Author and Last saved by properties in DOCX/XLSX receive neutral labels independently of profile and amounts.

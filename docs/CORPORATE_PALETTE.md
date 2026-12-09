@@ -24,7 +24,7 @@ contracts change.
 
 Без флага или при любом значении кроме точного `true` переключателя нет, и
 сохранённая корпоративная палитра не применяется даже перед первым кадром.
-Не включайте флаг в production до приёмки. Локальный адрес приёмки:
+Палитра принята оператором; production-включение разрешено отдельно. Локальный адрес приёмки:
 <http://127.0.0.1:15005> (отдельный backend 18005).
 
 ## Implementation
@@ -34,7 +34,9 @@ sets `data-theme` before the body is painted and catches storage denial. With
 the flag enabled, absent/invalid/blocked storage defaults to corporate while an
 explicitly stored default remains current; with the flag disabled, current is
 always forced without consulting storage. The
-server supplies the same explicit flag to PaletteProvider. The provider changes
+root layout is dynamic, so the server reads the runtime flag for every route,
+including otherwise prerendered pages, and supplies it to PaletteProvider.
+The production flag is not baked into static HTML or a Docker build argument. The provider changes
 only presentation context and the root attribute, never document state or keys.
 The chooser uses the existing icon Tabs presentation, with two accessible Russian
 labels, tooltips and arrow-key navigation. Its swatch and check icons distinguish

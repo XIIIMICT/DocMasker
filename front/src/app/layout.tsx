@@ -6,6 +6,10 @@ import { Providers } from "./providers";
 
 import "./globals.css";
 
+// The server-owned palette gate must be read per request, including routes that
+// would otherwise be prerendered. Never freeze a test flag into static HTML.
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
     description: "Маскирование чувствительной информации в тексте и DOCX-файлах",
     applicationName: "Маскировщик документов Каштанка",
