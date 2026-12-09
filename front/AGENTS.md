@@ -685,3 +685,8 @@ following the owner acceptance correction; do not restore the warm PDF reference
 Keep known PDF job rejection codes explicit in `shared/api/jobs-types.ts`;
 `pdf_page_limit` must explain the existing limit instead of suggesting an
 identical retry. Never interpolate unknown backend codes or values into errors.
+
+When the palette flag is enabled, absent/invalid/blocked storage defaults to
+corporate before paint; an explicitly saved default/current choice wins. With
+the flag off, force current and hide the chooser regardless of storage. Preserve
+the provider initial context used by the native-disabled hydration workaround.

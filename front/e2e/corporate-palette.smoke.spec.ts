@@ -313,3 +313,19 @@ test("both existing login variants keep artwork and readable error in each appea
         }
     }
 });
+
+test("first corporate entry respects an explicitly saved current palette", async ({ page }) => {
+    test.skip(flagOff, "Enabled instance only");
+    await page.goto("/login");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "corporate");
+    await expect(page.getByRole("tab", { name: "Корпоративная палитра" })).toHaveAttribute(
+        "aria-selected",
+        "true",
+    );
+    await page.getByRole("tab", { name: "Текущая палитра" }).click();
+    await page.reload();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "default");
+    await page.getByRole("button", { name: "Войти", exact: true }).click();
+    await page.getByRole("button", { name: "Закрыть инструкцию" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "default");
+});

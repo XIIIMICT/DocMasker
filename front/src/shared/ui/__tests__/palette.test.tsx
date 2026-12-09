@@ -25,8 +25,11 @@ describe("palette admission and pre-paint bootstrap", () => {
     it("only admits corporate with an explicit enabled flag", () => {
         expect(resolvePalette(false, "corporate")).toBe("default");
         expect(resolvePalette(true, "corporate")).toBe("corporate");
-        for (const value of [null, "dark", "light", "unknown", "default"])
-            expect(resolvePalette(true, value)).toBe("default");
+        expect(resolvePalette(true, "default")).toBe("default");
+        for (const value of [null, "", "dark", "light", "unknown"]) {
+            expect(resolvePalette(true, value)).toBe("corporate");
+            expect(resolvePalette(false, value)).toBe("default");
+        }
     });
     it("refuses preseeded corporate before paint when the flag is off", () => {
         localStorage.setItem(PALETTE_STORAGE_KEY, "corporate");
@@ -44,10 +47,11 @@ describe("palette admission and pre-paint bootstrap", () => {
                 throw new Error("denied");
             },
         };
-        expect(readPalette(true, denied)).toBe("default");
+        expect(readPalette(true, denied)).toBe("corporate");
+        expect(readPalette(false, denied)).toBe("default");
         new Function("localStorage", "document", paletteBootstrap(true))(denied, document);
-        expect(document.documentElement.dataset.theme).toBe("default");
-        expect(readPalette(true, { getItem: () => "not-a-palette" })).toBe("default");
+        expect(document.documentElement.dataset.theme).toBe("corporate");
+        expect(readPalette(true, { getItem: () => "not-a-palette" })).toBe("corporate");
     });
 });
 
@@ -63,6 +67,7 @@ it("hides the chooser with the flag off even with corporate storage", () => {
 
 it("persists only palette and preserves child draft while switching", async () => {
     localStorage.setItem("theme", "dark");
+    localStorage.setItem(PALETTE_STORAGE_KEY, "default");
     const view = render(
         <PaletteProvider enabled>
             <PaletteChooser />
@@ -85,7 +90,8 @@ it("persists only palette and preserves child draft while switching", async () =
     expect(localStorage.getItem(PALETTE_STORAGE_KEY)).toBe("default");
 });
 
-it("retains the legacy aria-disabled presentation in the current palette", () => {
+it("retains the legacy aria-disabled presentation in the explicitly current palette", () => {
+    localStorage.setItem(PALETTE_STORAGE_KEY, "default");
     const view = render(
         <PaletteProvider enabled>
             <Button aria-disabled={true}>Скачать</Button>
@@ -116,6 +122,7 @@ it("forwards React 19 refs and preserves inherited ButtonGroup disabled", async 
 });
 
 it("applies the session palette and retains the draft when persistence fails", async () => {
+    localStorage.setItem(PALETTE_STORAGE_KEY, "default");
     const denied = spyOn(window.localStorage, "setItem").mockImplementation(() => {
         throw new Error("denied");
     });

@@ -8,15 +8,19 @@ contracts change.
 ## Operator instructions / Инструкция оператора
 
 Установите `CORPORATE_PALETTE_TEST=true` в окружении фронтенда и перезапустите
-его (для production build флаг задаётся также при сборке). На странице входа и в
+его. На странице входа и в
 шапке приложения появится «Палитра»: «Текущая» и «Корпоративная». Выбор применяется
 сразу и сохраняется только в этом браузере под ключом `kashtanka.palette`.
+При первом входе без сохранённого выбора включается «Корпоративная». Явно
+выбранная «Текущая» сохраняется после входа и перезагрузки. Неверное значение
+или недоступное хранилище считаются отсутствием выбора.
 Обычная кнопка входа работает как прежде. Корпоративный вариант сохраняет
 белую шапку и серые вспомогательные кнопки в светлой схеме; иконки и основные
 действия используют зелёный цвет. Синей заливки шапки нет. Светлая, тёмная и системная схема
 выбираются независимо существующим переключателем. Открытый документ, решения и
 черновики сохраняются при смене палитры. Если браузер запретил хранилище, выбор
-действует до перезагрузки; при загрузке используется текущая палитра.
+действует до перезагрузки; при загрузке с включённым флагом используется
+корпоративная палитра.
 
 Без флага или при любом значении кроме точного `true` переключателя нет, и
 сохранённая корпоративная палитра не применяется даже перед первым кадром.
@@ -26,7 +30,10 @@ contracts change.
 ## Implementation
 
 `palette-state.ts` owns admission/storage/bootstrap. A synchronous head script
-sets `data-theme` before the body is painted and catches storage denial. The
+sets `data-theme` before the body is painted and catches storage denial. With
+the flag enabled, absent/invalid/blocked storage defaults to corporate while an
+explicitly stored default remains current; with the flag disabled, current is
+always forced without consulting storage. The
 server supplies the same explicit flag to PaletteProvider. The provider changes
 only presentation context and the root attribute, never document state or keys.
 The chooser uses the existing icon Tabs presentation, with two accessible Russian
