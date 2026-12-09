@@ -10,6 +10,25 @@ const accepted = {
     result_url: `/api/jobs/${id}/result`,
 };
 
+test("only a confirmed backend upload limit claims that the PDF exceeds 25 MiB", async () => {
+    await expect(
+        parsePdfAccepted(Response.json({ code: "pdf_upload_limit" }, { status: 413 })),
+    ).rejects.toThrow("Допустимый размер PDF — до 25 МиБ");
+    for (const response of [
+        new Response("private nginx HTML", { status: 413 }),
+        Response.json({ code: "unknown", detail: "private value" }, { status: 413 }),
+    ]) {
+        try {
+            await parsePdfAccepted(response);
+            throw new Error("must reject");
+        } catch (error) {
+            expect((error as Error).message).toContain("промежуточный сервер");
+            expect((error as Error).message).not.toContain("Допустимый размер PDF");
+            expect((error as Error).message).not.toContain("private");
+        }
+    }
+});
+
 test("accepted conversion keeps same-origin job coordinates", async () => {
     expect(await parsePdfAccepted(Response.json(accepted, { status: 202 }))).toEqual(accepted);
 });

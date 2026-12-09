@@ -78,6 +78,11 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
 
 ## Health & lifecycle
 
+Site ingress and Next auth-proxy upload envelopes must agree with the backend
+PDF limit; see `docs/OPERATIONS.md`, "PDF upload envelope", for validation and
+the boundary-size browser regression. Keep private site configuration outside
+Git and preserve shared ingress services.
+
 The OCR text-check helper requires the local Hunspell binary and the pinned
 dictionary under `back/config/ocr/`. Both application image and backend CI
 install the binary. Copy the dictionary/license with the existing config tree;

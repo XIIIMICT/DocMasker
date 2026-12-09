@@ -35,6 +35,10 @@ Runtime: Bun ≥ 1.4 (dev/typecheck — `bun check` needs ≥ 1.4.3); production
 container runs **Node 26** (`node:26-alpine`). HeroUI is **v3** — never mix in
 v2 APIs or examples.
 
+The Next auth proxy buffers upload bodies before BFF forwarding. Preserve the
+explicit envelope in `next.config.ts`; limits and the public-origin regression
+are documented in `docs/OPERATIONS.md`, "PDF upload envelope".
+
 ## HeroUI — mandatory reference
 
 Official full-text React reference: **<https://heroui.com/react/llms-full.txt>**

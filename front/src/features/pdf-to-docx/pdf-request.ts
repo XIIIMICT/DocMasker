@@ -7,6 +7,7 @@ export class PdfRequestError extends Error {
     constructor(
         public readonly status: number,
         requestId: string | null = null,
+        uploadLimitConfirmed = false,
     ) {
         const detail =
             status === 401
@@ -14,7 +15,9 @@ export class PdfRequestError extends Error {
                 : status === 429
                   ? "Другой PDF ещё обрабатывается. Дождитесь завершения и повторите."
                   : status === 413
-                    ? "Сервер отклонил загрузку по размеру. Допустимый размер PDF — до 25 МиБ."
+                    ? uploadLimitConfirmed
+                        ? "Сервер отклонил загрузку по размеру. Допустимый размер PDF — до 25 МиБ."
+                        : "Загрузку отклонил промежуточный сервер по размеру. Если PDF не больше 25 МиБ, сообщите администратору."
                     : status === 415
                       ? "Сервер не распознал формат загрузки. Выберите PDF без пароля."
                       : status >= 500
@@ -43,7 +46,9 @@ export async function pdfResponseFailure(response: Response): Promise<PdfRequest
             : header && UUID.test(header)
               ? header
               : null;
-    return new PdfRequestError(response.status, id);
+    const uploadLimitConfirmed =
+        !!body && typeof body === "object" && "code" in body && body.code === "pdf_upload_limit";
+    return new PdfRequestError(response.status, id, uploadLimitConfirmed);
 }
 
 export async function parsePdfAccepted(response: Response): Promise<JobAccepted> {

@@ -44,6 +44,29 @@ runs. `POSTGRES_PASSWORD` is read from the same components in both places.
   `justfile`-exported `UV_SYSTEM_CERTS` / `NODE_OPTIONS` for corporate CAs
   (`docs/WORKFLOW.md`).
 
+### PDF upload envelope
+
+The PDF file limit remains 25 MiB, counted by the backend from actual bytes.
+Configure the site's Nginx `server` block with `client_max_body_size 32m;`
+and keep Next's `experimental.proxyClientMaxBodySize` at 32 MiB to allow
+multipart overhead. Next's default 10 MiB proxy buffer can truncate requests;
+raising only the Nginx limit is insufficient. Neither setting raises the
+backend's page, pixel, processing-time or concurrent-job limits.
+
+Back up the affected site file, run `nginx -t`, then gracefully reload Nginx.
+Keep shared listeners, TLS and other sites unchanged. Private hostnames and
+deployment configuration stay outside the public repository. Preserve private
+configuration file ownership as well as mode when staging a release.
+
+Verify through the public HTTPS origin and the auth proxy using synthetic
+12 MiB and exactly 25 MiB PDFs; compare the returned source SHA-256 with the
+uploaded bytes. A file one byte over 25 MiB must return application JSON
+`pdf_upload_limit` / 413, not ingress HTML. Run the browser regression:
+`AUTH_ACCESS_MODE=temporary AUTH_APP_ORIGIN=<origin> E2E_BASE_URL=<origin>
+bun run --cwd front test:e2e --project=smoke e2e/pdf-upload.smoke.spec.ts`.
+An unrecognized proxy 413 must not be presented as proof that the PDF exceeds
+the application limit.
+
 ## 1.1 Telegram sign-in and first-login approval
 
 Telegram sign-in is configured only for an HTTPS production origin:
