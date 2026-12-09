@@ -665,3 +665,23 @@ PDF conversion passes an already selected profile to Word/Excel review. With
 that imported profile, start existing analysis once for that exact source,
 without reopening the picker or accepting masks. Direct uploads keep their
 profile screen; the handoff contract lives in `docs/PDF_TO_DOCX_MVP.md`.
+
+## Test-only corporate palette
+
+`CORPORATE_PALETTE_TEST=true` gates both the head bootstrap and the palette
+chooser on login/application pages. `data-theme` owns only `default/corporate`;
+next-themes keeps the independent light/dark class. Never add a palette-specific
+workflow key or remount the workflow. Use `shared/ui/button.tsx` for Button
+presentation: it promotes legacy aria-disabled controls to HeroUI native disabled
+after hydration in corporate mode, retaining the existing default SSR workaround.
+Role colors live in globals.css, not page components. See `docs/CORPORATE_PALETTE.md`.
+
+For a parallel flag-off dev instance use `NEXT_DIST_DIR=.next-palette-off`; it
+keeps its build cache and lock separate from the primary acceptance instance.
+
+Corporate selected proposals/fragments use neutral gray in both appearances,
+following the owner acceptance correction; do not restore the warm PDF reference.
+
+Keep known PDF job rejection codes explicit in `shared/api/jobs-types.ts`;
+`pdf_page_limit` must explain the existing limit instead of suggesting an
+identical retry. Never interpolate unknown backend codes or values into errors.

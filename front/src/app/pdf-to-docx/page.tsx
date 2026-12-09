@@ -1,13 +1,15 @@
 "use client";
 
-import { Button, Input } from "@heroui/react";
+import { Input } from "@heroui/react";
 import { useState } from "react";
 
 import {
     PdfToDocxWorkspace,
     type PdfImportContext,
 } from "@/features/pdf-to-docx/pdf-to-docx-workspace";
+import { Button } from "@/shared/ui/button";
 import { DocxViewer } from "@/shared/ui/docx-viewer";
+import { PaletteChooser } from "@/shared/ui/palette-provider";
 
 /** Local integration harness; the PDF hub consumes the component directly. */
 export default function PdfToDocxPage() {
@@ -18,6 +20,7 @@ export default function PdfToDocxPage() {
     const [context, setContext] = useState<PdfImportContext | null>(null);
     return (
         <main className="p-4">
+            <PaletteChooser />
             <Button variant="tertiary" onPress={() => setDestination("docx")}>
                 Word
             </Button>

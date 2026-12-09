@@ -1,9 +1,10 @@
-import { Button } from "@heroui/react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
 import { temporaryAccessEnabled } from "@/shared/auth/access-mode";
 import { sessionCookieName, verifySessionToken } from "@/shared/auth/telegram";
+import { Button } from "@/shared/ui/button";
+import { PaletteChooser } from "@/shared/ui/palette-provider";
 
 import { AuthScreen } from "./auth-screen";
 import { TelegramWidget } from "./telegram-widget";
@@ -13,8 +14,8 @@ const dataHandlingNotice = (
     <>
         <strong>ОБРАБОТКА ДАННЫХ:</strong> файлы передаются на сервер Каштанки и временно хранятся
         во внутреннем хранилище, чтобы выполнить задание и выдать результат. Они удаляются сразу,
-        как вы покинете данный ресурс. И никуда не передаются и не хранятся.
-        Используйте только вымышленные данные.
+        как вы покинете данный ресурс. И никуда не передаются и не хранятся. Используйте только
+        вымышленные данные.
     </>
 );
 
@@ -68,6 +69,7 @@ export async function LoginScreen({
                         </p>
                     </div>
                     <div className="auth-neon-panel__actions">
+                        <PaletteChooser />
                         {message ? (
                             <p className="auth-neon-panel__error" role="alert">
                                 {message}
@@ -95,6 +97,7 @@ export async function LoginScreen({
     return (
         <AuthScreen>
             <section className="auth-card" aria-labelledby="auth-title">
+                <PaletteChooser />
                 <img
                     className="auth-card__dog"
                     src="/kashtanka-auth.jpg"

@@ -213,3 +213,7 @@ no public API fault flag. Save actual downloaded PDF, canonical PNGs, decisions
 and metadata outside Git, then compare decoded output pixels and PDF structure.
 Restore the normal executable after the failure test. Run DOCX/XLSX browser
 regressions on the normal stack. Do not call an unrun test passed.
+
+The frontend maps the safe durable-job code `pdf_page_limit` to the explicit
+page-limit explanation and a split-document suggestion, rather than a generic
+retry message. This does not change admission limits or the API.

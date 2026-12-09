@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, ButtonGroup, Tabs, TextArea, Tooltip } from "@heroui/react";
+import { ButtonGroup, Tabs, TextArea, Tooltip } from "@heroui/react";
 import { Archive, Download, Key } from "iconoir-react";
 import { type DragEvent, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 
@@ -19,6 +19,7 @@ import { type DocxResult, type MaskedFileResult } from "@/features/masking/types
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { placeholdersFromKeys, valuesFromKeys } from "@/shared/api/mask";
 import { type MaskStats, statsBreakdown, totalText } from "@/shared/mask-stats";
+import { Button } from "@/shared/ui/button";
 import { DocxViewer } from "@/shared/ui/docx-viewer";
 
 export function DocIcon() {

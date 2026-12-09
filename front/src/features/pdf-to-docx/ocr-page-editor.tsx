@@ -1,7 +1,9 @@
 "use client";
 
-import { Button, Chip, Label, TextArea } from "@heroui/react";
+import { Chip, Label, TextArea } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
+
+import { Button } from "@/shared/ui/button";
 
 import {
     columnLetter as letter,

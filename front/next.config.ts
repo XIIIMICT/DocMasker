@@ -2,6 +2,7 @@ import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
     output: "standalone",
+    distDir: process.env.NEXT_DIST_DIR ?? ".next",
     allowedDevOrigins: ["127.0.0.1", "localhost"],
     // Keep the 25 MiB PDF intact through the auth proxy, including multipart overhead.
     experimental: { proxyClientMaxBodySize: 32 * 1024 * 1024 },

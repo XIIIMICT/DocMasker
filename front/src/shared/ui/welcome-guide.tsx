@@ -1,8 +1,10 @@
 "use client";
 
-import { Button, Card, Modal } from "@heroui/react";
+import { Card, Modal } from "@heroui/react";
 import { Book, EditPencil, Search, StatsReport, Clock, ArrowLeft } from "iconoir-react";
 import { useEffect, useRef, useState } from "react";
+
+import { Button } from "@/shared/ui/button";
 
 import { HelpCenter } from "./help-center";
 

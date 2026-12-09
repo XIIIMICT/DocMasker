@@ -16,6 +16,7 @@ import {
     type PdfImportContext,
 } from "@/features/pdf-to-docx/pdf-to-docx-workspace";
 import { Brand } from "@/shared/ui/brand";
+import { PaletteChooser } from "@/shared/ui/palette-provider";
 import {
     DemaskInputPane,
     MaskInputPane,
@@ -170,6 +171,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                     {!inReview ? (
                         <SupportButton supportMail={supportMail} variant="tertiary" />
                     ) : null}
+                    <PaletteChooser />
                     <ThemeSwitcher />
                     <form action="/api/auth/logout" method="post">
                         <button className="auth-signout" type="submit">

@@ -1,7 +1,9 @@
 "use client";
 
-import { Button, Popover } from "@heroui/react";
+import { Popover } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
+
+import { Button } from "@/shared/ui/button";
 
 import {
     spellingReplacement,

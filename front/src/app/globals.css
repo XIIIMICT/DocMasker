@@ -317,9 +317,9 @@
 
 :root,
 .light,
-.default,
-[data-theme="light"],
-[data-theme="default"] {
+.default:not(.dark),
+[data-theme="light"]:not(.dark),
+[data-theme="default"]:not(.dark) {
     --accent: oklch(0.6204 0.195 253.83);
     --accent-foreground: oklch(0.9911 0 0);
     --background: oklch(0.9702 0 0);
@@ -2539,5 +2539,240 @@ textarea.result-area--error {
 
     .app-header--review .brand {
         flex: none;
+    }
+}
+
+/* Palette colors are independent of next-themes' light/dark class. Existing
+   HeroUI shapes and neutral surfaces stay unchanged in both palettes. */
+:root {
+    --palette-selection: var(--review-highlight);
+    --palette-selection-border: var(--review-highlight-border);
+    --palette-selection-text: var(--foreground);
+}
+
+.palette-tabs {
+    width: fit-content;
+    flex: none;
+    --palette-sample-current: #2681d9;
+    --palette-sample-corporate: #157964;
+}
+.palette-icon__current {
+    fill: var(--palette-sample-current);
+}
+.palette-icon__corporate {
+    fill: var(--palette-sample-corporate);
+}
+.palette-icon__green {
+    stroke: var(--palette-sample-corporate);
+}
+
+html[data-theme="corporate"] {
+    --palette-control-foreground: var(--foreground);
+    --palette-action: #157964;
+    --palette-action-hover: #116653;
+    --palette-action-pressed: #0d5243;
+    --palette-ink: #1f2937;
+    --palette-selection: #f3f4f6;
+    --palette-selection-border: #9ca3af;
+    --palette-selection-text: var(--palette-ink);
+    --palette-selection-muted: #4b5563;
+    --palette-selection-accent: #0d5243;
+    --palette-selection-warning: #713e18;
+    --palette-selection-danger: #b42318;
+    --palette-disabled: #e5e7eb;
+    --palette-disabled-text: #4b5563;
+    --palette-warning-text: #713e18;
+    --palette-danger: #b42318;
+    --palette-danger-soft: #fee4e2;
+    --palette-danger-soft-hover: #fecdca;
+    --palette-paper: #fff;
+    --palette-scan-selection-opacity: 0.22;
+    --palette-focus: var(--palette-action-pressed);
+    --palette-focus-halo: var(--palette-paper);
+    --palette-icon: var(--palette-action);
+    --accent: var(--palette-action);
+    --accent-hover: var(--palette-action-hover);
+    --accent-foreground: var(--palette-paper);
+    --accent-soft: color-mix(in srgb, var(--palette-action) 12%, transparent);
+    --accent-soft-hover: color-mix(in srgb, var(--palette-action) 20%, transparent);
+    --accent-soft-foreground: var(--palette-action-pressed);
+    --focus: var(--palette-focus);
+    --success: var(--palette-action);
+    --success-foreground: var(--palette-paper);
+    --success-soft-foreground: var(--palette-action-pressed);
+    --review-highlight: var(--palette-selection);
+    --review-highlight-border: var(--palette-selection-border);
+    --danger: var(--palette-danger);
+    --danger-foreground: var(--palette-paper);
+}
+
+html[data-theme="corporate"]:not(.dark) {
+    --muted: var(--palette-disabled-text);
+}
+html[data-theme="corporate"].dark {
+    --palette-selection: #27272a;
+    --palette-selection-border: #71717a;
+    --palette-selection-text: #f4f4f5;
+    --palette-selection-muted: #d1d5db;
+    --palette-selection-accent: #70d7bc;
+    --palette-selection-warning: #f8ce90;
+    --palette-selection-danger: #ffaba5;
+    --accent: #70d7bc;
+    --accent-foreground: var(--palette-ink);
+    --accent-soft-foreground: var(--accent);
+    --palette-icon: var(--accent);
+    --success: var(--accent);
+    --success-foreground: var(--palette-ink);
+    --success-soft-foreground: var(--accent);
+    --danger: #ffaba5;
+    --danger-foreground: var(--palette-ink);
+    --warning-foreground: var(--palette-ink);
+}
+
+/* Primary actions keep the exact corporate green even in the dark scheme.
+   Secondary/tertiary controls retain their existing neutral gray surfaces. */
+[data-theme="corporate"] .button--primary {
+    --button-bg: var(--palette-action);
+    --button-bg-hover: var(--palette-action-hover);
+    --button-bg-pressed: var(--palette-action-pressed);
+    --button-fg: var(--palette-paper);
+}
+[data-theme="corporate"] .button--secondary {
+    --button-fg: var(--accent);
+}
+[data-theme="corporate"] .button--tertiary {
+    --button-fg: var(--palette-control-foreground);
+}
+[data-theme="corporate"] .button--primary:is(:active, [data-pressed="true"]):not(:disabled) {
+    background: var(--palette-action-pressed);
+}
+[data-theme="corporate"] .button--outline {
+    border-color: var(--palette-icon);
+    --button-fg: var(--accent);
+}
+[data-theme="corporate"] .button svg,
+[data-theme="corporate"] .app-header .tabs__tab svg:not(.palette-icon) {
+    color: var(--palette-icon);
+}
+[data-theme="corporate"] .button--primary svg {
+    color: var(--palette-paper);
+}
+[data-theme="corporate"] .button--danger-soft {
+    --button-bg: var(--palette-danger-soft);
+    --button-bg-hover: var(--palette-danger-soft-hover);
+    --button-bg-pressed: var(--palette-danger-soft-hover);
+    --button-fg: var(--palette-danger);
+}
+[data-theme="corporate"] .button--danger {
+    --button-bg: var(--palette-danger);
+    --button-fg: var(--palette-paper);
+}
+[data-theme="corporate"] .button--danger svg {
+    color: var(--palette-paper);
+}
+[data-theme="corporate"] .button--danger-soft svg {
+    color: var(--palette-danger);
+}
+
+[data-theme="corporate"] :is(button:disabled, .button[aria-disabled="true"], .action-disabled) {
+    background: var(--palette-disabled) !important;
+    color: var(--palette-disabled-text) !important;
+    border-color: transparent !important;
+    opacity: 1 !important;
+    filter: none;
+    transition: none !important;
+    cursor: not-allowed;
+}
+[data-theme="corporate"]
+    :is(button:disabled, .button[aria-disabled="true"])
+    :is(small, svg, .text-muted) {
+    color: inherit;
+}
+
+/* Focus belongs to the interactive item, never a rectangular tabs wrapper. */
+[data-theme="corporate"]
+    :is(:focus-visible, [data-focus-visible="true"]):not(
+        .tabs,
+        .tabs__list,
+        .tabs__list-container
+    ) {
+    outline: 3px solid var(--palette-focus) !important;
+    outline-offset: 3px;
+    box-shadow: 0 0 0 3px var(--palette-focus-halo) !important;
+}
+[data-theme="corporate"] :is(.tabs, .tabs__list, .tabs__list-container) {
+    outline: none !important;
+    box-shadow: none !important;
+}
+
+[data-theme="corporate"]
+    :is(
+        .docx-review-marker.is-selected,
+        .docx-marker.is-selected,
+        .xlsx-review__match[aria-pressed="true"],
+        .review-card.is-selected,
+        .xlsx-review__proposal.is-selected,
+        .pdf-review__proposal.is-selected,
+        [data-ocr-cell][aria-pressed="true"]
+    ) {
+    background: var(--palette-selection);
+    color: var(--palette-selection-text);
+    outline: 2px solid var(--palette-selection-border);
+    outline-offset: -2px;
+    animation: none;
+}
+[data-theme="corporate"]
+    :is(
+        .review-card.is-selected,
+        .xlsx-review__proposal.is-selected,
+        .pdf-review__proposal.is-selected
+    ) {
+    --foreground: var(--palette-selection-text);
+    --muted: var(--palette-selection-muted);
+    --default-foreground: var(--palette-selection-text);
+    --accent-soft-foreground: var(--palette-selection-accent);
+    --success-soft-foreground: var(--palette-selection-accent);
+    --warning-soft-foreground: var(--palette-selection-warning);
+    --danger-soft-foreground: var(--palette-selection-danger);
+}
+[data-theme="corporate"] .review-card.is-selected .review-card__hitarea {
+    color: var(--palette-selection-text);
+    background: transparent;
+}
+[data-theme="corporate"] :is(.pdf-review__region[aria-pressed="true"] rect, [data-source-region]) {
+    fill: var(--palette-selection);
+    fill-opacity: var(--palette-scan-selection-opacity);
+    stroke: var(--palette-selection-border);
+}
+[data-theme="corporate"] [data-review-active="true"] {
+    border-color: var(--palette-selection-border) !important;
+    background: color-mix(in srgb, var(--palette-selection) 38%, transparent);
+}
+[data-theme="corporate"] .checkbox:is([data-selected="true"], [data-indeterminate="true"]) {
+    --accent: var(--palette-action);
+    --accent-foreground: var(--palette-paper);
+}
+
+/* Only a flag-enabled header needs room for the additional palette control. */
+@media (width < 64rem) {
+    [data-palette-test="true"] .app-header__end {
+        flex-wrap: wrap;
+        gap: 0.5rem;
+    }
+    [data-palette-test="true"] .app-header {
+        max-height: none;
+        flex-wrap: wrap;
+    }
+}
+@media (width < 40rem) {
+    [data-palette-test="true"]
+        .app-header--review:not(.app-header--xlsx):not(.app-header--pdf)
+        .palette-tabs {
+        width: fit-content;
+        flex: none;
+        display: flex;
+    }
+    [data-palette-test="true"] .app-header--review {
+        max-height: none;
     }
 }

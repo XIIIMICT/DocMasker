@@ -1,5 +1,7 @@
-import { Button, Card, Checkbox, Chip, Label, Modal } from "@heroui/react";
+import { Card, Checkbox, Chip, Label, Modal } from "@heroui/react";
 import { useState } from "react";
+
+import { Button } from "@/shared/ui/button";
 
 import { ReviewPreparationProgress } from "./review-preparation-progress";
 

@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Card, Checkbox, Dropdown, Label, ProgressBar } from "@heroui/react";
+import { Card, Checkbox, Dropdown, Label, ProgressBar } from "@heroui/react";
 import JSZip from "jszip";
 import { useEffect, useRef, useState } from "react";
 
@@ -9,6 +9,7 @@ import { ProfileScreen } from "@/features/masking-profiles/profile-screen";
 import { useProfileSetup } from "@/features/masking-profiles/use-profile-setup";
 import type { MoneyItem } from "@/features/masking/xlsx-money-review";
 import { cancelJob, waitForJobCompletion, type JobAccepted } from "@/shared/api/jobs";
+import { Button } from "@/shared/ui/button";
 
 export type PdfImportContext = {
     version: 1;

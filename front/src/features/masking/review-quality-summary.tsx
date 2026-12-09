@@ -1,8 +1,9 @@
 "use client";
 
-import { Button, Card, Chip, Disclosure, Label, Meter } from "@heroui/react";
+import { Card, Chip, Disclosure, Label, Meter } from "@heroui/react";
 
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
+import { Button } from "@/shared/ui/button";
 
 type QualityProposal = {
     label: string;

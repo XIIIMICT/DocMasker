@@ -1,16 +1,6 @@
 "use client";
 
-import {
-    Button,
-    Card,
-    Chip,
-    Dropdown,
-    Input,
-    Label,
-    ProgressBar,
-    Spinner,
-    Tabs,
-} from "@heroui/react";
+import { Card, Chip, Dropdown, Input, Label, ProgressBar, Spinner, Tabs } from "@heroui/react";
 import { EditPencil, NavArrowDown, Search } from "iconoir-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
@@ -27,6 +17,7 @@ import { waitForJob, type JobAccepted, type JobStatus } from "@/shared/api/jobs"
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { unpackMaskArchive, type MaskedBundle } from "@/shared/api/mask-archive";
 import { searchXlsxText, type XlsxSearchHit } from "@/shared/api/xlsx-review";
+import { Button } from "@/shared/ui/button";
 
 import { AcceptedProposalsToggle } from "./accepted-proposals-toggle";
 import { AppliedTypesSummary } from "./applied-types-summary";

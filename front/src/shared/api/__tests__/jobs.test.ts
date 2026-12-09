@@ -88,6 +88,17 @@ describe("waitForJob", () => {
         await expect(waitForJob(ACCEPTED)).rejects.toBeInstanceOf(JobFailedError);
     });
 
+    it("explains a PDF page-limit rejection from job polling", async () => {
+        globalThis.fetch = (async () =>
+            jsonResponse({
+                job_id: ACCEPTED.job_id,
+                status: "failed",
+                error_code: "pdf_page_limit",
+            })) as unknown as typeof fetch;
+        await expect(waitForJob(ACCEPTED)).rejects.toThrow("Допускается от 1 до 40 страниц PDF");
+        expect(new JobFailedError("pdf_page_limit").message).not.toContain("Попробуйте ещё раз");
+    });
+
     it("stops on abort", async () => {
         const controller = new AbortController();
         globalThis.fetch = (async () => {

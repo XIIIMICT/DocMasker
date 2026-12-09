@@ -1,4 +1,6 @@
-import { Button, Chip } from "@heroui/react";
+import { Chip } from "@heroui/react";
+
+import { Button } from "@/shared/ui/button";
 
 export function AcceptedProposalsToggle({
     count,

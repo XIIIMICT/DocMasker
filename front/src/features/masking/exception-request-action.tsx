@@ -1,9 +1,10 @@
 "use client";
 
-import { Button, Checkbox, Chip, Dropdown, Input, Label, Modal } from "@heroui/react";
+import { Checkbox, Chip, Dropdown, Input, Label, Modal } from "@heroui/react";
 import { useId, useState } from "react";
 
 import { validExceptionSender } from "@/shared/exception-sender";
+import { Button } from "@/shared/ui/button";
 
 type Policy = "always_mask" | "never_mask";
 

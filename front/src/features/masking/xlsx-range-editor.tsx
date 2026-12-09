@@ -1,7 +1,9 @@
 "use client";
 
-import { Button, Modal, Tabs } from "@heroui/react";
+import { Modal, Tabs } from "@heroui/react";
 import { useState } from "react";
+
+import { Button } from "@/shared/ui/button";
 
 import {
     expandWordLeft,

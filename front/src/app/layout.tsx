@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 
+import { paletteBootstrap } from "@/shared/ui/palette-state";
+
 import { Providers } from "./providers";
 
 import "./globals.css";
@@ -18,9 +20,16 @@ export default function RootLayout({
 }: Readonly<{
     children: React.ReactNode;
 }>) {
+    const paletteEnabled = process.env.CORPORATE_PALETTE_TEST === "true";
     return (
-        <html lang="ru" className="h-full antialiased" suppressHydrationWarning>
+        <html
+            lang="ru"
+            className="h-full antialiased"
+            data-palette-test={paletteEnabled ? "true" : undefined}
+            suppressHydrationWarning
+        >
             <head>
+                <script dangerouslySetInnerHTML={{ __html: paletteBootstrap(paletteEnabled) }} />
                 {/* Plain <title> (no metadata.title): Next/React 19 re-applies a
                     metadata title after hydration and would overwrite the
                     client-set per-mode title. This static value is only the
@@ -28,7 +37,7 @@ export default function RootLayout({
                 <title>Каштанка / Маскировка</title>
             </head>
             <body className="bg-background text-foreground min-h-full font-sans">
-                <Providers>{children}</Providers>
+                <Providers paletteEnabled={paletteEnabled}>{children}</Providers>
             </body>
         </html>
     );

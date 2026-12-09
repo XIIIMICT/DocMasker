@@ -1,17 +1,10 @@
 "use client";
 
-import {
-    Button,
-    Card,
-    Checkbox,
-    CheckboxGroup,
-    Chip,
-    Input,
-    Label,
-    TextField,
-} from "@heroui/react";
+import { Card, Checkbox, CheckboxGroup, Chip, Input, Label, TextField } from "@heroui/react";
 import { Brain, Community, Globe, SettingsProfiles } from "iconoir-react";
 import { useEffect, useRef, useState } from "react";
+
+import { Button } from "@/shared/ui/button";
 
 import {
     freezeSnapshot,

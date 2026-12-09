@@ -1,7 +1,6 @@
 "use client";
 
 import {
-    Button,
     Card,
     Chip,
     Dropdown,
@@ -38,6 +37,7 @@ import {
 import type { JobStatus } from "@/shared/api/jobs";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { keyEntries, placeholdersFromKeys } from "@/shared/api/mask";
+import { Button } from "@/shared/ui/button";
 import { codePointSlice } from "@/shared/ui/docx-coordinates";
 import {
     DocxViewer,

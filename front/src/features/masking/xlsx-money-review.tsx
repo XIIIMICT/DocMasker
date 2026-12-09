@@ -1,7 +1,9 @@
 "use client";
 
-import { Button, Card, Chip, Modal } from "@heroui/react";
+import { Card, Chip, Modal } from "@heroui/react";
 import { useState } from "react";
+
+import { Button } from "@/shared/ui/button";
 
 import type { Decision, XlsxProposal } from "./xlsx-review-data";
 

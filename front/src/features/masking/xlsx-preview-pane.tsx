@@ -1,10 +1,11 @@
 "use client";
 
-import { Button, Input, Tabs } from "@heroui/react";
+import { Input, Tabs } from "@heroui/react";
 import type { XlsxSelectionState, XlsxViewer } from "@silurus/ooxml/xlsx";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import type { XlsxSearchHit } from "@/shared/api/xlsx-review";
+import { Button } from "@/shared/ui/button";
 
 import { ReviewPreparationProgress } from "./review-preparation-progress";
 import {

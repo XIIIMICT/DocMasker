@@ -1,8 +1,10 @@
 "use client";
 
-import { Button, Card, Tabs } from "@heroui/react";
+import { Card, Tabs } from "@heroui/react";
 import { Page, PageEdit, Table2Columns } from "iconoir-react";
 import { useRef } from "react";
+
+import { Button } from "@/shared/ui/button";
 
 export type PdfDestination = "pdf" | "docx" | "xlsx";
 

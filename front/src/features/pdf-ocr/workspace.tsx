@@ -1,6 +1,6 @@
 "use client";
 
-import { Button, Card, Checkbox, Dropdown, Label, ProgressBar, Tabs } from "@heroui/react";
+import { Card, Checkbox, Dropdown, Label, ProgressBar, Tabs } from "@heroui/react";
 import { Page, Download, EditPencil, Plus } from "iconoir-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -12,6 +12,7 @@ import { ReviewQualitySummary } from "@/features/masking/review-quality-summary"
 import { ReviewTypePicker } from "@/features/masking/review-type-picker";
 import { cancelJob, waitForJobCompletion, type JobAccepted } from "@/shared/api/jobs";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
+import { Button } from "@/shared/ui/button";
 
 import {
     drawnBox,
@@ -692,6 +693,7 @@ export function PdfWorkspace({
                                             <g
                                                 key={c.id}
                                                 id={`pdf-region-${c.id}`}
+                                                className="pdf-review__region"
                                                 role="button"
                                                 tabIndex={0}
                                                 aria-label={`Область ${c.text}`}
@@ -796,7 +798,7 @@ export function PdfWorkspace({
                                 <Card
                                     key={c.id}
                                     variant={c.id === selected ? "secondary" : "default"}
-                                    className="shrink-0"
+                                    className={`pdf-review__proposal shrink-0 ${c.id === selected ? "is-selected" : ""}`}
                                     data-testid={`pdf-card-${c.id}`}
                                 >
                                     <Card.Header>

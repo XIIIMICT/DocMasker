@@ -1,9 +1,10 @@
 "use client";
 
-import { Button, Card, Dropdown, Label, Menu, Popover, Spinner } from "@heroui/react";
+import { Card, Dropdown, Label, Menu, Popover, Spinner } from "@heroui/react";
 import { useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
 
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
+import { Button } from "@/shared/ui/button";
 
 import {
     axisTitle,

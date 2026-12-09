@@ -1,9 +1,10 @@
 "use client";
 
-import { Button, Dropdown } from "@heroui/react";
+import { Dropdown } from "@heroui/react";
 import { NavArrowDown } from "iconoir-react";
 import { useMemo } from "react";
 
+import { Button } from "@/shared/ui/button";
 import { HoverDropdown } from "@/shared/ui/hover-dropdown";
 
 /** The two app modes, in display order. */

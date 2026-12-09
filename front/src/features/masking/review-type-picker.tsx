@@ -1,9 +1,10 @@
 "use client";
 
-import { Button, Checkbox, CheckboxGroup, Description, Label } from "@heroui/react";
+import { Checkbox, CheckboxGroup, Description, Label } from "@heroui/react";
 import { useEffect, useState } from "react";
 
 import type { ReviewTypeCatalogue } from "@/shared/api/review-types";
+import { Button } from "@/shared/ui/button";
 
 /** Each document format owns its server catalogue and its original defaults. */
 export function ReviewTypePicker({
