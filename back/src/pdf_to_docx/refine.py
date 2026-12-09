@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 
 from src.pdf_ocr.limits import MAX_PAGE_PIXELS, OCR_PAGE_SECONDS
-from src.pdf_ocr.tesseract import _ocr
+from src.pdf_ocr.tesseract import _ocr_batch
 lazy from src.pdf_ocr.geometry import Word
 
 from .ruled_tables import reconstruct_ruled
@@ -23,7 +23,9 @@ def refine_cells(words: list[Word], image: Image.Image, started: float) -> list[
         return words
     replacement = []
     with tempfile.TemporaryDirectory(prefix="pdf-cell-review-") as temp:
-        for index, (left, top, right, bottom) in enumerate(boxes):
+        crops = []
+        scales = []
+        for left, top, right, bottom in boxes:
             remaining = OCR_PAGE_SECONDS - (time.monotonic() - started)
             if remaining <= 0 or right <= left or bottom <= top:
                 return words
@@ -31,7 +33,13 @@ def refine_cells(words: list[Word], image: Image.Image, started: float) -> list[
             scale = 2 if crop.width * crop.height * 4 <= MAX_PAGE_PIXELS else 1
             if scale > 1:
                 crop = crop.resize((crop.width * scale, crop.height * scale), Image.Resampling.LANCZOS)
-            recognized = _ocr(crop, Path(temp) / f"cell-{index}.png", 6, remaining)
+            crops.append(crop)
+            scales.append(scale)
+        remaining = OCR_PAGE_SECONDS - (time.monotonic() - started)
+        if remaining <= 0:
+            return words
+        groups = _ocr_batch(crops, Path(temp), 6, remaining)
+        for (left, top, _right, _bottom), crop, scale, recognized in zip(boxes, crops, scales, groups, strict=True):
             if not recognized and float((np.asarray(crop.convert("L")) < 150).mean()) > 0.003:
                 return words
             replacement.extend(

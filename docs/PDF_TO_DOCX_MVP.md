@@ -90,7 +90,7 @@ shared `raster.prepare`, `tesseract.recognize` and `money.rows` produce editable
 blocks; the parent owns PDF entity detectors.
 
 Shared hard limits remain 25 MiB streamed input, 40 pages, 200 DPI, 10 million
-pixels/page, 600 seconds and 768 MiB measured native processing tree. Review
+pixels/page, 900 seconds (15 minutes) and 768 MiB measured native processing tree. Review
 correction requests are at most 2 MiB; immutable review metadata with word
 provenance is bounded at 16 MiB. The frontend exports only corrected block values
 and page identities, without echoing word/geometry snapshots. Result entries

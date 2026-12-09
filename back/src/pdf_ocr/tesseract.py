@@ -16,11 +16,10 @@ import numpy as np
 from PIL import Image
 
 from .geometry import Word
-from .limits import OCR_PAGE_SECONDS
+from .limits import MAX_PAGE_PIXELS, OCR_PAGE_SECONDS
 
 
-def _ocr(image: Image.Image, path: Path, psm: int, timeout: float) -> list[Word]:
-    image.save(path)
+def _run_ocr(path: Path, psm: int, timeout: float) -> bytes:
     result = subprocess.run(  # noqa: S603 - fixed executable, no shell; path is server-generated
         [
             os.getenv("TESSERACT_CMD", "tesseract"),
@@ -36,20 +35,66 @@ def _ocr(image: Image.Image, path: Path, psm: int, timeout: float) -> list[Word]
         capture_output=True,
         check=True,
         timeout=timeout,
-        env={**os.environ, "OMP_THREAD_LIMIT": "2"},
+        env={**os.environ, "OMP_THREAD_LIMIT": "1"},
     )
+    return result.stdout
+
+
+def _word(row: dict[str, str]) -> Word:
+    return Word(
+        row["text"],
+        float(row["left"]),
+        float(row["top"]),
+        float(row["width"]),
+        float(row["height"]),
+        float(row["conf"]),
+    )
+
+
+def _ocr(image: Image.Image, path: Path, psm: int, timeout: float) -> list[Word]:
+    image.save(path)
+    result = _run_ocr(path, psm, timeout)
     return [
-        Word(
-            row["text"],
-            float(row["left"]),
-            float(row["top"]),
-            float(row["width"]),
-            float(row["height"]),
-            float(row["conf"]),
-        )
-        for row in csv.DictReader(io.StringIO(result.stdout.decode("utf-8")), delimiter="\t", quoting=csv.QUOTE_NONE)
+        _word(row)
+        for row in csv.DictReader(io.StringIO(result.decode("utf-8")), delimiter="\t", quoting=csv.QUOTE_NONE)
         if row["level"] == "5" and row["text"].strip()
     ]
+
+
+def _ocr_batch(images: list[Image.Image], folder: Path, psm: int, timeout: float) -> list[list[Word]]:
+    """Use Tesseract's image-list input; TSV page numbers retain exact crop identity."""
+    if not images:
+        return []
+    if (
+        len(images) > 64
+        or any(image.width * image.height > MAX_PAGE_PIXELS for image in images)
+        or sum(image.width * image.height for image in images) > MAX_PAGE_PIXELS * 4
+    ):
+        msg = "Invalid OCR batch size"
+        raise ValueError(msg)
+    started = time.monotonic()
+    paths = []
+    for index, image in enumerate(images):
+        path = folder / f"crop-{index:04d}.png"
+        image.save(path)
+        paths.append(str(path.resolve()))
+    listing = folder / "images.txt"
+    listing.write_text("\n".join(paths) + "\n")
+    remaining = timeout - (time.monotonic() - started)
+    if remaining <= 0:
+        msg = "tesseract"
+        raise subprocess.TimeoutExpired(msg, timeout)
+    result = _run_ocr(listing, psm, remaining)
+    groups: list[list[Word]] = [[] for _ in images]
+    for row in csv.DictReader(io.StringIO(result.decode("utf-8")), delimiter="\t", quoting=csv.QUOTE_NONE):
+        if row["level"] != "5" or not row["text"].strip():
+            continue
+        index = int(row["page_num"]) - 1
+        if not 0 <= index < len(images):
+            msg = "Invalid OCR batch page"
+            raise ValueError(msg)
+        groups[index].append(_word(row))
+    return groups
 
 
 def recognize(image: Image.Image, path: Path) -> list[Word]:
@@ -113,18 +158,23 @@ def recognize(image: Image.Image, path: Path) -> list[Word]:
         key=lambda w: -w.y,
     )[:64]
     with tempfile.TemporaryDirectory(prefix="pdf-numbers-") as temp:
-        for number, word in enumerate(targets):
+        crops = []
+        origins = []
+        for word in targets:
             left = max(0, int(word.x) - 10)
             top = max(0, int(word.y) - 3)
             right = min(image.width, int(word.x + word.width) + 10)
             bottom = min(image.height, int(word.y + word.height) + 3)
             crop = image.crop((left, top, right, bottom))
             crop = crop.resize((crop.width * 4, crop.height * 4), Image.Resampling.LANCZOS)
-            remaining = OCR_PAGE_SECONDS - (time.monotonic() - started)
-            if remaining <= 0:
-                msg = "tesseract"
-                raise subprocess.TimeoutExpired(msg, OCR_PAGE_SECONDS)
-            refined = _ocr(crop, Path(temp) / f"number-{number}.png", 7, remaining)
+            crops.append(crop)
+            origins.append((word, left, top))
+        remaining = OCR_PAGE_SECONDS - (time.monotonic() - started)
+        if crops and remaining <= 0:
+            msg = "tesseract"
+            raise subprocess.TimeoutExpired(msg, OCR_PAGE_SECONDS)
+        groups = _ocr_batch(crops, Path(temp), 7, remaining)
+        for (word, left, top), refined in zip(origins, groups, strict=True):
             if refined and all(re.fullmatch(r"[\d.,+\-\[\]{}| ]+", w.text) for w in refined):
                 words.remove(word)
                 words.extend(

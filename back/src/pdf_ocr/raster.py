@@ -68,7 +68,7 @@ def _orientation_score(image: Image.Image, path: Path) -> float:
             capture_output=True,
             timeout=12,
             check=True,
-            env={**os.environ, "OMP_THREAD_LIMIT": "2"},
+            env={**os.environ, "OMP_THREAD_LIMIT": "1"},
         )
         rows = list(csv.DictReader(io.StringIO(result.stdout.decode()), delimiter="\t", quoting=csv.QUOTE_NONE))
         tokens = [r for r in rows if r["level"] == "5" and re.search(r"[а-яА-Я]{2}", r["text"])]
@@ -89,7 +89,7 @@ def prepare(image: Image.Image, boxes: list[list[float]] | None = None) -> tuple
             args.extend(["--tessdata-dir", os.environ["TESSDATA_PREFIX"]])
         try:
             result = subprocess.run(  # noqa: S603 - fixed executable, server-generated raster path, no shell
-                args, capture_output=True, timeout=15, check=False, env={**os.environ, "OMP_THREAD_LIMIT": "2"}
+                args, capture_output=True, timeout=15, check=False, env={**os.environ, "OMP_THREAD_LIMIT": "1"}
             )
             match = re.search(rb"Rotate:\s*(\d+)", result.stdout)
             if match:

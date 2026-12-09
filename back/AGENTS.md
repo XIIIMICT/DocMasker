@@ -92,3 +92,8 @@ within a cell supported. The layout contract lives in `docs/PDF_OCR_MVP.md`.
 `src/pdf_to_docx/` converts corrected OCR blocks into a new DOCX or text-only
 XLSX source, then hands it to existing format review. Its durable contract and
 pending-only workbook hints live in `docs/PDF_TO_DOCX_MVP.md`.
+
+Native OCR runs with one OpenMP/BLAS thread per process. Small numeric/cell
+retries use bounded image-list batches with TSV page-number binding; retain
+empty crop slots and exact source geometry. Runtime limits and validation live
+in `docs/PDF_OCR_MVP.md`.

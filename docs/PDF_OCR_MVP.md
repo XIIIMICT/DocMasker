@@ -55,13 +55,22 @@ OCR API, macro execution or external document fetch occurs in the app.
 | Rendering | 200 DPI; at most 10,000,000 pixels before allocation and after rotation |
 | Recognition | Sequential pages; Tesseract calls share a 45-second per-page OCR budget |
 | Preparation | OSD <=15 s; two orientation probes <=12 s each; bounded deskew grid |
-| Whole processing job / export | 600 seconds |
+| Whole processing job / export | 900 seconds (15 minutes, maintainer-approved) |
 | Processing tree RSS | 768 MiB; includes native children, sampled every100 ms |
 | Active PDF analyses | One across API processes, including queued/running/cancelling |
 | Native processing / export | One per shared spool, nonblocking cross-process file lock |
 | Candidates | 5,000 per document; <=100 regions per decision |
 | Review artifacts / PDF result | 128 MiB each |
 | Export JSON | 2 MiB, streamed and counted |
+
+Tesseract and the native runner use one OpenMP/BLAS thread to reduce contention
+on the two-core pilot server. Numeric and crossing-cell retries share one
+Tesseract process per bounded image-list batch. TSV `page_num` binds each word
+to its own crop, including empty crop slots; the original crop scaling and
+translation remain unchanged. Batches contain at most 64 images, each at most
+10 million pixels and at most 40 million pixels in total. The existing per-page
+deadline includes image serialization; batching never accepts a mask or merges
+different locations. Full-page OCR and column selection remain unchanged.
 
 Limits are versioned in `pdf_ocr/limits.py`; they do not silently reduce DPI or
 skip pages. Limits on render size/page count fail the job rather than returning

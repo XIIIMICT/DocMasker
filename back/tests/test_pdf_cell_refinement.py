@@ -38,11 +38,11 @@ def test_cell_retry_uses_remaining_budget_and_keeps_real_coordinates(monkeypatch
     image, words = grid()
     seen = []
 
-    def ocr(crop, path, psm, remaining) -> list[Word]:
-        seen.append((crop.size, psm, remaining))
-        return [Word("20" if len(seen) == 1 else "1250", 20, 20, 60, 30)]
+    def ocr(crops, path, psm, remaining) -> list[list[Word]]:
+        seen.extend((crop.size, psm, remaining) for crop in crops)
+        return [[Word(text, 20, 20, 60, 30)] for text in ["20", "1250"]]
 
-    monkeypatch.setattr(refine, "_ocr", ocr)
+    monkeypatch.setattr(refine, "_ocr_batch", ocr)
     corrected = refine.refine_cells(words, image, time.monotonic() - 3)
     assert len(seen) == 2
     assert all(psm == 6 and 0 < budget <= 42 for _, psm, budget in seen)
@@ -61,14 +61,14 @@ def test_refinement_never_exceeds_bounds_or_calls_ocr_after_deadline(monkeypatch
     if condition == "invalid":
         boxes = [[100, 350, 100, 500]]
     monkeypatch.setattr(refine, "reconstruct_ruled", lambda *_args, **_kwargs: [{"refine_cells": boxes}])
-    monkeypatch.setattr(refine, "_ocr", lambda *_args: pytest.fail("OCR must not run"))
+    monkeypatch.setattr(refine, "_ocr_batch", lambda *_args: pytest.fail("OCR must not run"))
     assert refine.refine_cells(words, image, time.monotonic() - (46 if condition == "expired" else 0)) == words
 
 
 def test_empty_retry_cannot_silently_drop_visible_text(monkeypatch):
     image, words = grid()
     ImageDraw.Draw(image).rectangle((140, 380, 200, 410), fill="black")
-    monkeypatch.setattr(refine, "_ocr", lambda *_args: [])
+    monkeypatch.setattr(refine, "_ocr_batch", lambda crops, *_args: [[] for _ in crops])
     assert refine.refine_cells(words, image, time.monotonic()) == words
 
 

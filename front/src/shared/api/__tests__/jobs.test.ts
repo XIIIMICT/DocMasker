@@ -6,6 +6,13 @@ import { JobFailedError, waitForJob } from "@/shared/api/jobs";
 
 const ORIGINAL_FETCH = globalThis.fetch;
 
+it("reports a PDF processing deadline without suggesting an identical retry", () => {
+    expect(new JobFailedError("pdf_time_limit").message).toContain("превысило допустимое время");
+    expect(new JobFailedError("pdf_time_limit").message).toContain("15 минут");
+    expect(new JobFailedError("pdf_time_limit").message).not.toContain("Попробуйте ещё раз");
+    expect(new JobFailedError("private value").message).not.toContain("private value");
+});
+
 afterEach(() => {
     globalThis.fetch = ORIGINAL_FETCH;
 });
