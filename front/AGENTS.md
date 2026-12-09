@@ -481,12 +481,12 @@ the corrected group. Never merge across different text values or data types.
 The «+ слово слева/справа» and «− слово слева/справа» controls only change
 proposal boundaries; they must never accept it. Keep the accept action visible
 after a boundary edit so acceptance remains a separate operator decision.
-Prepare an initial preview automatically after proposal detection, provisionally
-masking all pending proposals. Keep download disabled while any proposal is
+After detection, review the marked source without building a DOCX/YAML bundle.
+Prepare the optional provisional result/keys only when their tab is selected, or
+when all decisions are resolved. Keep download disabled while any proposal is
 pending. A three-tab preview switch shows the marked source, generated DOCX, or
 the YAML demasking keys; warn that the keys contain originals. Invalidate the
-generated result whenever effective replacements change; accepting a pending
-span preserves the identical provisional DOCX and keys. If the result preview is
+generated result whenever review decisions or effective replacements change. If the result preview is
 selected, rebuild it automatically and keep that preview selected while it
 refreshes. An initial automatic result must not override an explicit source-tab
 choice while its request finishes. While preview preparation is busy, keep

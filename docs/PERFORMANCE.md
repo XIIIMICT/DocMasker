@@ -255,3 +255,24 @@ memory before increasing `JOBS_CONCURRENCY`.
   exists for.
 - A `.txt` never reaches the backend: the front reads it into the input text
   client-side, so text-mode limits are pure `MAX_TEXT_CHARS` / threshold math.
+
+## Word review critical path (2026-12-09)
+
+Initial marked-source review no longer waits for provisional DOCX export, key
+construction, ZIP transfer/unpacking or result rendering. Those remain explicit
+result/key-tab work, or the final export after decisions. This removes a whole
+`/api/apply-review` request from the initial path, rather than retrying it or
+weakening validation. Rendering readiness is bound to the actual displayed
+source Blob and structural markers.
+
+A controlled browser regression holds result construction indefinitely: before
+the change acceptance remains disabled past the 5 s expectation; after the
+change no result request occurs before review. On the synthetic one-page
+fixture the local upload/profile-to-ready interval was 381 ms (one warm run;
+not a general latency guarantee). A separate held source reader keeps acceptance
+disabled until rendering completes, then the first click accepts. Deferred
+source generations cannot overwrite a replacement document.
+
+Reproduce with `front/e2e/docx-preview.smoke.spec.ts`; outputs include
+`review-ready.json`. Full export and separate-key restoration are still checked
+by the Word/Excel profile and money browser regressions.

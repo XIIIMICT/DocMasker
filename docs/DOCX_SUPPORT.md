@@ -122,14 +122,23 @@ accept, reject and edit buttons use the library's primary, danger-soft and
 tertiary variants. Step 3 groups document and key downloads on the standard
 sidebar card. Masked values remain highlighted in the on-screen DOCX preview.
 
-During DOCX preview preparation, disable the individual «Принять» buttons and
-«Принять оставшиеся предложения» using HeroUI's disabled state. Show the live
-status «Готовим предпросмотр…» beside the sidebar actions. Enable acceptance
-when preparation finishes, so the first click accepts the selected proposal
-without an ignored action. `front/e2e/docx-money.smoke.spec.ts` holds the real
-`/api/apply-review` response to verify disabled controls and the waiting status,
-then releases it and verifies that a single click places the same card into
-the accepted stack with «Принято» status. XLSX behavior is unchanged.
+The marked original is the initial review view. Proposal detection does not
+construct a complete masked DOCX/YAML bundle or wait for `/api/apply-review`.
+Result/key tabs request that provisional bundle on demand; completing all
+decisions prepares the final result. One effect and a source/analysis-bound
+in-flight guard prevent duplicate preparation requests. Source/type changes
+abort stale uploads and job polling; final server validation remains unchanged.
+
+Disable individual «Принять» and bulk acceptance until the displayed Blob
+has rendered and its exact structural highlights have been applied. Readiness
+is bound to the Blob identity, including render/binding errors. Keep the
+«Готовим предпросмотр…» status while waiting. A superseded renderer prepares
+its DOM separately and cannot overwrite the live document. The first ready
+click accepts the selected proposal. Regression scenarios:
+`front/e2e/docx-preview.smoke.spec.ts` (delayed result, delayed source, key
+preview and replacement source) and `front/e2e/docx-money.smoke.spec.ts`
+(Unicode/runs, independent occurrences, manual pending and source readiness).
+XLSX behavior is unchanged.
 
 ### Preview paragraph scope with page headers
 

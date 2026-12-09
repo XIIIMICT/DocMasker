@@ -69,6 +69,7 @@ export async function applyReviewDecisions(
     proposals: DocxReviewProposal[],
     sessionId?: string,
     context?: ReviewTypeContext,
+    signal?: AbortSignal,
 ): Promise<Blob> {
     const form = new FormData();
     appendReviewContext(form, context);
@@ -109,11 +110,11 @@ export async function applyReviewDecisions(
             ),
         ),
     );
-    const response = await fetch("/api/apply-review", { method: "POST", body: form });
+    const response = await fetch("/api/apply-review", { method: "POST", body: form, signal });
     if (!response.ok) throw new Error(await errorDetail(response));
     if (response.headers.get("content-type")?.includes("application/json")) {
         const accepted = (await response.json()) as JobAccepted;
-        const result = await waitForJob(accepted);
+        const result = await waitForJob(accepted, signal);
         const zip = new JSZip();
         for (const [name, blob] of result.entries) zip.file(name, blob);
         return zip.generateAsync({ type: "blob" });

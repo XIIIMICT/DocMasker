@@ -84,6 +84,7 @@ export function useMaskerWorkflow() {
     const docxReviewSession = useRef<string | null>(null);
     const docxReviewEpoch = useRef(0);
     const docxAnalysisRequest = useRef<AbortController | null>(null);
+    const docxResultPending = useRef<{ file: File; epoch: number } | null>(null);
     const [docxReviewSessionId, setDocxReviewSessionId] = useState<string | null>(null);
     const [mode, setMode] = useState<AppMode>("mask");
     const inMaskMode = mode === "mask";
@@ -688,10 +689,8 @@ export function useMaskerWorkflow() {
                 },
                 selectedFile,
             );
-            await buildReviewResult(selectedFile, proposals, {
-                selectedTypes: draft.selectedTypes,
-                analysis: reviewed.analysis,
-            });
+            // Marked source review needs only the detected ranges. Constructing
+            // a complete DOCX/YAML bundle here blocks unrelated operator work.
         } catch (requestError) {
             if (controller.signal.aborted || epoch !== docxReviewEpoch.current) return;
             update(
@@ -906,6 +905,8 @@ export function useMaskerWorkflow() {
     }
 
     function onReviewExit() {
+        docxReviewEpoch.current += 1;
+        docxAnalysisRequest.current?.abort();
         setStateByMode((current) => ({ ...current, mask: emptyModeState() }));
         dragDepth.current = 0;
         if (fileInputRef.current) fileInputRef.current.value = "";
@@ -1268,6 +1269,9 @@ export function useMaskerWorkflow() {
         },
     ) {
         const epoch = docxReviewEpoch.current;
+        const controller = new AbortController();
+        docxAnalysisRequest.current?.abort();
+        docxAnalysisRequest.current = controller;
         const previewDecisions = proposals.map((item) => ({
             ...item,
             decision:
@@ -1291,9 +1295,12 @@ export function useMaskerWorkflow() {
             previewDecisions,
             docxReviewSession.current ?? undefined,
             context,
+            controller.signal,
         );
+        controller.signal.throwIfAborted();
         const bundle = await unpackMaskArchive(archive);
         const keysYaml = await bundle.keys.text();
+        controller.signal.throwIfAborted();
         if (epoch !== docxReviewEpoch.current) return;
         update(
             {
@@ -1317,6 +1324,13 @@ export function useMaskerWorkflow() {
     async function onReviewPrepare() {
         if (!selectedFile || !docxReview?.loaded || busy || maskedFile) return;
         const epoch = docxReviewEpoch.current;
+        if (
+            docxResultPending.current?.file === selectedFile &&
+            docxResultPending.current.epoch === epoch
+        )
+            return;
+        const pending = { file: selectedFile, epoch };
+        docxResultPending.current = pending;
         update({ busy: true, error: null });
         try {
             await buildReviewResult(selectedFile, docxReview.proposals);
@@ -1332,6 +1346,7 @@ export function useMaskerWorkflow() {
                 selectedFile,
             );
         } finally {
+            if (docxResultPending.current === pending) docxResultPending.current = null;
             if (epoch === docxReviewEpoch.current) update({ busy: false }, selectedFile);
         }
     }

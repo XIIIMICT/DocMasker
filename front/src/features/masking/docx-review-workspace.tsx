@@ -222,6 +222,11 @@ export function DocxReviewWorkspace({
         return () => window.clearTimeout(timer);
     }, [file, initialProfile, review.loaded, busy, onStart]);
     const [previewMode, setPreviewMode] = useState<"source" | "result" | "keys">("source");
+    const [renderedPreview, setRenderedPreview] = useState<{
+        blob: Blob;
+        ready: boolean;
+        failed?: boolean;
+    } | null>(null);
     const [stepOverride, setStepOverride] = useState<1 | 2 | 3 | null>(null);
     const [manualMenu, setManualMenu] = useState<ReviewTextSelection | null>(null);
     // Hover previews do not reorder the review list or change review decisions.
@@ -266,6 +271,14 @@ export function DocxReviewWorkspace({
     const selectedIndex = selected ? proposals.findIndex((item) => item.id === selected.id) : -1;
     const showingKeys = previewMode === "keys";
     const showingResult = previewMode === "result";
+    const displayedBlob = showingResult ? resultFile : file;
+    const previewReady = showingKeys
+        ? Boolean(resultKeys.trim())
+        : renderedPreview?.blob === displayedBlob && renderedPreview?.ready === true;
+    const reviewBusy = busy || !previewReady;
+    const previewFailed =
+        Boolean(error) ||
+        (!showingKeys && renderedPreview?.blob === displayedBlob && renderedPreview?.failed);
     const previewingCard =
         activeStep === 2 && !showingResult && !showingKeys && hoverPreview !== null;
     const sourceSelected =
@@ -293,6 +306,7 @@ export function DocxReviewWorkspace({
     }
 
     function decide(id: string, decision: "accepted" | "rejected") {
+        if (reviewBusy) return;
         const target = proposals.find((item) => item.id === id);
         if (!target) return;
         const remainingPending = proposals.filter(
@@ -321,7 +335,7 @@ export function DocxReviewWorkspace({
     }
 
     function acceptVisible() {
-        if (conflicts.size) return;
+        if (reviewBusy || conflicts.size) return;
         const visiblePending = filtered.filter((item) => item.decision === "pending").length;
         onAcceptVisible();
         if (visiblePending >= pending) {
@@ -333,11 +347,15 @@ export function DocxReviewWorkspace({
         if (resultFile && !explicitPreviewChoice.current) setPreviewMode("result");
     }, [resultFile]);
     useEffect(() => {
-        if (showingResult && !resultFile && !busy && !error && review.loaded) onPrepare();
-    }, [busy, error, onPrepare, resultFile, review.loaded, showingResult]);
-    useEffect(() => {
-        if (review.loaded && pending === 0 && !resultFile && !busy && !error) onPrepare();
-    }, [busy, error, onPrepare, pending, resultFile, review.loaded]);
+        if (
+            (showingResult || showingKeys || pending === 0) &&
+            !resultFile &&
+            !busy &&
+            !error &&
+            review.loaded
+        )
+            onPrepare();
+    }, [busy, error, onPrepare, pending, resultFile, review.loaded, showingResult, showingKeys]);
     // Preview-only: highlights the generated placeholders so the reviewer sees
     // exactly what masking produced. Never written into the downloaded DOCX.
     const resultPlaceholders = useMemo(() => placeholdersFromKeys(resultKeys), [resultKeys]);
@@ -678,7 +696,12 @@ export function DocxReviewWorkspace({
                                 const nextMode = key as "source" | "result" | "keys";
                                 explicitPreviewChoice.current = true;
                                 setPreviewMode(nextMode);
-                                if (nextMode === "result" && !resultFile && !busy) onPrepare();
+                                // The effect below owns result preparation; invoking
+                                // it here too can submit two exports in one render.
+                                // An explicit revisit after an error is a retry, not
+                                // an automatic loop that repeats expensive exports.
+                                if (nextMode !== "source" && !resultFile && !busy && error)
+                                    onPrepare();
                             }}
                         >
                             <Tabs.ListContainer>
@@ -691,7 +714,7 @@ export function DocxReviewWorkspace({
                                         <Tabs.Indicator />
                                         Итоговый DOCX
                                     </Tabs.Tab>
-                                    <Tabs.Tab id="keys" isDisabled={!resultKeys.trim() || busy}>
+                                    <Tabs.Tab id="keys" isDisabled={!review.loaded || busy}>
                                         <Tabs.Indicator />
                                         Ключи демаскировки
                                     </Tabs.Tab>
@@ -720,12 +743,20 @@ export function DocxReviewWorkspace({
                                     <Download aria-hidden="true" /> Скачать YAML
                                 </Button>
                             </Card>
-                            <pre
-                                className="docx-review__keys-content"
-                                aria-label="Ключи демаскировки YAML"
-                            >
-                                {resultKeys}
-                            </pre>
+                            {!resultKeys.trim() ? (
+                                error ? (
+                                    <Card.Description>Ключи пока не подготовлены.</Card.Description>
+                                ) : (
+                                    <ReviewPreparationProgress label="Готовим ключи демаскировки…" />
+                                )
+                            ) : (
+                                <pre
+                                    className="docx-review__keys-content"
+                                    aria-label="Ключи демаскировки YAML"
+                                >
+                                    {resultKeys}
+                                </pre>
+                            )}
                         </section>
                     ) : showingResult && !resultFile ? (
                         <Card
@@ -751,6 +782,9 @@ export function DocxReviewWorkspace({
                             }
                             navigationTarget={navigationTarget}
                             onReviewSelect={selectProposal}
+                            onReadyChange={(blob, ready, failed) =>
+                                setRenderedPreview({ blob, ready, failed })
+                            }
                             onManualSelection={
                                 !showingResult && activeStep === 2 ? setManualMenu : undefined
                             }
@@ -1413,7 +1447,7 @@ export function DocxReviewWorkspace({
                                                                         <Button
                                                                             size="sm"
                                                                             variant="primary"
-                                                                            isDisabled={busy}
+                                                                            isDisabled={reviewBusy}
                                                                             onPress={() =>
                                                                                 decide(
                                                                                     item.id,
@@ -1426,6 +1460,7 @@ export function DocxReviewWorkspace({
                                                                         <Button
                                                                             size="sm"
                                                                             variant="danger-soft"
+                                                                            isDisabled={reviewBusy}
                                                                             onPress={() =>
                                                                                 decide(
                                                                                     item.id,
@@ -1621,14 +1656,14 @@ export function DocxReviewWorkspace({
                                         })}
                                     </div>
                                     <div className="docx-review__footer-actions">
-                                        {busy ? (
+                                        {reviewBusy && !previewFailed ? (
                                             <ReviewPreparationProgress label="Готовим предпросмотр…" />
                                         ) : null}
                                         <Button
                                             variant="tertiary"
                                             fullWidth
                                             isDisabled={
-                                                busy ||
+                                                reviewBusy ||
                                                 conflicts.size > 0 ||
                                                 !filtered.some(
                                                     (item) => item.decision === "pending",

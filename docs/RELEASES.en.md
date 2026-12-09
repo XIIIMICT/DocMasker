@@ -1,5 +1,12 @@
 # Kashtanka releases
 
+## 0.5.4 — 2026-12-09
+
+- Word marked-source review no longer waits for provisional DOCX/YAML construction.
+- Result/key views prepare their bundle on demand or after completed decisions. Duplicate requests and stale source work are prevented.
+- Acceptance waits for the displayed source and structural markers, then works on the first click. Export validation and restoration are unchanged.
+- Frontend-only update; backend algorithms, Excel and key formats are unchanged.
+
 ## 0.5.3 — 2026-12-09
 
 - PDF → Word/Excel can accept recognized text for all ready pages in one action; OCR failures still require manual review.

@@ -38,27 +38,34 @@ test.beforeEach(async ({ context, page }) => {
 
 async function detect(page: Page) {
     await page.getByText("Суммы", { exact: true }).click();
-    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page.getByRole("button", { name: "Начать анализ", exact: true }).click();
     await expect(page.locator(".review-card--amount")).toHaveCount(2);
-    // Initial preview owns the busy state until its keys are available.
+    // Source review does not construct the optional result or YAML in advance.
     await expect(page.getByRole("tab", { name: "Ключи демаскировки", exact: true })).toBeEnabled();
     await page.getByRole("tab", { name: "Оригинал с пометками", exact: true }).click();
     await expect(page.locator(".docx-viewer__surface p")).toHaveCount(4);
 }
 
 test("DOCX acceptance waits for preview and the first ready click accepts", async ({ page }) => {
-    let releasePreview!: () => void;
-    const previewGate = new Promise<void>((resolve) => {
-        releasePreview = resolve;
+    await page.evaluate(() => {
+        const read = Blob.prototype.arrayBuffer;
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => {
+            release = resolve;
+        });
+        (window as typeof window & { releaseMoneyRender: () => void }).releaseMoneyRender = release;
+        Blob.prototype.arrayBuffer = async function () {
+            if (this.type.includes("wordprocessingml")) await gate;
+            return read.call(this);
+        };
     });
-    await page.route("**/api/apply-review", async (route) => {
-        const response = await route.fetch();
-        await previewGate;
-        await route.fulfill({ response });
-    });
+    const releasePreview = () =>
+        page.evaluate(() =>
+            (window as typeof window & { releaseMoneyRender: () => void }).releaseMoneyRender(),
+        );
     try {
         await page.getByText("Суммы", { exact: true }).click();
-        await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+        await page.getByRole("button", { name: "Начать анализ", exact: true }).click();
         await expect(page.locator(".review-card--amount")).toHaveCount(2);
         const firstCard = page.locator(".review-card.is-selected");
         const firstNumber = await firstCard.locator(".review-card__number").textContent();
@@ -71,7 +78,7 @@ test("DOCX acceptance waits for preview and the first ready click accepts", asyn
             page.getByRole("status").filter({ hasText: "Готовим предпросмотр…" }),
         ).toBeVisible();
         await expect(page.locator(".review-card--pending")).toHaveCount(2);
-        releasePreview();
+        await releasePreview();
         await expect(accept).toBeEnabled();
         await expect(
             page.getByRole("status").filter({ hasText: "Готовим предпросмотр…" }),
@@ -84,7 +91,7 @@ test("DOCX acceptance waits for preview and the first ready click accepts", asyn
         await expect(accepted.locator(".review-card__number")).toHaveText(firstNumber!);
         await expect(accepted).toContainText("✓ Принято");
     } finally {
-        releasePreview();
+        await releasePreview();
     }
 });
 
@@ -258,9 +265,9 @@ test("DOCX body binding ignores repeated headers and exports only the second ide
         mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         buffer: before,
     });
-    await page.getByRole("button", { name: "Снять всё", exact: true }).click();
+    await page.getByRole("button", { name: "Снять выбор", exact: true }).click();
     await page.getByText("Суммы", { exact: true }).click();
-    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page.getByRole("button", { name: "Начать анализ", exact: true }).click();
     await expect(page.getByRole("tab", { name: "Ключи демаскировки", exact: true })).toBeEnabled();
     await page.getByRole("tab", { name: "Оригинал с пометками", exact: true }).click();
     const cards = page.locator(".review-card--amount");

@@ -55,6 +55,7 @@ export function DocxViewer({
     navigationTarget = null,
     onReviewSelect,
     onManualSelection,
+    onReadyChange,
 }: {
     blob: Blob;
     surfaceRef?: RefObject<HTMLDivElement | null>;
@@ -66,6 +67,8 @@ export function DocxViewer({
     navigationTarget?: DocxReviewNavigationTarget | null;
     onReviewSelect?: (id: string) => void;
     onManualSelection?: (selection: ReviewTextSelection) => void;
+    /** Exact displayed Blob identity; readiness includes structural highlights. */
+    onReadyChange?: (blob: Blob, ready: boolean, failed?: boolean) => void;
 }) {
     const internalRef = useRef<HTMLDivElement>(null);
     const surfaceRef = externalRef ?? internalRef;
@@ -83,11 +86,25 @@ export function DocxViewer({
     navigationTargetRef.current = navigationTarget;
     // Whether a document has finished rendering (so highlights can be applied).
     const renderedRef = useRef(false);
+    const renderedBlob = useRef<Blob | null>(null);
     // Generation guard: renderAsync() is async and can resolve after the Blob
     // changed or the component unmounted. Each render/cleanup bumps the
     // generation; a stale render must not write its DOM or apply highlights.
     const generationRef = useRef(0);
     const lastAppliedRef = useRef(0);
+    const readinessHandler = useRef(onReadyChange);
+    readinessHandler.current = onReadyChange;
+    const lastReadiness = useRef<{ blob: Blob; ready: boolean; failed: boolean } | null>(null);
+    const reportReady = useCallback((source: Blob, ready: boolean, failed = false) => {
+        if (
+            lastReadiness.current?.blob === source &&
+            lastReadiness.current.ready === ready &&
+            lastReadiness.current.failed === failed
+        )
+            return;
+        lastReadiness.current = { blob: source, ready, failed };
+        readinessHandler.current?.(source, ready, failed);
+    }, []);
 
     // Render once per document, then apply the current highlight. A change to
     // the highlight list alone re-applies it without re-parsing the document.
@@ -98,11 +115,17 @@ export function DocxViewer({
         container.innerHTML = "";
         setLocalError(null);
         renderedRef.current = false;
+        renderedBlob.current = null;
+        reportReady(blob, false);
         try {
-            await renderAsync(blob, container);
+            // A superseded async renderer must never write into the live source.
+            const staged = document.createElement("div");
+            await renderAsync(blob, staged);
             // Ignore a stale render: a newer Blob was selected, or cleanup ran.
             if (generation !== generationRef.current) return;
+            container.replaceChildren(...staged.childNodes);
             renderedRef.current = true;
+            renderedBlob.current = blob;
             lastAppliedRef.current = generation;
             if (highlightRef.current.length > 0 || highlightPlaceholdersRef.current) {
                 highlightTexts(
@@ -113,6 +136,7 @@ export function DocxViewer({
                 );
             }
             applyReviewHighlights(container, reviewHighlightsRef.current);
+            reportReady(blob, true);
             if (activeHighlightRef.current) {
                 scrollToMarker(container, "mark.docx-marker.is-selected");
             } else if (navigationTargetRef.current) {
@@ -120,13 +144,14 @@ export function DocxViewer({
             }
         } catch (error) {
             if (generation !== generationRef.current) return;
+            reportReady(blob, false, true);
             setLocalError(
                 error instanceof Error && error.message === DOCX_BINDING_ERROR
                     ? error.message
                     : "Не удалось отобразить предпросмотр документа.",
             );
         }
-    }, [blob, surfaceRef]);
+    }, [blob, surfaceRef, reportReady]);
 
     useEffect(() => {
         void render();
@@ -134,24 +159,28 @@ export function DocxViewer({
             // Invalidate any in-flight renderAsync() before clearing the DOM.
             generationRef.current += 1;
             renderedRef.current = false;
+            renderedBlob.current = null;
+            reportReady(blob, false);
             if (surfaceRef.current) {
                 surfaceRef.current.innerHTML = "";
             }
         };
-    }, [render, surfaceRef]);
+    }, [render, surfaceRef, blob, reportReady]);
 
     // Re-apply highlights when the list changes, but only once a render exists
     // and only for the generation currently on screen.
     useLayoutEffect(() => {
         const container = surfaceRef.current;
-        if (!container || !renderedRef.current) return;
+        if (!container || !renderedRef.current || renderedBlob.current !== blob) return;
         if (lastAppliedRef.current !== generationRef.current) return;
         highlightTexts(container, highlight, activeHighlight, highlightPlaceholders);
         try {
             applyReviewHighlights(container, reviewHighlights);
             setLocalError(null);
+            reportReady(blob, true);
         } catch {
             setLocalError(DOCX_BINDING_ERROR);
+            reportReady(blob, false, true);
         }
         if (activeHighlight) {
             scrollToMarker(container, "mark.docx-marker.is-selected");
@@ -163,6 +192,8 @@ export function DocxViewer({
         navigationTarget,
         reviewHighlights,
         surfaceRef,
+        blob,
+        reportReady,
     ]);
 
     /** Resolve a single-paragraph text selection into an exact review locator. */

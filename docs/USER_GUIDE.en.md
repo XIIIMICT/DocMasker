@@ -73,3 +73,8 @@ claim human inspection or accept masks. Failed OCR/raster pages require manual
 review. Conversion starts normal Word/Excel analysis using the profile already
 chosen before OCR. Review masks separately to reach the standard final downloads,
 separate YAML, ZIP, print and email draft.
+
+Word marked-source review starts without constructing a provisional masked
+DOCX/YAML bundle. Acceptance waits for the displayed source and exact markers.
+Result and keys are generated on tab selection or when decisions are complete;
+this never accepts proposals automatically.
