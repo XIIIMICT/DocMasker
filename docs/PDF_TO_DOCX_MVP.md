@@ -37,8 +37,10 @@ installed HeroUI components with theme tokens.
 Select a cell, choose «Заменить», edit its text and choose «Принять» or «Отменить».
 The first table cell is initially selected without accepting it. Uncommitted edits
 block page acknowledgement/conversion. A correction invalidates that page's prior
-acknowledgement. Only after inspecting and acknowledging every page can the user
-create Word/Excel and enter the existing separate masking review. A failed raster
+acknowledgement. All pages require an explicit text acknowledgement before conversion. The footer
+can accept text of all ready pages, including unvisited rasters, as a distinct
+operator action; it does not claim human inspection. Failed OCR and known failed
+rasters remain manual-only. Editing or undo clears acknowledgement. A failed raster
 load explicitly disables page acknowledgement and offers a retry; recognized text
 remains editable. No disabled button silently means OCR correction was accepted.
 
@@ -156,8 +158,9 @@ source and preserves the demasking draft even if conversion finishes after a
 mode change. The standalone `/pdf-to-docx` page downloads
 outputs for local verification; the parent owns the common PDF hub/navigation.
 
-Handoff opens the existing full type picker: organization, person, SNILS,
-passport, banking, phone, email, link, address and optional amount. Preserve
+Handoff reuses the full pre-OCR profile (organization, person, SNILS, passport,
+banking, phone, email, link, address and optional amount) and automatically starts
+existing format analysis, without opening a second picker. Findings remain pending. Preserve
 format-specific review, DOCX/XLSX plus separate YAML, ZIP, statistics, print
 and email draft. The operator attaches downloaded files manually; no automatic
 email sending or attachment claim is introduced.

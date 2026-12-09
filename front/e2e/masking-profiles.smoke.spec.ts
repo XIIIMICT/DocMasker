@@ -294,14 +294,11 @@ for (const kind of ["docx", "xlsx"] as const)
             })
             .click();
         expect((await conversion).ok()).toBe(true);
+        // The profile was explicitly chosen before OCR: conversion starts existing
+        // format analysis directly, without a second profile screen or acceptance.
         await expect(
             page.getByRole("heading", { name: "Профиль маскирования", exact: true }),
-        ).toBeVisible();
-        await expect(page.getByRole("checkbox", { name: "Суммы", exact: true })).toBeChecked();
-        await expect(
-            page.getByRole("checkbox", { name: "Физлица", exact: true }),
-        ).not.toBeChecked();
-        await page.getByRole("button", { name: "Начать анализ", exact: true }).click();
+        ).not.toBeVisible();
         if (kind === "docx") {
             const accept = page.getByRole("button", {
                 name: "Принять оставшиеся предложения",

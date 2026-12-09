@@ -263,6 +263,12 @@ for (const destination of ["Word", "Excel"] as const)
         await writeFile(info.outputPath("source-review.json"), JSON.stringify(review));
         await expect(
             page.getByRole("heading", { name: "Профиль маскирования", exact: true }),
+        ).not.toBeVisible();
+        await expect(
+            page.getByLabel(
+                destination === "Word" ? "Рецензирование маскировки DOCX" : "Проверка Excel",
+                { exact: true },
+            ),
         ).toBeVisible();
     });
 

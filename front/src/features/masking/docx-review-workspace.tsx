@@ -206,9 +206,21 @@ export function DocxReviewWorkspace({
 }) {
     const profiles = useProfileSetup(
         review.profileDraft ?? initialProfile ?? review.profileChoice,
-        review.loaded,
-        review.profileChoice,
+        review.loaded || Boolean(initialProfile),
+        review.profileChoice ?? initialProfile,
     );
+    const importedAnalysis = useRef<File | null>(null);
+    useEffect(() => {
+        if (!initialProfile || review.loaded || busy || importedAnalysis.current === file) return;
+        // Defer until the imported source has committed; StrictMode cleanup cancels
+        // the first scheduled run rather than aborting a started analysis.
+        const timer = window.setTimeout(() => {
+            importedAnalysis.current = file;
+            profiles.apply(initialProfile);
+            onStart(setJobProgress, initialProfile);
+        }, 0);
+        return () => window.clearTimeout(timer);
+    }, [file, initialProfile, review.loaded, busy, onStart]);
     const [previewMode, setPreviewMode] = useState<"source" | "result" | "keys">("source");
     const [stepOverride, setStepOverride] = useState<1 | 2 | 3 | null>(null);
     const [manualMenu, setManualMenu] = useState<ReviewTextSelection | null>(null);

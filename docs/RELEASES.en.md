@@ -1,5 +1,14 @@
 # Kashtanka releases
 
+## 0.5.3 — 2026-12-09
+
+- PDF → Word/Excel can accept recognized text for all ready pages in one action; OCR failures still require manual review.
+- Conversion starts existing masking analysis with the previously selected profile, without a second setup screen. Findings remain pending.
+- Narrow whole-cell estimate-heading rules handle known OCR errors, including Latin H for Cyrillic Н; other dictionary suggestions remain advisory.
+- Compact footer and correction undo preserve usable table space on narrow screens. Standard document, YAML, ZIP, statistics, print and email-draft actions remain after mask review.
+
+Text acceptance does not claim human inspection of every scan or accept masks.
+
 ## 0.5.0 — 9 December 2026
 
 PDF to Excel checks every cell on the open page for protected finite-rule

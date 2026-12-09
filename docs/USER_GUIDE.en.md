@@ -50,8 +50,9 @@ need the source version. Failed OCR pages require explicit manual review.
 See [the PDF MVP contract and limits](PDF_OCR_MVP.md).
 
 Inside PDF choose **Word + YAML** or **Excel + YAML** to correct recognized
-text/simple tables, acknowledge every page and enter the existing full type
-picker and format review. Keys restore the corrected new document, never the
+text/simple tables and accept the recognized text. You can accept all ready
+pages together; failed OCR pages require manual review. Conversion starts
+existing format analysis using the already chosen profile, without a second picker. Keys restore the corrected new document, never the
 original scan/layout. OCR-generated Excel retains text values, never formulas;
 unambiguous integer prices under supported ruble headings become pending
 source-bound hints only when amounts are selected. Other missed values require
@@ -65,3 +66,10 @@ three built-ins (AI excludes amounts; external recipients exclude organizations
 and amounts; public release includes all ten categories)
 and browser-local custom templates. Opening settings preserves review; only
 explicit rerun resets decisions. This is not a published release announcement.
+
+The OCR conversion footer also offers **«Принять распознанный текст всего документа»**.
+This explicitly accepts text on ready pages, including unvisited pages; it does not
+claim human inspection or accept masks. Failed OCR/raster pages require manual
+review. Conversion starts normal Word/Excel analysis using the profile already
+chosen before OCR. Review masks separately to reach the standard final downloads,
+separate YAML, ZIP, print and email draft.

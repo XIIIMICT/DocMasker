@@ -658,3 +658,8 @@ The DOCX review grid has exactly three direct layout children: a full-width
 header group, the document pane and the review sidebar. Put profile/status rows
 inside that header group; an extra direct child collapses the explicit step row
 and lets its visible content overlap the panes. See `docs/MASKING_PROFILES.md`.
+
+PDF conversion passes an already selected profile to Word/Excel review. With
+that imported profile, start existing analysis once for that exact source,
+without reopening the picker or accepting masks. Direct uploads keep their
+profile screen; the handoff contract lives in `docs/PDF_TO_DOCX_MVP.md`.

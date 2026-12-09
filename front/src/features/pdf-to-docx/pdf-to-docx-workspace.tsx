@@ -28,8 +28,8 @@ export type PdfImportContext = {
     candidates: (MoneyItem & { pdf_import_header: string })[];
 };
 
-import type { AutoTextPatch } from "./ocr-auto-page";
-import type { OcrCell } from "./ocr-cell-review";
+import { applyAutoTextPatches, checkAutomaticPage, type AutoTextPatch } from "./ocr-auto-page";
+import { reviewCells, type OcrCell } from "./ocr-cell-review";
 import { OcrPageEditor, type OcrBlock } from "./ocr-page-editor";
 import { parsePdfAccepted, pdfResponseFailure, PdfRequestError } from "./pdf-request";
 type Page = {
@@ -42,6 +42,7 @@ type Page = {
     blocks: OcrBlock[];
     words?: { id: number; text: string; box: number[]; original_ids: number[] }[];
     checked?: boolean;
+    acceptance?: "document";
 };
 type Review = { analysis_id: string; source_sha256: string; pages: Page[] };
 
@@ -84,6 +85,7 @@ export function PdfToDocxWorkspace({
     const [progress, setProgress] = useState<number | null>(null);
     const activeJob = useRef<JobAccepted | null>(null);
     const [error, setError] = useState("");
+    const [documentNotice, setDocumentNotice] = useState("");
     const [loginRequired, setLoginRequired] = useState(false);
     const [loaded, setLoaded] = useState<Record<number, boolean>>({});
     const [scanFailed, setScanFailed] = useState<Record<number, boolean>>({});
@@ -117,6 +119,7 @@ export function PdfToDocxWorkspace({
         setLoaded({});
         setScanFailed({});
         setError("");
+        setDocumentNotice("");
         setLoginRequired(false);
         setBusy(false);
         setProgress(null);
@@ -177,12 +180,21 @@ export function PdfToDocxWorkspace({
     }
 
     function updatePage(index: number, patch: Partial<Page>) {
+        setDocumentNotice("");
         setReview((previous) =>
             previous
                 ? {
                       ...previous,
                       pages: previous.pages.map((page, at) =>
-                          at === index ? { ...page, ...patch } : page,
+                          at === index
+                              ? {
+                                    ...page,
+                                    ...patch,
+                                    ...(patch.blocks || patch.checked === false
+                                        ? { acceptance: undefined }
+                                        : {}),
+                                }
+                              : page,
                       ),
                   }
                 : null,
@@ -190,6 +202,7 @@ export function PdfToDocxWorkspace({
     }
 
     async function convert() {
+        if (busy || editingCell || !review?.pages.every(pageAccepted)) return;
         const current = generation.current;
         setBusy(true);
         setError("");
@@ -258,6 +271,77 @@ export function PdfToDocxWorkspace({
                 setError("Не удалось создать документ. Проверьте все страницы и повторите.");
         } finally {
             if (generation.current === current) setBusy(false);
+        }
+    }
+
+    function pageAccepted(page: Page) {
+        return (
+            page.checked &&
+            !scanFailed[page.page] &&
+            (loaded[page.page] || (page.status === "ready" && page.acceptance === "document"))
+        );
+    }
+
+    async function acceptDocument() {
+        if (!review || busy || editingCell) return;
+        const current = generation.current;
+        const abort = new AbortController();
+        controller.current?.abort();
+        controller.current = abort;
+        setBusy(true);
+        setDocumentNotice("Принимаем OCR-текст документа…");
+        let failures = 0;
+        let skipped = 0;
+        const patches: Record<number, AutoTextPatch[]> = { ...automaticPatches };
+        const reviewed = { ...reviewedCells };
+        try {
+            const pages: Page[] = [];
+            // Reuse the bounded per-page checker, sequentially; no second OCR or parser.
+            for (const page of review.pages) {
+                abort.signal.throwIfAborted();
+                if (page.status !== "ready" || scanFailed[page.page]) {
+                    pages.push(page);
+                    continue;
+                }
+                let blocks = page.blocks;
+                if (autoCorrect) {
+                    try {
+                        const result = await checkAutomaticPage(blocks, new Set(), abort.signal);
+                        skipped += result.skipped;
+                        blocks = applyAutoTextPatches(blocks, result.patches);
+                        const history = new Map((patches[page.page] ?? []).map((p) => [p.key, p]));
+                        for (const patch of result.patches)
+                            history.set(patch.key, {
+                                ...patch,
+                                before: history.get(patch.key)?.before ?? patch.before,
+                            });
+                        patches[page.page] = [...history.values()];
+                    } catch {
+                        abort.signal.throwIfAborted();
+                        failures++;
+                    }
+                }
+                reviewed[page.page] = reviewCells(blocks).map((cell) => cell.key);
+                pages.push({ ...page, blocks, checked: true, acceptance: "document" });
+            }
+            if (current !== generation.current) return;
+            setAutomaticPatches(patches);
+            setReviewedCells(reviewed);
+            setReview({ ...review, pages });
+            const remaining = pages.filter((page) => !pageAccepted(page));
+            const first = pages.findIndex((page) => !pageAccepted(page));
+            if (first >= 0) setPageIndex(first);
+            setDocumentNotice(
+                `OCR-текст принят. Маски ещё не подтверждены.${remaining.length ? ` Требуют ручной проверки: ${remaining.length} стр.` : " Можно перейти к проверке маскировки."}` +
+                    (failures || skipped
+                        ? " Проверка орфографии выполнена не полностью; сохранён доступный текст."
+                        : ""),
+            );
+        } catch {
+            if (current === generation.current)
+                setDocumentNotice("Принятие текста отменено. Решения не изменены.");
+        } finally {
+            if (current === generation.current) setBusy(false);
         }
     }
 
@@ -431,7 +515,7 @@ export function PdfToDocxWorkspace({
                                 +
                             </Button>
                             <span className="text-muted">
-                                Проверено страниц: {checkedCount} / {review.pages.length}
+                                Принято страниц: {checkedCount} / {review.pages.length}
                             </span>
                         </div>
                         <div className="flex shrink-0 gap-1 lg:hidden">
@@ -720,20 +804,30 @@ export function PdfToDocxWorkspace({
                         </Card>
                     </div>
                     <Card className="shrink-0 p-3" data-testid="ocr-page-confirmation">
-                        <Card.Content className="flex flex-none flex-row flex-wrap items-center justify-between gap-2 p-0">
+                        <Card.Content className="flex flex-none flex-row flex-wrap items-center justify-between gap-1 p-0 min-[40rem]:gap-2">
                             <div className="min-w-0 flex-1 basis-72">
                                 <Checkbox
                                     isSelected={!!page.checked}
                                     isDisabled={busy || editingCell || !loaded[page.page]}
-                                    onChange={(checked) => updatePage(pageIndex, { checked })}
+                                    onChange={(checked) =>
+                                        updatePage(pageIndex, { checked, acceptance: undefined })
+                                    }
                                 >
                                     <Checkbox.Content>
                                         <Checkbox.Control className="shrink-0">
                                             <Checkbox.Indicator />
                                         </Checkbox.Control>
                                         <Label className="min-w-0 text-sm whitespace-normal">
-                                            Сверил всю страницу со сканом, исправил текст и проверил
-                                            порядок чисел и столбцов
+                                            <span className="hidden min-[40rem]:inline">
+                                                {page.acceptance === "document"
+                                                    ? "OCR-текст страницы принят общим действием"
+                                                    : "Сверил всю страницу со сканом, исправил текст и проверил порядок чисел и столбцов"}
+                                            </span>
+                                            <span className="min-[40rem]:hidden">
+                                                {page.acceptance === "document"
+                                                    ? "OCR-текст страницы принят"
+                                                    : "Сверил текст страницы со сканом"}
+                                            </span>
                                         </Label>
                                     </Checkbox.Content>
                                 </Checkbox>
@@ -772,19 +866,61 @@ export function PdfToDocxWorkspace({
                                     <p>{conversionLimit}</p>
                                 </details>
                             </div>
-                            <Button
-                                size="sm"
-                                className="h-auto min-h-9 min-w-0 py-2 whitespace-normal"
-                                isDisabled={
-                                    busy ||
-                                    editingCell ||
-                                    !review.pages.every((p) => p.checked && loaded[p.page])
-                                }
-                                onPress={convert}
-                            >
-                                Создать {destination === "xlsx" ? "Excel" : "Word"} и перейти к
-                                проверке маскировки
-                            </Button>
+                            <div className="flex min-w-0 flex-wrap items-center gap-2">
+                                <Button
+                                    size="sm"
+                                    variant="tertiary"
+                                    aria-label="Принять распознанный текст всего документа"
+                                    className="h-auto min-h-9 min-w-0 py-2 whitespace-normal"
+                                    isDisabled={
+                                        busy || editingCell || review.pages.every(pageAccepted)
+                                    }
+                                    onPress={acceptDocument}
+                                >
+                                    <span className="hidden min-[40rem]:inline">
+                                        Принять распознанный текст всего документа
+                                    </span>
+                                    <span className="min-[40rem]:hidden">Принять весь текст</span>
+                                </Button>
+                                <Button
+                                    size="sm"
+                                    aria-label={`Создать ${destination === "xlsx" ? "Excel" : "Word"} и перейти к проверке маскировки`}
+                                    className="h-auto min-h-9 min-w-0 py-2 whitespace-normal"
+                                    isDisabled={
+                                        busy || editingCell || !review.pages.every(pageAccepted)
+                                    }
+                                    onPress={convert}
+                                >
+                                    <span className="hidden min-[40rem]:inline">
+                                        Создать {destination === "xlsx" ? "Excel" : "Word"} и
+                                        перейти к проверке маскировки
+                                    </span>
+                                    <span className="min-[40rem]:hidden">К маскированию</span>
+                                </Button>
+                            </div>
+                            <div className="text-muted w-full text-xs" role="status">
+                                {documentNotice || (
+                                    <>
+                                        <span className="hidden min-[40rem]:inline">{`Осталось принять страниц: ${review.pages.filter((p) => !pageAccepted(p)).length} из ${review.pages.length}. Принятие текста не принимает маски.`}</span>
+                                        <span className="min-[40rem]:hidden">{`Осталось страниц: ${review.pages.filter((p) => !pageAccepted(p)).length} / ${review.pages.length}.`}</span>
+                                    </>
+                                )}
+                                {!busy && review.pages.some((p) => !pageAccepted(p)) && (
+                                    <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        className="h-7 min-h-7 px-2 text-xs"
+                                        isDisabled={editingCell}
+                                        onPress={() =>
+                                            setPageIndex(
+                                                review.pages.findIndex((p) => !pageAccepted(p)),
+                                            )
+                                        }
+                                    >
+                                        К непроверенной странице
+                                    </Button>
+                                )}
+                            </div>
                         </Card.Content>
                     </Card>
                 </>

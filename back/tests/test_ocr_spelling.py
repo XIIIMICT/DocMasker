@@ -153,3 +153,58 @@ async def test_stream_limit_and_unavailable_dictionary(monkeypatch):
         result = await client.post("/api/pdf-to-docx/spelling", json={"text": "колнчество"})
     assert result.status_code == 503
     assert "synthetic private detail" not in result.text
+
+
+@pytest.mark.parametrize("name", ["Н аименование", "Н аминование", "Наменование", "НАМИНОВАНИЕ", "H аименование"])
+def test_complete_estimate_heading_has_exact_nonoverlapping_automatic_repairs(name):
+    text = f"{name} работ 6 и затрат, единица измерения"
+    report = service.check_spelling(text, obvious_only=True)
+    assert report["issues"]
+    result = text
+    boundary = len(text)
+    for issue in sorted(report["issues"], key=lambda x: -x["start"]):
+        assert issue["obvious"]
+        assert issue["end"] <= boundary
+        assert text[issue["start"] : issue["end"]] == issue["word"]
+        result = result[: issue["start"]] + issue["suggestions"][0] + result[issue["end"] :]
+        boundary = issue["start"]
+    expected = "НАИМЕНОВАНИЕ" if name.isupper() else "Наименование"
+    assert result == f"{expected} работ и затрат, единица измерения"
+
+
+def test_latin_h_heading_with_wrapped_units_uses_original_spans():
+    text = "H аименование работ 6 и затрат, единица\nизмерения"
+    report = service.check_spelling(text, obvious_only=True)
+    assert [issue["word"] for issue in report["issues"]] == ["H аименование", "работ 6"]
+    assert [issue["suggestions"] for issue in report["issues"]] == [["Наименование"], ["работ"]]
+    for issue in report["issues"]:
+        assert text[issue["start"] : issue["end"]] == issue["word"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Выполнено 6 работ и затрат",
+        "Наименование работ 6 шт.",
+        "Наименование работ 6 и затрат",
+        "Цена 1 25O руб.",
+        "ИНН: Н аминование работ 6 и затрат, единица измерения",
+        "ООО «Н аминование»",
+        "Паспорт 1234 567890",
+        "НДС 2O%",
+        "№ А0-1250",
+    ],
+)
+def test_header_rules_do_not_remove_real_numbers_or_touch_identifying_context(text):
+    assert service.check_spelling(text, obvious_only=True)["issues"] == []
+
+
+@pytest.mark.parametrize(
+    ("text", "suggestion"), [("📎 Н аименование", "Наименование"), ("Наминование", "Наименование"), ("ра6от", "работ")]
+)
+def test_heuristic_dictionary_proposals_are_advisory_outside_a_complete_heading(text, suggestion):
+    report = service.check_spelling(text)
+    match = next(issue for issue in report["issues"] if suggestion in issue["suggestions"])
+    assert not match["obvious"]
+    assert text[match["start"] : match["end"]] == match["word"]
+    assert service.check_spelling(text, obvious_only=True)["issues"] == []

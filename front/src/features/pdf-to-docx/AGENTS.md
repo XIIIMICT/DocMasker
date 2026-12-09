@@ -36,3 +36,10 @@ page or accepts masks. Show completion rather than suggesting another acceptance
 `pdf-request.ts` distinguishes authentication, capacity and upstream failures.
 Never collapse them into an invalid-PDF message or echo raw upstream detail.
 Re-entry opens a separate same-origin tab so retry retains the in-memory file.
+
+Whole-document text acceptance is a separate explicit operator action. Reuse
+sequential bounded page checks; ready, unvisited pages may be acknowledged,
+without claiming human scan inspection. Error pages and known failed rasters
+remain manual-only. Never accept masking proposals. Saved edits/undo clear
+acknowledgement; abort/source generations fence late document batches. The parent
+starts existing format analysis with the pre-OCR profile, without a second picker.

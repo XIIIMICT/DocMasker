@@ -56,3 +56,18 @@ test("malformed or stale reports are rejected rather than guessed", () => {
     ])
         expect(validSpellingReport(bad, "Колнчество")).toBe(false);
 });
+
+test("complete heading repairs preserve exact code points for split words and a spurious digit", () => {
+    const text = "Н аименование работ 6 и затрат, единица измерения";
+    const issues = [
+        { start: 0, end: 13, word: "Н аименование", suggestions: ["Наименование"], obvious: true },
+        { start: 14, end: 21, word: "работ 6", suggestions: ["работ"], obvious: true },
+    ];
+    expect(
+        validSpellingReport({ issues, checked_words: 0, skipped_words: 0, limited: false }, text),
+    ).toBe(true);
+    expect(obviousSpellingReplacement(text, issues)).toBe(
+        "Наименование работ и затрат, единица измерения",
+    );
+    expect(obviousSpellingReplacement(text, [{ ...issues[1], word: "работ 7" }])).toBeNull();
+});

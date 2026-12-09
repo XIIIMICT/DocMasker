@@ -40,3 +40,6 @@ neighbouring cell. The boundary regression lives in `test_pdf_table_provenance.p
 The spelling helper's bounded obvious-only cell batches reuse the same protected
 finite-rule filter; no native dictionary guessing, cell acceptance or mask
 acceptance belongs there. Limits and response ordering live in docs/API.md.
+
+Keep finite whole-cell heading rules separate from advisory dictionary/split-word
+proposals. Their exact protected-range contract lives in `docs/OCR_TEXT_REVIEW.md`.

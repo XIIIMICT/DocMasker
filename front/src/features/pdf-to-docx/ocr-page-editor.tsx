@@ -139,6 +139,12 @@ export function OcrPageEditor({
     const complete = acceptedCount === cells.length;
     const sourceIndex = new Map(sourceWords.map((word) => [word.id, word.text]));
     const sourceText = selected?.sourceIds?.map((id) => sourceIndex.get(id) ?? "").join(" ");
+    const selectedValue = selected ? cellIndex.get(selected.key)?.value : undefined;
+    useEffect(() => {
+        // Whole-document acceptance may correct this cell without changing its
+        // source identity. Refresh the saved field, never an unsaved manual edit.
+        if (!editing && selectedValue !== undefined) setDraft(selectedValue);
+    }, [selectedValue, selected?.key, editing]);
     const input = useRef<HTMLTextAreaElement>(null);
     const grid = useRef<HTMLDivElement>(null);
     useEffect(() => {
@@ -341,13 +347,12 @@ export function OcrPageEditor({
                     «Отменить».
                 </p>
             )}
-            {automaticPage &&
-                (pageCheck === "checking" ||
-                    pageCheck === "error" ||
-                    pageCheck === "limited" ||
-                    autoPatches.length > 0) && (
-                    <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs">
-                        <p role="status" className="text-muted min-w-0 flex-1">
+            {((automaticPage &&
+                (pageCheck === "checking" || pageCheck === "error" || pageCheck === "limited")) ||
+                autoPatches.length > 0) && (
+                <div className="flex shrink-0 flex-wrap items-center gap-1 text-xs">
+                    <p role="status" className="text-muted min-w-0 flex-1">
+                        <span className="hidden min-[40rem]:inline">
                             {pageCheck === "checking"
                                 ? "Автоматически проверяем текст всех ячеек страницы…"
                                 : pageCheck === "error"
@@ -355,36 +360,54 @@ export function OcrPageEditor({
                                   : pageCheck === "limited"
                                     ? "Часть текста вне лимита проверки. Сверьте со сканом."
                                     : `Текст страницы проверен по правилам опечаток. Исправлено ячеек: ${autoPatches.length}.`}
-                        </p>
-                        {autoPatches.length > 0 && (
-                            <Button
-                                size="sm"
-                                variant="tertiary"
-                                isDisabled={busy || editing || pageCheck === "checking"}
-                                onPress={() => {
-                                    const next = applyAutoTextPatches(blocks, autoPatches, true);
-                                    for (const patch of autoPatches)
-                                        checkedAutomaticCells.current.add(
-                                            autoTextIdentity(patch.key, patch.before),
-                                        );
-                                    onChange(next);
-                                    onAutoPatchesChange?.([]);
-                                    if (selected) {
-                                        const restored = reviewCells(next).find(
-                                            (cell) => cell.key === selected.key,
-                                        );
-                                        if (restored) {
-                                            setSelected(restored);
-                                            setDraft(restored.value);
-                                        }
+                        </span>
+                        <span className="min-[40rem]:hidden">
+                            {pageCheck === "checking"
+                                ? "Проверяем текст…"
+                                : pageCheck === "error"
+                                  ? "Автопроверка недоступна"
+                                  : pageCheck === "limited"
+                                    ? "Проверка неполная"
+                                    : `Исправлено: ${autoPatches.length}`}
+                        </span>
+                    </p>
+                    {autoPatches.length > 0 && (
+                        <Button
+                            size="sm"
+                            variant="tertiary"
+                            aria-label="Отменить автоисправления"
+                            isDisabled={busy || editing || pageCheck === "checking"}
+                            onPress={() => {
+                                const next = applyAutoTextPatches(blocks, autoPatches, true);
+                                for (const patch of autoPatches) {
+                                    checkedAutomaticCells.current.add(
+                                        autoTextIdentity(patch.key, patch.before),
+                                    );
+                                    automaticallyHandled.current.add(
+                                        `${patch.key}:${patch.before}`,
+                                    );
+                                }
+                                onChange(next);
+                                onAutoPatchesChange?.([]);
+                                if (selected) {
+                                    const restored = reviewCells(next).find(
+                                        (cell) => cell.key === selected.key,
+                                    );
+                                    if (restored) {
+                                        setSelected(restored);
+                                        setDraft(restored.value);
                                     }
-                                }}
-                            >
+                                }
+                            }}
+                        >
+                            <span className="hidden min-[40rem]:inline">
                                 Отменить автоисправления
-                            </Button>
-                        )}
-                    </div>
-                )}
+                            </span>
+                            <span className="min-[40rem]:hidden">Отменить правки</span>
+                        </Button>
+                    )}
+                </div>
+            )}
             {spellingEnabled && (
                 <p
                     className="text-muted hidden shrink-0 text-xs min-[40rem]:block"

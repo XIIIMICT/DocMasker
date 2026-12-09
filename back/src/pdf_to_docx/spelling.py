@@ -16,6 +16,14 @@ _RUSSIAN = re.compile(r"[А-Яа-яЁё]{3,32}\Z")
 _ROOT = Path(__file__).resolve().parents[2] / "config" / "ocr"
 # An explicit finite OCR confusion rule, not an arbitrary digit-to-letter map.
 _OBVIOUS = {"догов0р": "договор"}
+# Whole-cell anchors distinguish an OCR artefact from a real quantity. These
+# finite variants never authorize generic digit replacement or prose rewriting.
+_ESTIMATE_HEADING = re.compile(
+    r"\s*(?P<name>[нh][ \t\u00a0]*а(?:именование|минование|менование))"
+    r"\s+(?P<work>работ(?:[ \t]+6)?)\s+и\s+затрат,\s+единица\s+измерения\s*",
+    re.IGNORECASE,
+)
+_SPLIT_WORD = re.compile(r"(?<![\w])([А-Яа-яЁё]{1,16})[ \t\u00a0]+([А-Яа-яЁё]{2,24})(?![\w])")
 _HEADINGS = frozenset(
     {
         "количество",
@@ -28,6 +36,7 @@ _HEADINGS = frozenset(
         "всего",
         "сумма",
         "работы",
+        "работ",
         "материалы",
         "эксплуатация",
         "машины",
@@ -123,23 +132,50 @@ def _choices(words: list[str]) -> list[list[str] | None]:
 
 def check_spelling(text: str, *, obvious_only: bool = False) -> dict:
     protected = [match.span() for match in _PROTECTED.finditer(text)]
+    issues = []
+    heading = _ESTIMATE_HEADING.fullmatch(text) if not protected else None
+    if heading:
+        for group, target in (("name", "наименование"), ("work", "работ")):
+            word = heading[group]
+            replacement = _case(target, word)
+            if word != replacement:
+                issues.append(_issue(*heading.span(group), word, [replacement], obvious=True))
+    if not obvious_only:
+        # Only one cell and a unique technical term; split words stay advisory.
+        for match in list(_SPLIT_WORD.finditer(text))[:MAX_TOKENS]:
+            if match[1].lower() in {"и", "в", "на", "за", "по", "из", "от", "до"}:
+                continue
+            joined = (match[1] + match[2]).lower()
+            choices = [
+                candidate
+                for candidate in _HEADINGS
+                if abs(len(joined) - len(candidate)) <= 1 and _distance(joined, candidate) <= 1
+            ]
+            if len(choices) == 1 and not _overlaps(match.start(), match.end(), protected, issues):
+                issues.append(_issue(match.start(), match.end(), match[0], [_case(choices[0], match[0])]))
+            if len(issues) >= MAX_ISSUES:
+                break
     tokens = list(_TOKENS.finditer(text))
     selected = []
     skipped = 0
     limited = len(tokens) > MAX_TOKENS
     for token in tokens[:MAX_TOKENS]:
+        if len(issues) >= MAX_ISSUES:
+            limited = True
+            break
         word, lower = token.group(), token.group().lower()
-        overlaps = any(a < token.end() and token.start() < b for a, b in protected)
+        overlaps = _overlaps(token.start(), token.end(), protected, issues)
         heading = not obvious_only and any(
             abs(len(lower) - len(candidate)) <= 2 and _distance(lower, candidate) <= 2 for candidate in _HEADINGS
         )
+        mixed = not obvious_only and word == word.lower() and bool(re.fullmatch(r"[а-яё]+6[а-яё]+", word))
         if (
             overlaps
             or (obvious_only and word not in _OBVIOUS)
             or lower in _terms()
             or (
                 word not in _OBVIOUS
-                and (not _RUSSIAN.fullmatch(word) or ((word.isupper() or word.istitle()) and not heading))
+                and (not (_RUSSIAN.fullmatch(word) or mixed) or ((word.isupper() or word.istitle()) and not heading))
             )
         ):
             skipped += 1
@@ -148,9 +184,8 @@ def check_spelling(text: str, *, obvious_only: bool = False) -> dict:
         if len(selected) == MAX_UNKNOWN:
             limited = len(tokens) > len(selected) + skipped
             break
-    queries = [token.group().lower() for token in selected if token.group() not in _OBVIOUS]
+    queries = [token.group().lower().replace("6", "б") for token in selected if token.group() not in _OBVIOUS]
     answers = iter(_choices(queries))
-    issues = []
     checked = 0
     for token in selected:
         word = token.group()
@@ -158,7 +193,17 @@ def check_spelling(text: str, *, obvious_only: bool = False) -> dict:
         choices = [_OBVIOUS[word]] if obvious else next(answers)
         checked += 1
         if choices is None:
-            continue
+            if "6" not in word:
+                continue
+            choices = [word.replace("6", "б")]
+        if not obvious:
+            nearby = [
+                candidate
+                for candidate in _HEADINGS
+                if abs(len(word) - len(candidate)) <= 2 and _distance(word.lower(), candidate) <= 2
+            ]
+            if len(nearby) == 1:
+                choices = list(dict.fromkeys([nearby[0], *choices]))[:3]
         choices = [
             choice.upper() if word.isupper() else choice.capitalize() if word.istitle() else choice
             for choice in choices
@@ -179,12 +224,41 @@ def check_spelling(text: str, *, obvious_only: bool = False) -> dict:
             limited = True
             break
     return {
-        "issues": issues,
+        "issues": sorted(issues[:MAX_ISSUES], key=lambda issue: issue["start"]),
         "checked_words": checked,
         "skipped_words": skipped,
         "limited": limited,
         "dictionary": DICTIONARY,
     }
+
+
+def _case(replacement: str, original: str) -> str:
+    return (
+        replacement.upper()
+        if original.isupper()
+        else replacement.capitalize()
+        if original[0].isupper()
+        else replacement
+    )
+
+
+def _issue(start: int, end: int, word: str, suggestions: list[str], *, obvious: bool = False) -> dict:
+    return {
+        "start": start,
+        "end": end,
+        "word": word,
+        "suggestions": suggestions,
+        "obvious": obvious,
+        "reason": "Типовая OCR-ошибка в полном заголовке сметы."
+        if obvious
+        else "Возможная OCR-опечатка: сверьте со сканом.",
+    }
+
+
+def _overlaps(start: int, end: int, protected: list[tuple[int, int]], issues: list[dict]) -> bool:
+    return any(a < end and start < b for a, b in protected) or any(
+        issue["start"] < end and start < issue["end"] for issue in issues
+    )
 
 
 def check_obvious_cells(texts: list[str]) -> dict:

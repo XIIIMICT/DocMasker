@@ -182,7 +182,9 @@ export function XlsxReviewWorkspace({
     pdfImport?: PdfMoneyHints;
     initialProfile?: ProfileChoice;
 }) {
-    const profiles = useProfileSetup(initialProfile);
+    const profiles = useProfileSetup(initialProfile, Boolean(initialProfile), initialProfile);
+    const importedAnalysis = useRef<File | null>(null);
+    const previewSource = useRef<File | null>(null);
     const [step, setStep] = useState<Step>("1");
     const [manualMoney, setManualMoney] = useState<Record<string, ManualMoneySelection>>({});
     const [moneyPanel, setMoneyPanel] = useState(false);
@@ -248,6 +250,7 @@ export function XlsxReviewWorkspace({
     }, [step]);
 
     useEffect(() => {
+        previewSource.current = null;
         setStep("1");
         setReview(null);
         setSelectedTypes(undefined);
@@ -308,6 +311,7 @@ export function XlsxReviewWorkspace({
             .then((response) => response.json() as Promise<{ sheets: SheetPreview[] }>)
             .then((data) => {
                 if (!controller.signal.aborted) {
+                    previewSource.current = file;
                     setInitialSheets(data.sheets);
                     setActiveSheet((current) => current || data.sheets[0]?.name || "");
                 }
@@ -824,6 +828,25 @@ export function XlsxReviewWorkspace({
             setStep("2");
         });
     }
+
+    useEffect(() => {
+        if (
+            !initialProfile ||
+            sourceLoading ||
+            sourceError ||
+            previewSource.current !== file ||
+            busy ||
+            review ||
+            importedAnalysis.current === file
+        )
+            return;
+        const timer = window.setTimeout(() => {
+            importedAnalysis.current = file;
+            profiles.apply(initialProfile);
+            void startReview(initialProfile);
+        }, 0);
+        return () => window.clearTimeout(timer);
+    }, [file, initialProfile, sourceLoading, sourceError, busy, review]);
 
     function preserveManualMoney(data: ReviewResponse): ReviewResponse {
         if (

@@ -69,11 +69,17 @@ and lines with strong identifying markers are protected. Numeric/mixed tokens,
 unknown all-capital and name-like words are not corrected. Protections are
 conservative, not proof that all names or secrets were recognized.
 
-The only initial batch rule is the exact standalone lowercase OCR token
+One batch rule is the exact standalone lowercase OCR token
 `догов0р → договор` outside protected spans. Arbitrary 0/O replacement, dictionary
 similarity or OCR confidence never grants batch eligibility. General dictionary
 proposals, including `Колнчество → Количество`, require individual selection.
-There is no grammar, semantic validation, hyphen joining, LLM or network API.
+A second finite rule applies only to a complete cell matching the estimate heading
+«Наименование работ и затрат, единица измерения»: supported split/misspelled
+name variants (including Latin H for Cyrillic Н) and the stray «6» after «работ» are separate exact-range repairs.
+An incomplete heading, identifying context or real quantity does not qualify.
+Outside this anchor, unique nearby technical terms, split-word proposals and
+lowercase in-word 6/б dictionary checks are advisory only. No global digit
+substitution, grammar, semantic validation, hyphen joining, LLM or network API.
 
 ## Operator state
 
@@ -112,8 +118,19 @@ acknowledgement before conversion, without a separate acceptance of every word; 
 does not learn a dictionary rule. Unsaved drafts still block page acknowledgement
 and conversion. Original OCR remains available even after a saved correction.
 Cell review/batch text edits never accept downstream sensitive-data proposals.
-The resulting new DOCX/XLSX enters the unchanged type picker and explicit masking
-review, whose separate YAML restores the corrected new document, not the scan.
+The resulting new DOCX/XLSX starts existing analysis with the explicitly chosen
+pre-OCR profile and enters separate masking review. Normal uploaded DOCX/XLSX
+still opens its type picker. Separate YAML restores the corrected new document,
+not the scan.
+
+The footer offers explicit whole-document text acceptance. Ready pages are
+processed sequentially using the same bounded finite-rule endpoint, then their
+text is acknowledged even if their raster was not visited. This never claims
+human scan verification or accepts masks. OCR-error pages and known failed
+rasters are excluded and the first remaining page opens for manual completion.
+A checker failure is visible and preserves text; it does not block masking.
+Unsaved edits block the action; source generations/aborts fence late responses.
+Any subsequent saved edit or undo clears that page acknowledgement.
 
 ## Reproducible checks
 
