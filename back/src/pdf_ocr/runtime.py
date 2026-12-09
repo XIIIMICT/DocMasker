@@ -9,9 +9,11 @@ from src.masking.config import get_config
 
 from .limits import DPI, PIPELINE_VERSION
 
+OCR_POLICY_VERSION = "tesseract-crop-batch-v1"
+
 
 def digest() -> str:
-    signature = hashlib.sha256(f"{PIPELINE_VERSION}:{DPI}".encode())
+    signature = hashlib.sha256(f"{PIPELINE_VERSION}:{DPI}:{OCR_POLICY_VERSION}".encode())
     signature.update(get_config().digest.encode())
     command = shutil.which(os.getenv("TESSERACT_CMD", "tesseract"))
     paths = [Path(command)] if command else []

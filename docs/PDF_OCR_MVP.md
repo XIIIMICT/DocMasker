@@ -71,6 +71,8 @@ translation remain unchanged. Batches contain at most 64 images, each at most
 10 million pixels and at most 40 million pixels in total. The existing per-page
 deadline includes image serialization; batching never accepts a mask or merges
 different locations. Full-page OCR and column selection remain unchanged.
+The runtime fingerprint includes the native retry policy so an older cached
+review cannot bypass the updated OCR pass, including old page-error results.
 
 Limits are versioned in `pdf_ocr/limits.py`; they do not silently reduce DPI or
 skip pages. Limits on render size/page count fail the job rather than returning

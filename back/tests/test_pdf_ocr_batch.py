@@ -8,6 +8,14 @@ from PIL import Image
 from src.pdf_ocr import tesseract
 
 
+def test_cache_identity_changes_with_native_retry_policy(monkeypatch):
+    from src.pdf_ocr import runtime
+
+    current = runtime.digest()
+    monkeypatch.setattr(runtime, "OCR_POLICY_VERSION", "synthetic-previous-policy")
+    assert runtime.digest() != current
+
+
 def test_batch_routes_each_word_by_page_number_including_blank_crops(tmp_path, monkeypatch):
     calls = []
 
