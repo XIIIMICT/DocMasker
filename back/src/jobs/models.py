@@ -64,6 +64,7 @@ class Job:
     input_artifact: str | None = None
     cache_key: str | None = None
     finished_at: float | None = None
+    owner_id: str | None = None
 
     @property
     def is_active(self) -> bool:

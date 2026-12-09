@@ -10,12 +10,35 @@ per session; the `jobs` table is truncated between tests for isolation.
 """
 
 import os
-from collections.abc import Iterator
+from collections.abc import AsyncIterator, Iterator
 
 import pytest
 from sqlalchemy import create_engine, text
 
 TEST_DATABASE_URL = os.environ.get("TEST_DATABASE_URL") or os.environ.get("DATABASE_URL")
+
+
+@pytest.fixture(autouse=True)
+def trusted_unit_api(request):
+    """Legacy handler unit tests isolate business logic; security tests use the real boundary."""
+    if request.node.get_closest_marker("real_security"):
+        yield
+        return
+    from src.auth.access import document_access
+    from src.main import app
+
+    async def internal_test_access() -> AsyncIterator[None]:
+        yield
+
+    previous = app.dependency_overrides.get(document_access)
+    app.dependency_overrides[document_access] = internal_test_access
+    try:
+        yield
+    finally:
+        if previous is None:
+            app.dependency_overrides.pop(document_access, None)
+        else:
+            app.dependency_overrides[document_access] = previous
 
 
 @pytest.fixture(scope="session")

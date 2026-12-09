@@ -36,6 +36,7 @@ from src.masking.rule_based import get_masker
 from src.masking.schemas import MaskRequest, ReviewDecision, UnmaskRequest, XlsxReviewAssignment
 from src.masking.service import mask_document, mask_stats, unmask_document
 from src.masking.xlsx_service import review_xlsx_in_memory
+from src.private_workspace import private_workspace
 
 from .models import JobPhase
 from .storage import ArtifactStore
@@ -91,12 +92,10 @@ def execute(
         return execute_pdf_docx(store, job_id, progress=progress, checkpoint=check)
 
     if kind == "review_pdf":
-        import tempfile
-
         from src.pdf_ocr.isolated import run
         from src.pdf_ocr.limits import MAX_ARTIFACT_BYTES, PdfReviewError
 
-        with tempfile.TemporaryDirectory(prefix=".pdf-review-", dir=store.path_for(job_id, "input").parent) as temp:
+        with private_workspace(store.path_for(job_id, "input").parent, ".pdf-review-") as temp:
             folder = Path(temp)
             (folder / "options.json").write_bytes(safe_read("keys"))
             try:

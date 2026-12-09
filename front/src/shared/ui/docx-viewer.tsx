@@ -13,6 +13,7 @@ import {
     resolveDocxSelection,
     DOCX_BINDING_ERROR,
 } from "./docx-coordinates";
+import { sanitizeDocxPreview } from "./docx-safety";
 
 export interface DocxReviewHighlight {
     id: string;
@@ -120,9 +121,10 @@ export function DocxViewer({
         try {
             // A superseded async renderer must never write into the live source.
             const staged = document.createElement("div");
-            await renderAsync(blob, staged);
+            await renderAsync(blob, staged, undefined, { renderAltChunks: false });
             // Ignore a stale render: a newer Blob was selected, or cleanup ran.
             if (generation !== generationRef.current) return;
+            sanitizeDocxPreview(staged);
             container.replaceChildren(...staged.childNodes);
             renderedRef.current = true;
             renderedBlob.current = blob;

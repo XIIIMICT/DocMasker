@@ -97,3 +97,11 @@ Native OCR runs with one OpenMP/BLAS thread per process. Small numeric/cell
 retries use bounded image-list batches with TSV page-number binding; retain
 empty crop slots and exact source geometry. Runtime limits and validation live
 in `docs/PDF_OCR_MVP.md`.
+
+## Document authority
+
+All HTTP document routes inherit `auth/access.py::document_access`; workers use
+trusted internal context. Preserve ContextVar propagation through both executors
+and owner checks on artifact access. Migration and security contract:
+`docs/SECURITY.md`. Native helper environments must use `native_environment`;
+never forward application credentials or load the app dotenv in a parser child.

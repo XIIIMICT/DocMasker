@@ -180,6 +180,7 @@ for (const kind of ["docx", "xlsx"] as const)
         }
         for (const [i, result] of results.entries()) {
             const restore = await context.request.post("/api/unmask-file", {
+                headers: { Origin: process.env.AUTH_APP_ORIGIN! },
                 multipart: {
                     file: {
                         name: `variant.${kind}`,
@@ -197,6 +198,7 @@ for (const kind of ["docx", "xlsx"] as const)
                 await zip.file(name)!.async("nodebuffer"),
             );
             const wrong = await context.request.post("/api/unmask-file", {
+                headers: { Origin: process.env.AUTH_APP_ORIGIN! },
                 multipart: {
                     file: {
                         name: `variant.${kind}`,
@@ -341,6 +343,7 @@ for (const kind of ["docx", "xlsx"] as const)
         await writeFile(info.outputPath(`from-pdf-masked.${kind}`), document);
         await writeFile(info.outputPath("from-pdf-keys.yaml"), keys);
         const response = await context.request.post("/api/unmask-file", {
+            headers: { Origin: process.env.AUTH_APP_ORIGIN! },
             multipart: {
                 file: {
                     name: `masked.${kind}`,

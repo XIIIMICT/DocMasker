@@ -10,6 +10,7 @@ import zipfile
 from functools import lru_cache
 from pathlib import Path
 
+from src.auth.context import owner_id
 from src.config import get_settings
 
 
@@ -31,7 +32,12 @@ class ReviewSessionStore:
     def _path(self, session_id: str, extension: str) -> Path:
         if not self._ID.fullmatch(session_id) or extension not in {"docx", "xlsx"}:
             raise ReviewSessionError("Сеанс проверки недоступен. Загрузите документ заново.")
-        return self.root / f"{session_id}.{extension}"
+        directory = self.root
+        owner = owner_id()
+        if owner is not None:
+            directory = self.root / owner
+            directory.mkdir(mode=0o700, exist_ok=True)
+        return directory / f"{session_id}.{extension}"
 
     def create(self, staged_path: Path, extension: str) -> str:
         """Atomically move a validated upload into the private session spool."""
@@ -62,7 +68,7 @@ class ReviewSessionStore:
         """Remove expired review source copies without touching job artifacts."""
         cutoff = time.time() - self.ttl_seconds
         removed = 0
-        for path in self.root.iterdir():
+        for path in [*self.root.iterdir(), *self.root.glob("*/*")]:
             if path.suffix not in {".docx", ".xlsx"}:
                 continue
             try:
@@ -71,6 +77,7 @@ class ReviewSessionStore:
                     removed += 1
             except FileNotFoundError:
                 continue
+        # Keep empty owner namespaces: removing them races an in-flight create.
         return removed
 
 

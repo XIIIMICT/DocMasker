@@ -13,12 +13,13 @@ DEFAULT_ROOT = Path(__file__).resolve().parents[1] / "config" / "masking"
 
 def _copy_config(tmp_path: Path) -> Path:
     root = tmp_path / "config"
-    shutil.copytree(DEFAULT_ROOT, root)
+    shutil.copytree(DEFAULT_ROOT, root, ignore=shutil.ignore_patterns("exceptions.yaml"))
+    shutil.copyfile(DEFAULT_ROOT / "exceptions.example.yaml", root / "exceptions.yaml")
     return root
 
 
-def test_default_config_is_valid_and_immutable() -> None:
-    config = load_config(DEFAULT_ROOT)
+def test_default_config_is_valid_and_immutable(tmp_path: Path) -> None:
+    config = load_config(_copy_config(tmp_path))
     assert config.label_ids() == (
         "person",
         "phone",

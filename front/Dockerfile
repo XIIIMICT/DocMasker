@@ -24,6 +24,8 @@ COPY . .
 RUN bun run build
 
 FROM node:26-alpine AS prod
+# Standalone runtime never installs packages; omit the unused npm/npx toolchain.
+RUN rm -rf /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 ARG PORT=5001
 EXPOSE ${PORT}
 # Run as the image's unprivileged `node` user; the copied app tree is chowned

@@ -1,6 +1,7 @@
 """Application settings loaded from the environment / root .env."""
 
 import json
+import os
 from functools import lru_cache
 
 from pydantic import Field, field_validator, model_validator
@@ -15,6 +16,7 @@ class Settings(BaseSettings):
         env_file=(".env", "../.env"),
         env_file_encoding="utf-8",
         extra="ignore",
+        hide_input_in_errors=True,
     )
 
     app_name: str = "DocMasker API"
@@ -44,6 +46,10 @@ class Settings(BaseSettings):
     db_connect_timeout_seconds: float = Field(default=5.0, validation_alias="DB_CONNECT_TIMEOUT_SECONDS")
     #: Shared only between the Next.js BFF and backend for private auth calls.
     auth_bridge_secret: str = Field(default="", validation_alias="AUTH_BRIDGE_SECRET")
+    auth_access_mode: str = Field(default="telegram", validation_alias="AUTH_ACCESS_MODE")
+    auth_session_create_per_minute: int = Field(
+        default=60, ge=1, le=10000, validation_alias="AUTH_SESSION_CREATE_PER_MINUTE"
+    )
     telegram_admin_id: str = Field(default="", validation_alias="TELEGRAM_ADMIN_ID")
     #: Private artifact spool (shared volume, single-host boundary).
     jobs_dir: str = Field(default="/app/jobs", validation_alias="JOBS_DIR")
@@ -218,4 +224,7 @@ class Settings(BaseSettings):
 
 @lru_cache
 def get_settings() -> Settings:
+    # Native helpers need masking configuration, never the application .env/DB credentials.
+    if os.environ.get("DOCMASKER_NATIVE_CHILD") == "1":
+        return Settings(_env_file=None, DATABASE_URL="postgresql+psycopg://localhost/native_unused")
     return Settings()

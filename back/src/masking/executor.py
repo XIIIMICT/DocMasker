@@ -22,6 +22,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
+from contextvars import copy_context
 
 from src.config import Settings, get_settings
 from src.masking.warmup import warm_detector_slot
@@ -112,7 +113,8 @@ async def run_cpu[T](fn: Callable[..., T], *args: object, **kwargs: object) -> T
         raise ExecutorBusyError("Сервер занят обработкой запросов. Повторите позже.")
     await semaphore.acquire()
     try:
-        return await loop.run_in_executor(executor, lambda: fn(*args, **kwargs))
+        context = copy_context()
+        return await loop.run_in_executor(executor, lambda: context.run(fn, *args, **kwargs))
     finally:
         semaphore.release()
 
@@ -147,4 +149,5 @@ async def run_blocking[T](fn: Callable[..., T], *args: object, **kwargs: object)
     loop = asyncio.get_running_loop()
     executor, semaphore = _ensure_io(settings, loop)
     async with semaphore:
-        return await loop.run_in_executor(executor, lambda: fn(*args, **kwargs))
+        context = copy_context()
+        return await loop.run_in_executor(executor, lambda: context.run(fn, *args, **kwargs))

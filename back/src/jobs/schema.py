@@ -52,6 +52,7 @@ jobs: Table = sa.Table(
     "jobs",
     metadata,
     sa.Column("id", sa.Uuid(), primary_key=True),
+    sa.Column("owner_id", sa.Text()),
     sa.Column("kind", sa.Text(), nullable=False),
     sa.Column("status", sa.Text(), nullable=False),
     sa.Column("phase", sa.Text(), nullable=False),
@@ -84,6 +85,7 @@ jobs: Table = sa.Table(
     sa.Index("ix_jobs_queue", "status", "created_at"),
     sa.Index("ix_jobs_lease", "status", "lease_until"),
     sa.Index("ix_jobs_expiry", "result_expires_at"),
+    sa.Index("ix_jobs_owner", "owner_id"),
 )
 
 # Authentication state contains Telegram numeric identifiers only. Document
@@ -99,4 +101,21 @@ auth_accounts: Table = sa.Table(
     sa.Column("notified_at", sa.DateTime(timezone=True)),
     sa.CheckConstraint("status IN ('pending','approved','rejected')", name="ck_auth_accounts_status"),
     sa.Index("ix_auth_accounts_request", "request_id"),
+)
+
+auth_sessions: Table = sa.Table(
+    "auth_sessions",
+    metadata,
+    sa.Column("id", sa.Uuid(), primary_key=True),
+    sa.Column("owner_id", sa.Text(), nullable=False),
+    sa.Column("provider", sa.Text(), nullable=False),
+    sa.Column("account_id", sa.Text(), sa.ForeignKey("auth_accounts.telegram_id")),
+    sa.Column("role", sa.Text(), nullable=False),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("revoked_at", sa.DateTime(timezone=True)),
+    sa.CheckConstraint("provider IN ('telegram','temporary')", name="ck_auth_sessions_provider"),
+    sa.CheckConstraint("role IN ('operator','admin')", name="ck_auth_sessions_role"),
+    sa.Index("ix_auth_sessions_expiry", "expires_at"),
+    sa.Index("ix_auth_sessions_created", "created_at"),
 )

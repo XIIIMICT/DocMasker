@@ -13,6 +13,7 @@ from pathlib import Path
 
 import psutil
 
+from src.native_environment import native_environment
 from src.pdf_ocr.limits import MAX_ARTIFACT_BYTES, MAX_JOB_SECONDS, MAX_RSS_BYTES, PdfReviewError
 
 
@@ -36,7 +37,7 @@ def run(
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
             start_new_session=True,
-            env={**os.environ, "OMP_THREAD_LIMIT": "1", "OPENBLAS_NUM_THREADS": "1"},
+            env={**native_environment(), "TMPDIR": str(folder)},
         )
         started = time.monotonic()
         try:

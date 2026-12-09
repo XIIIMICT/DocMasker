@@ -156,6 +156,7 @@ for (const kind of ["docx", "xlsx"] as const) {
         expect(downloads[0].document.equals(downloads[1].document)).toBe(false);
         for (const [index, item] of downloads.entries()) {
             const restored = await context.request.post("/api/unmask-file", {
+                headers: { Origin: process.env.AUTH_APP_ORIGIN! },
                 multipart: {
                     file: {
                         name: `variant.${kind}`,
@@ -175,6 +176,7 @@ for (const kind of ["docx", "xlsx"] as const) {
                 await archive.file(restoredName)!.async("nodebuffer"),
             );
             const foreign = await context.request.post("/api/unmask-file", {
+                headers: { Origin: process.env.AUTH_APP_ORIGIN! },
                 multipart: {
                     file: {
                         name: `variant.${kind}`,

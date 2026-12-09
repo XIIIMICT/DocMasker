@@ -39,10 +39,30 @@ class DecisionResponse(BaseModel):
     status: Literal["pending", "approved", "rejected", "missing"]
 
 
+class SessionRequest(BaseModel):
+    provider: Literal["telegram", "temporary"]
+    subject: str = Field(min_length=1, max_length=128)
+
+
+class RevokeRequest(BaseModel):
+    session_id: str = Field(min_length=36, max_length=36)
+
+
 def _require_bridge(value: Annotated[str | None, Header(alias="X-DocMasker-Auth-Bridge")] = None) -> None:
     expected = get_settings().auth_bridge_secret
-    if not expected or value is None or not hmac.compare_digest(value, expected):
+    if not expected or value is None or not hmac.compare_digest(value.encode(), expected.encode()):
         raise ApiError(BRIDGE_DENIED, "Запрос авторизации не разрешён.", status.HTTP_401_UNAUTHORIZED)
+
+
+@router.post("/sessions", dependencies=[Depends(_require_bridge)])
+async def create_session(body: SessionRequest) -> dict:
+    return await run_blocking(auth_repository().create_session, body.provider, body.subject)
+
+
+@router.post("/sessions/revoke", dependencies=[Depends(_require_bridge)])
+async def revoke_session(body: RevokeRequest) -> dict:
+    await run_blocking(auth_repository().revoke_session, body.session_id)
+    return {"revoked": True}
 
 
 @router.post("/access", response_model=AccessResponse, dependencies=[Depends(_require_bridge)])

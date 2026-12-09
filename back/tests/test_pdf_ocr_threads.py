@@ -34,7 +34,7 @@ def test_all_tesseract_calls_override_inherited_thread_count(tmp_path, monkeypat
     env = calls[0]["env"]
     assert isinstance(env, dict)
     assert env["OMP_THREAD_LIMIT"] == "1"
-    assert env["SYNTHETIC_KEEP"] == "kept"
+    assert "SYNTHETIC_KEEP" not in env  # Native tools cannot inherit arbitrary service variables.
 
 
 @pytest.mark.parametrize("module", ["src.pdf_ocr.isolated", "src.pdf_to_docx.runner"])

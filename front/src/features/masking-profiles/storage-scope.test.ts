@@ -1,13 +1,30 @@
-import { afterEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, expect, test } from "bun:test";
 
 import { SignJWT } from "jose";
 
 import { createSessionToken, createTemporaryAccessToken } from "@/shared/auth/telegram";
 
 import { preferencesScope } from "./storage-scope";
-const names = ["AUTH_ACCESS_MODE", "AUTH_APP_ORIGIN", "AUTH_SESSION_SECRET"] as const;
+const names = [
+    "AUTH_ACCESS_MODE",
+    "AUTH_APP_ORIGIN",
+    "AUTH_SESSION_SECRET",
+    "AUTH_BRIDGE_SECRET",
+    "BACKEND_INTERNAL_URL",
+] as const;
 const original = Object.fromEntries(names.map((name) => [name, process.env[name]]));
+const originalFetch = globalThis.fetch;
+beforeEach(() => {
+    process.env.AUTH_BRIDGE_SECRET = "synthetic-session-test-bridge-32-characters";
+    process.env.BACKEND_INTERNAL_URL = "http://backend.test";
+    globalThis.fetch = (async () =>
+        Response.json({
+            session_id: crypto.randomUUID(),
+            expires_at: Math.floor(Date.now() / 1000) + 3600,
+        })) as unknown as typeof fetch;
+});
 afterEach(() => {
+    globalThis.fetch = originalFetch;
     for (const name of names) {
         if (original[name] === undefined) delete process.env[name];
         else process.env[name] = original[name];
@@ -28,6 +45,7 @@ test("browser preference scopes isolate authenticated users without exposing ide
     const renewed = await new SignJWT({ provider: "telegram" })
         .setProtectedHeader({ alg: "HS256" })
         .setSubject("999000001")
+        .setJti(crypto.randomUUID())
         .setIssuer("https://example.test")
         .setAudience("docmasker")
         .setIssuedAt(Math.floor(Date.now() / 1000) - 10)

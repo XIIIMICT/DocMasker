@@ -1,18 +1,49 @@
-import { afterEach, describe, expect, it, mock } from "bun:test";
+import { afterEach, beforeEach, describe, expect, it, mock } from "bun:test";
+
+import { SignJWT } from "jose";
 
 import {
     parseSimpleYaml,
     placeholdersFromKeys,
-    proxyMaskRequest,
-    proxyUnmaskRequest,
     validateKeysYaml,
     valuesFromKeys,
 } from "@/shared/api/mask";
+import { proxyMaskRequest, proxyUnmaskRequest } from "@/shared/api/mask-proxy";
 
+const AUTH_NAMES = [
+    "AUTH_ACCESS_MODE",
+    "AUTH_APP_ORIGIN",
+    "AUTH_SESSION_SECRET",
+    "AUTH_BRIDGE_SECRET",
+] as const;
+const ORIGINAL_AUTH = Object.fromEntries(AUTH_NAMES.map((name) => [name, process.env[name]]));
+let cookie = "";
+mock.module("next/headers", () => ({
+    cookies: async () => ({ get: () => ({ value: cookie }) }),
+    headers: async () => new Headers({ origin: "http://localhost:5001" }),
+}));
+beforeEach(async () => {
+    process.env.AUTH_ACCESS_MODE = "temporary";
+    process.env.AUTH_APP_ORIGIN = "http://localhost:5001";
+    process.env.AUTH_SESSION_SECRET = "synthetic-session-test-key-32-characters";
+    process.env.AUTH_BRIDGE_SECRET = "synthetic-bridge-test-key-32-characters";
+    cookie = await new SignJWT({ provider: "temporary" })
+        .setProtectedHeader({ alg: "HS256" })
+        .setIssuer(process.env.AUTH_APP_ORIGIN)
+        .setAudience("docmasker")
+        .setSubject("synthetic-operator")
+        .setJti("00000000-0000-4000-8000-000000000001")
+        .setExpirationTime("1h")
+        .sign(new TextEncoder().encode(process.env.AUTH_SESSION_SECRET));
+});
 const ORIGINAL_FETCH = globalThis.fetch;
 const ORIGINAL_URL = process.env.BACKEND_INTERNAL_URL;
 
 afterEach(() => {
+    for (const name of AUTH_NAMES) {
+        if (ORIGINAL_AUTH[name] === undefined) delete process.env[name];
+        else process.env[name] = ORIGINAL_AUTH[name];
+    }
     globalThis.fetch = ORIGINAL_FETCH;
     if (ORIGINAL_URL === undefined) {
         delete process.env.BACKEND_INTERNAL_URL;

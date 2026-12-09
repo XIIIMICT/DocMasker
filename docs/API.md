@@ -610,9 +610,8 @@ Response 202 (`JobAccepted`):
 
 Inputs are spooled to the private `jobs-data` volume under the opaque id; only
 metadata goes into PostgreSQL (authoritative job state). No PII/keys in DB rows, logs or headers. Bounded
-queue (`JOBS_MAX_ACTIVE`) → 429. Opaque ids are bearer capabilities within the
-single-tenant app; the Telegram-authenticated front door does not add per-user
-ownership checks (`docs/SECURITY.md` §1).
+queue (`JOBS_MAX_ACTIVE`) → 429. Opaque IDs are not access credentials: each
+request checks a live session and the persisted owner (`docs/SECURITY.md`).
 
 ### `GET /api/jobs/{id}`
 
@@ -805,3 +804,15 @@ the same 64 KiB body limit. It returns `{reports:[...]}` in the exact input orde
 using the same protected finite rules without a native dictionary process.
 Unknown fields, oversized/empty batches and `obvious_only:false` are rejected.
 No page acknowledgement, masking decision or export is accepted by this helper.
+
+## Revocable document access (local audit change)
+
+Every document API requires the private BFF bridge plus `X-DocMasker-Session`
+(opaque server session UUID). Browser callers use only their HttpOnly session
+cookie; they cannot choose an owner. POST/DELETE BFF calls require configured
+Origin. Missing/expired/revoked sessions return 401; foreign/missing objects
+return 404. All document/key responses are `no-store`. `GET /api/session` checks
+current access for save actions without a second login. Private bridge routes
+`POST /api/auth/sessions` and `/api/auth/sessions/revoke` register/revoke the JWT
+jti; they are not browser document endpoints. Migration and legacy behavior:
+[Security](SECURITY.md). Existing masking/key payloads are unchanged.

@@ -663,3 +663,10 @@ PDF conversion passes an already selected profile to Word/Excel review. With
 that imported profile, start existing analysis once for that exact source,
 without reopening the picker or accepting masks. Direct uploads keep their
 profile screen; the handoff contract lives in `docs/PDF_TO_DOCX_MVP.md`.
+
+## Protected document transport
+
+The BFF validates the signed session and same-origin mutations, then overwrites
+private bridge/session headers. Never forward browser-supplied authority. Keep
+all file/key responses uncached and Word preview output sanitized before DOM
+attachment. The server remains the authorization boundary (`docs/SECURITY.md`).

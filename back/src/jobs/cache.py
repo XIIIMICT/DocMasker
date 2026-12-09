@@ -15,11 +15,14 @@ import json
 import logging
 import os
 import tempfile
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 import valkey
+
+from src.auth.context import owner_id
 
 if TYPE_CHECKING:
     from src.config import Settings
@@ -93,6 +96,7 @@ def build_cache_key(settings: Settings, fingerprint: CacheFingerprint) -> str:
         "engine": ENGINE_COMPAT_VERSION,
         "entry": CACHE_ENTRY_VERSION,
         "key_schema": CACHE_KEY_SCHEMA_VERSION,
+        "owner": owner_id(),
     }
     digest = hmac.new(
         settings.cache_key_secret.encode("utf-8"),
@@ -108,6 +112,7 @@ class CacheArtifactStore:
     def __init__(self, root: str | Path) -> None:
         self._root = Path(root) / "cache"
         self._root.mkdir(parents=True, exist_ok=True)
+        self._root.chmod(0o700)
 
     def _path(self, artifact_id: str) -> Path:
         allowed = set("0123456789abcdef")
@@ -131,6 +136,7 @@ class CacheArtifactStore:
                 leftover = Path(tmp)
                 if leftover.exists():
                     leftover.unlink()
+        os.utime(target, None)
         return CacheEntry(
             artifact_id=digest,
             content_hash=digest,
@@ -156,6 +162,18 @@ class CacheArtifactStore:
     def delete(self, artifact_id: str) -> None:
         with contextlib.suppress(OSError, ValueError):
             self._path(artifact_id).unlink()
+
+    def cleanup_expired(self, ttl_seconds: float) -> int:
+        """Delete stale private payloads even after their Valkey index has expired."""
+        cutoff = time.time() - ttl_seconds
+        removed = 0
+        for path in self._root.iterdir():
+            if not path.is_file() or path.is_symlink():
+                continue
+            if path.stat().st_mtime <= cutoff:
+                path.unlink(missing_ok=True)
+                removed += 1
+        return removed
 
 
 class ResultCache:
@@ -207,6 +225,8 @@ class ResultCache:
 
     def get(self, key: str) -> bytes | None:
         """Lookup: verify the entry and its artifact before serving a hit."""
+        if owner_id() is not None:
+            return None
         if self._client is None:
             self._misses += 1
             return None
@@ -241,7 +261,9 @@ class ResultCache:
         return entry if entry.entry_version == CACHE_ENTRY_VERSION else None
 
     def put(self, key: str, data: bytes) -> CacheEntry | None:
-        """Publish an immutable artifact, then store its reference with TTL."""
+        """Publish an immutable artifact only for trusted non-document operations."""
+        if owner_id() is not None:
+            return None
         if self._client is None:
             return None
         try:

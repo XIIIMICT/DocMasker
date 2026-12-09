@@ -18,13 +18,18 @@ import uuid
 from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 from src.config import Settings, get_settings
-from src.masking.review_sessions import review_session_store
+from src.masking.review_sessions import ReviewSessionStore
 from src.masking.warmup import warm_detector_slot
+from src.pdf_ocr.limits import MAX_JOB_SECONDS
+from src.private_workspace import cleanup_workspaces
+from src.uploads import cleanup_expired_uploads
 
 from . import dependencies
+from .cache import CacheArtifactStore
 from .dependencies import artifact_store, job_repository
 from .models import Claim, Job, JobPhase
 from .operations import JobExecutionError, execute
@@ -185,7 +190,8 @@ class Worker:
         try:
             self._checkpoint(job_id, claim, heartbeat)
             cache = dependencies.result_cache()
-            cache_key = self._repo.get(job_id).cache_key
+            job = self._repo.get(job_id)
+            cache_key = job.cache_key if job.owner_id is None else None
             cached = cache.get(cache_key) if cache_key else None
             if cached is not None:
                 # A verified cache hit still goes through the fenced publish:
@@ -258,7 +264,12 @@ class Worker:
             cleanup_artifacts(self._store, expired)
             self._repo.remove_expired([job.id for job in expired])
             LOGGER.info("swept %d expired jobs", len(expired))
-        review_session_store().cleanup_expired()
+        ReviewSessionStore(self._settings.jobs_dir, ttl_seconds=self._settings.jobs_ttl_seconds).cleanup_expired()
+        CacheArtifactStore(self._settings.jobs_dir).cleanup_expired(
+            min(self._settings.cache_ttl_seconds, self._settings.jobs_ttl_seconds)
+        )
+        cleanup_expired_uploads(Path(self._settings.jobs_dir), self._settings.jobs_ttl_seconds)
+        cleanup_workspaces(Path(self._settings.jobs_dir), max(self._settings.jobs_ttl_seconds, MAX_JOB_SECONDS))
 
     def _sweep_safe(self) -> None:
         """GC must never kill the worker on a transient DB outage (§3.9)."""

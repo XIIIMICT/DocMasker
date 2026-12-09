@@ -43,7 +43,7 @@ The browser only calls its own origin; Next proxies `/api/*` server-side.
 
 - **Never log or leak** inputs, keys, entity values, filenames, DB messages or
   tracebacks. Error responses carry only `{code, detail, request_id}` in Russian
-  (`detail`) plus `X-Request-ID`. No auth/tenants in scope — private deployment.
+  (`detail`) plus `X-Request-ID`. Per-user artifact authorization is mandatory; see `docs/SECURITY.md`.
 - **Secrets:** credentials live only in the root `.env` (gitignored); private
   `back/config/masking/exceptions.yaml` is gitignored and mounted read-only.
   Never commit real PII or credentials; CI uses `exceptions.example.yaml`.

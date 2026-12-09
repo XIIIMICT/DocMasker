@@ -4,7 +4,6 @@ import io
 import json
 import re
 import shutil
-import tempfile
 import zipfile
 from pathlib import Path
 from typing import Annotated
@@ -19,6 +18,7 @@ from src.masking.docx_validation import DocxLimits
 from src.masking.executor import run_blocking, run_cpu
 from src.pdf_ocr.limits import MAX_ARTIFACT_BYTES, MAX_PAGES, MAX_UPLOAD_BYTES, PdfReviewError
 from src.pdf_ocr.runtime import digest as runtime_digest
+from src.private_workspace import private_workspace
 from src.uploads import UploadTooLargeError, cleanup, stage_upload
 lazy from src.jobs.schemas import JobAccepted
 
@@ -139,7 +139,7 @@ async def raster(job_id: str, page: int) -> Response:
 
 def _export(job_id: str, payload: bytes, action: str = "export") -> bytes:
     result_path = _ready(job_id)
-    with tempfile.TemporaryDirectory(prefix=".pdf-docx-export-", dir=result_path.parent) as temp:
+    with private_workspace(result_path.parent, ".pdf-docx-export-") as temp:
         folder = Path(temp)
         folder.chmod(0o700)
         try:

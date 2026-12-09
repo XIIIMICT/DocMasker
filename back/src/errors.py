@@ -93,7 +93,15 @@ def install_error_handlers(app: FastAPI) -> None:
     @app.middleware("http")
     async def request_id_middleware(request: Request, call_next: Any) -> Any:  # noqa: ANN401
         request.state.request_id = str(uuid.uuid4())
-        response = await call_next(request)
+        try:
+            response = await call_next(request)
+        except Exception as error:  # noqa: BLE001 - prevent the ASGI server from logging raw exception messages
+            LOGGER.error("unhandled error request_id=%s type=%s", _request_id(request), type(error).__name__)  # noqa: TRY400 - never include exception text/traceback
+            response = JSONResponse(
+                status_code=500,
+                content=_error_body("internal_error", "Внутренняя ошибка сервера.", _request_id(request)),
+                headers={"Cache-Control": "no-store"},
+            )
         response.headers[REQUEST_ID_HEADER] = request.state.request_id
         return response
 

@@ -140,3 +140,10 @@ owned by `docs/OCR_TEXT_REVIEW.md`.
   production dependencies. No PDF deployment is authorized by implementing
   or testing the image. Runtime limits and reproducible benchmark setup are
   specified in `docs/PDF_OCR_MVP.md`.
+
+## Local security audit integration
+
+Migration 0007 and shared bridge/provider configuration are required before
+serving documents. CI temporary entry uses explicit synthetic-only credentials;
+never reuse them in deployment. Docker contexts exclude dotenv secrets. Migration,
+retention and remaining sandbox/TLS risks are canonical in `docs/SECURITY.md`.

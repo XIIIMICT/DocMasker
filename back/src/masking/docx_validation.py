@@ -12,6 +12,10 @@ import io
 import zipfile
 from dataclasses import dataclass
 from pathlib import Path
+from xml.etree.ElementTree import ParseError
+
+from defusedxml.common import DefusedXmlException
+from defusedxml.ElementTree import fromstring
 
 from src.config import get_settings
 
@@ -37,6 +41,7 @@ _BAD_ZIP = "Файл не является корректным DOCX (повре
 _ENCRYPTED = "Зашифрованные DOCX не поддерживаются."
 _ZIP_BOMB = "Файл выглядит как архив-бомба и отклонён."
 _OVERSIZE_UNCOMPRESSED = "Файл распаковывается в слишком большой объём данных."
+_ACTIVE_CONTENT = "DOCX содержит активную HTML-вставку. Сохраните документ без HTML-вставок и загрузите заново."
 
 
 class DocxValidationError(ValueError):
@@ -83,6 +88,17 @@ def _validate_zip(archive: zipfile.ZipFile, limits: DocxLimits) -> None:
                 raise _too_large(_ZIP_BOMB)
     if total_uncompressed > limits.max_uncompressed_bytes:
         raise _too_large(_OVERSIZE_UNCOMPRESSED)
+    try:
+        types = fromstring(archive.read("[Content_Types].xml"))
+        if any(node.get("ContentType", "").lower() in {"text/html", "application/xhtml+xml"} for node in types):
+            raise DocxValidationError(_ACTIVE_CONTENT, http_status=422)
+        for info in infos:
+            if info.filename.endswith(".rels"):
+                relations = fromstring(archive.read(info))
+                if any(node.get("Type", "").endswith("/aFChunk") for node in relations):
+                    raise DocxValidationError(_ACTIVE_CONTENT, http_status=422)
+    except (ParseError, DefusedXmlException, zipfile.BadZipFile, OSError, RuntimeError) as error:
+        raise DocxValidationError(_BAD_ZIP) from error
 
 
 def _check_size(size: int, limits: DocxLimits) -> None:

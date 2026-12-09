@@ -6,11 +6,14 @@ byte counter (never trusting Content-Length), so a large multipart body never
 has to be materialised as one `bytes` object in memory.
 """
 
+import fcntl
 import hashlib
 import os
 import tempfile
-from dataclasses import dataclass
+import time
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import BinaryIO
 
 from fastapi import UploadFile
 
@@ -25,6 +28,7 @@ class StagedUpload:
     path: Path
     size: int
     sha256: str
+    lease: BinaryIO | None = field(default=None, repr=False, compare=False)
 
 
 class UploadTooLargeError(ValueError):
@@ -57,25 +61,51 @@ async def stage_upload(file: UploadFile, *, limits: DocxLimits | None = None) ->
     path = Path(name)
     digest = hashlib.sha256()
     total = 0
+    stream = os.fdopen(fd, "wb")
     try:
-        with os.fdopen(fd, "wb") as stream:
-            while True:
-                chunk = await file.read(_CHUNK)
-                if not chunk:
-                    break
-                total += len(chunk)
-                if total > max_bytes:
-                    _too_large()
-                digest.update(chunk)
-                stream.write(chunk)
-    except Exception:
+        fcntl.flock(stream, fcntl.LOCK_SH)
+        while True:
+            chunk = await file.read(_CHUNK)
+            if not chunk:
+                break
+            total += len(chunk)
+            if total > max_bytes:
+                _too_large()
+            digest.update(chunk)
+            stream.write(chunk)
+        stream.flush()
+    except BaseException:
+        stream.close()
         _unlink(path)
         raise
-    return StagedUpload(path=path, size=total, sha256=digest.hexdigest())
+    return StagedUpload(path=path, size=total, sha256=digest.hexdigest(), lease=stream)
 
 
 def cleanup(staged: StagedUpload) -> None:
+    if staged.lease is not None:
+        staged.lease.close()
     _unlink(staged.path)
+
+
+def cleanup_expired_uploads(root: Path, ttl_seconds: float) -> int:
+    """Sweep abandoned uploads; an active upload/source lease always wins."""
+    cutoff = time.time() - ttl_seconds
+    removed = 0
+    for path in root.glob(".upload-*"):
+        if path.is_symlink():
+            continue
+        try:
+            with path.open("rb") as stream:
+                try:
+                    fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                except BlockingIOError:
+                    continue
+                if os.fstat(stream.fileno()).st_mtime <= cutoff:
+                    path.unlink(missing_ok=True)
+                    removed += 1
+        except FileNotFoundError:
+            continue
+    return removed
 
 
 def read_staged(staged: StagedUpload) -> bytes:

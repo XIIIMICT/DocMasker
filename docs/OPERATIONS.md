@@ -345,3 +345,12 @@ tuning and a live SIGTERM drill; clean-install/prod-image verification and job
 lifecycle stress on target hardware (`TODO.md`, `docs/TESTING.md`). Branch
 protection / the `CI required` check is a GitHub repository setting — the
 repository only documents the checklist (`docs/WORKFLOW.md`).
+
+## Ownership migration (not a deployment authorization)
+
+Before a separately approved rollout, apply migration 0007, configure the same
+AUTH_BRIDGE_SECRET/AUTH_ACCESS_MODE in BFF/backend, and require re-entry for old
+cookies. Legacy unowned artifacts fail closed and expire; never guess ownership.
+Validate ingress `no-store`, callback query-log suppression, TLS, private DB/spool
+permissions, backup retention and parser isolation in the actual deployment.
+The local audit did not contact or change production. See `SECURITY.md`.

@@ -2,6 +2,7 @@
 
 import { Button, Card } from "@heroui/react";
 import { Archive, Download, Key, MailOut, Printer } from "iconoir-react";
+import { useState } from "react";
 
 export function ReviewResultActions({
     format,
@@ -26,15 +27,40 @@ export function ReviewResultActions({
     onPrint: () => void;
     onEmail: () => void;
 }) {
+    const [checking, setChecking] = useState(false);
+    const [error, setError] = useState<string | null>(null);
+    async function authorized(action: () => void) {
+        if (checking || !ready) return;
+        setChecking(true);
+        setError(null);
+        try {
+            const response = await fetch("/api/session", { cache: "no-store" });
+            if (!response.ok) {
+                setError("Сессия истекла или доступ отозван. Войдите заново перед сохранением.");
+                return;
+            }
+            action();
+        } catch {
+            setError("Не удалось проверить доступ. Повторите сохранение.");
+        } finally {
+            setChecking(false);
+        }
+    }
     return (
         <>
+            {checking ? <p role="status">Проверяем доступ…</p> : null}
+            {error ? (
+                <p role="alert" className="text-danger">
+                    {error}
+                </p>
+            ) : null}
             <div className="review-result__downloads">
                 <Button
                     variant="tertiary"
                     fullWidth
-                    isDisabled={!ready}
+                    isDisabled={!ready || checking}
                     className="review-result__download-card"
-                    onPress={onDownloadDocument}
+                    onPress={() => void authorized(onDownloadDocument)}
                 >
                     <Download className="text-muted" aria-hidden="true" />
                     <span className="review-result__download-copy">
@@ -49,9 +75,9 @@ export function ReviewResultActions({
                 <Button
                     variant="tertiary"
                     fullWidth
-                    isDisabled={!ready || !hasKeys}
+                    isDisabled={!ready || !hasKeys || checking}
                     className="review-result__download-card"
-                    onPress={onDownloadKeys}
+                    onPress={() => void authorized(onDownloadKeys)}
                 >
                     <Key className="text-muted" aria-hidden="true" />
                     <span className="review-result__download-copy">
@@ -62,9 +88,9 @@ export function ReviewResultActions({
                 <Button
                     variant="tertiary"
                     fullWidth
-                    isDisabled={!ready || !hasArchive}
+                    isDisabled={!ready || !hasArchive || checking}
                     className="review-result__download-card"
-                    onPress={onDownloadArchive}
+                    onPress={() => void authorized(onDownloadArchive)}
                 >
                     <Archive className="text-muted" aria-hidden="true" />
                     <span className="review-result__download-copy">
@@ -74,11 +100,19 @@ export function ReviewResultActions({
                 </Button>
             </div>
             <div className="review-result__post-actions">
-                <Button variant="tertiary" isDisabled={!ready || !showingResult} onPress={onPrint}>
+                <Button
+                    variant="tertiary"
+                    isDisabled={!ready || !showingResult || checking}
+                    onPress={() => void authorized(onPrint)}
+                >
                     <Printer aria-hidden="true" />
                     Печать
                 </Button>
-                <Button variant="tertiary" isDisabled={!ready} onPress={onEmail}>
+                <Button
+                    variant="tertiary"
+                    isDisabled={!ready || checking}
+                    onPress={() => void authorized(onEmail)}
+                >
                     <MailOut aria-hidden="true" />
                     Подготовить письмо
                 </Button>
