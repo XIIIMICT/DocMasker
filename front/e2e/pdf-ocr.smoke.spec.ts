@@ -167,6 +167,7 @@ test("PDF: delayed preview, independent rotated duplicates, failed page manual r
     ).toBeDisabled();
     // Direct requests cannot bypass the failed-page gate.
     const forged = await context.request.post("/api/apply-pdf-review", {
+        headers: { Origin: process.env.AUTH_APP_ORIGIN! },
         data: {
             job_id: new URL(
                 (await page.locator('img[alt^="Скан страницы"]').getAttribute("src"))!,

@@ -1,8 +1,10 @@
 """Synthetic full-cycle money dependencies, caches, chart preservation and recovery."""
 
+import datetime as dt
 import hashlib
 from io import BytesIO
 from pathlib import Path
+from types import SimpleNamespace
 from zipfile import ZipFile
 
 import pytest
@@ -233,7 +235,13 @@ def test_100_records_keep_summary_chart_and_restore_original_structures():
     assert_restored(source, restore(result, keys.to_yaml()))
 
 
-def test_all_rejected_money_preserves_legacy_export_and_yaml():
+def test_all_rejected_money_preserves_legacy_export_and_yaml(monkeypatch):
+    # Compare identical inputs at the same clock instant, regardless of runner load.
+    from openpyxl.writer import excel
+
+    instant = dt.datetime(2026, 1, 1, tzinfo=dt.UTC)
+    clock = SimpleNamespace(datetime=SimpleNamespace(now=lambda **_: instant), timezone=dt.timezone)
+    monkeypatch.setattr(excel, "datetime", clock)
     source = summary_book()
     masker, decisions, payload = review_choices(source, set())
     baseline, old_keys, _ = apply_xlsx_review_in_memory(source, decisions, masker)

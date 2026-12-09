@@ -2,3 +2,12 @@ node_modules
 .next
 .git
 *.tsbuildinfo
+
+# Never copy local secrets or captured browser artifacts into build layers.
+.env
+.env.*
+!.env.example
+*.log
+test-results/
+playwright-report/
+coverage/

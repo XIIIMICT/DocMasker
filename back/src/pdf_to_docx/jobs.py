@@ -1,12 +1,12 @@
 """Converter adapter for the existing fenced worker, without a new scheduler."""
 
 import shutil
-import tempfile
 from collections.abc import Callable
 from pathlib import Path
 
 from src.jobs.operations import JobExecutionError
 from src.pdf_ocr.limits import MAX_ARTIFACT_BYTES, MAX_UPLOAD_BYTES, PdfReviewError
+from src.private_workspace import private_workspace
 lazy from src.jobs.models import JobPhase
 lazy from src.jobs.storage import ArtifactStore
 
@@ -22,7 +22,7 @@ def execute(
     if source.stat().st_size > MAX_UPLOAD_BYTES:
         msg = "pdf_upload_limit"
         raise JobExecutionError(msg)
-    with tempfile.TemporaryDirectory(prefix=".pdf-docx-review-", dir=source.parent) as temp:
+    with private_workspace(source.parent, ".pdf-docx-review-") as temp:
         folder = Path(temp)
         folder.chmod(0o700)
         shutil.copyfile(source, folder / "source.pdf")

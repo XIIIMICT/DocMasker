@@ -6,6 +6,8 @@ import subprocess
 from functools import lru_cache
 from pathlib import Path
 
+from src.native_environment import native_environment
+
 MAX_TEXT = 8000
 MAX_TOKENS = 256
 MAX_ISSUES = 32
@@ -101,6 +103,7 @@ def _choices(words: list[str]) -> list[list[str] | None]:
         capture_output=True,
         timeout=3,
         check=True,
+        env=native_environment(),
     )
     if len(result.stdout) > 65536:
         msg = "spelling_limit"

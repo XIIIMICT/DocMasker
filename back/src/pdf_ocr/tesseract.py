@@ -15,6 +15,8 @@ from statistics import median
 import numpy as np
 from PIL import Image
 
+from src.native_environment import native_environment
+
 from .geometry import Word
 from .limits import MAX_PAGE_PIXELS, OCR_PAGE_SECONDS
 
@@ -35,7 +37,7 @@ def _run_ocr(path: Path, psm: int, timeout: float) -> bytes:
         capture_output=True,
         check=True,
         timeout=timeout,
-        env={**os.environ, "OMP_THREAD_LIMIT": "1"},
+        env=native_environment(),
     )
     return result.stdout
 

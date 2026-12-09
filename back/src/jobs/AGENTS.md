@@ -13,7 +13,7 @@ contracts live in `docs/` — link, do not duplicate:
 
 ## Enqueue & claim
 
-- Atomic enqueue: `create_staging` inserts a `staging` row in a short transaction (counts `staging|queued|running|cancelling` as active; `JobQueueFullError` → 429; attaches to an identical active job by `cache_key`), then `publish_staging` moves `staging → queued` **only after** input/keys artifacts are durable; `abort_staging` moves to `failed` with idempotent cleanup. Staging rows are never claimable.
+- Atomic enqueue: `create_staging` inserts a `staging` row in a short transaction (counts `staging|queued|running|cancelling` as active; `JobQueueFullError` → 429; attaches to an identical active job by `cache_key` within the same owner), then `publish_staging` moves `staging → queued` **only after** input/keys artifacts are durable; `abort_staging` moves to `failed` with idempotent cleanup. Staging rows are never claimable.
 - Claim (`claim_with_owner`): one transaction reclaims expired leases (fresh token, `attempt += 1`, `worker_lost`/`attempts_exhausted`), then `SELECT … FOR UPDATE SKIP LOCKED` the oldest eligible `queued` row, sets `running`, and assigns a fresh `uuid4()` fencing token plus `worker_id`.
 - One pooled engine, short sessions; never hold a transaction while masking/DOCX/ZIP/filesystem work runs. Ownership checks use PostgreSQL `clock_timestamp()` to avoid app-clock skew.
 
@@ -82,3 +82,10 @@ publication, long jobs across lease intervals, queue-full staging cleanup and ac
 Optional operator `profile_snapshot` metadata is validated/captured in review
 options/results and fingerprints, never in job DB rows. Legacy jobs without it
 keep their original contracts. See `docs/MASKING_PROFILES.md`.
+
+## Security boundary
+
+Authenticated jobs persist their owner and bypass persistent result caching.
+Status/result/cancel and PDF consumers must use the owner-checked repository
+read before touching private files. Review sources and metadata are owner scoped.
+Leased temporary workspaces and orphan GC contracts: `docs/SECURITY.md`.

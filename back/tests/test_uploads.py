@@ -1,5 +1,6 @@
 """Phase 6 §8.5/§10: bounded streaming upload, path validation, XML heuristics."""
 
+import asyncio
 import io
 import zipfile
 from pathlib import Path
@@ -71,6 +72,20 @@ async def test_stage_upload_rejects_oversized_stream_and_cleans_up(tmp_path: Pat
     with pytest.raises(UploadTooLargeError):
         await stage_upload(_upload(data), limits=DocxLimits(max_upload_bytes=100, max_uncompressed_bytes=4096))
     # Cancellation/exception-safe cleanup: no unreferenced staging artifact left.
+    assert _leftover_uploads(tmp_path) == []
+
+
+async def test_cancelled_upload_removes_its_private_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    file = _upload(b"synthetic-only")
+
+    async def cancelled(*_args: object) -> bytes:
+        raise asyncio.CancelledError
+
+    monkeypatch.setattr(file, "read", cancelled)
+    with pytest.raises(asyncio.CancelledError):
+        await stage_upload(file, limits=DocxLimits(max_upload_bytes=100, max_uncompressed_bytes=4096))
     assert _leftover_uploads(tmp_path) == []
 
 

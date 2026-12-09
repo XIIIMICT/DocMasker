@@ -56,7 +56,7 @@ def main() -> None:
     if "jobs" not in tables:
         msg = "Misleading seed: the jobs table is still missing."
         raise SystemExit(msg)
-    LOGGER.info("PostgreSQL seeded: jobs table present at %s", url.split("@")[-1])
+    LOGGER.info("PostgreSQL seeded: jobs table present")
 
 
 if __name__ == "__main__":

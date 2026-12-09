@@ -690,3 +690,10 @@ When the palette flag is enabled, absent/invalid/blocked storage defaults to
 corporate before paint; an explicitly saved default/current choice wins. With
 the flag off, force current and hide the chooser regardless of storage. Preserve
 the provider initial context used by the native-disabled hydration workaround.
+
+## Protected document transport
+
+The BFF validates the signed session and same-origin mutations, then overwrites
+private bridge/session headers. Never forward browser-supplied authority. Keep
+all file/key responses uncached and Word preview output sanitized before DOM
+attachment. The server remains the authorization boundary (`docs/SECURITY.md`).

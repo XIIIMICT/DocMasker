@@ -22,7 +22,7 @@ def main(argv: list[str] | None = None) -> int:
     try:
         config = load_config(args.directory)
     except MaskingConfigError as error:
-        LOGGER.error("Некорректная конфигурация маскирования: %s", error)  # noqa: TRY400 (CLI: no traceback)
+        LOGGER.error("Некорректная конфигурация маскирования (error_type=%s)", type(error).__name__)  # noqa: TRY400 (CLI: no traceback)
         return 1
     # Safe metadata only: never log exception values.
     LOGGER.info(

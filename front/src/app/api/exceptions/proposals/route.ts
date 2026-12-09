@@ -3,6 +3,7 @@ import { createHash, randomUUID } from "node:crypto";
 import { NextRequest, NextResponse } from "next/server";
 
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
+import { passThrough, postToBackend } from "@/shared/api/proxy";
 import { sendExceptionProposal } from "@/shared/auth/admin-notifications";
 import { appOrigin, sessionCookieName } from "@/shared/auth/telegram";
 import { validExceptionSender } from "@/shared/exception-sender";
@@ -83,6 +84,8 @@ export async function POST(request: NextRequest) {
             { status: 401, headers: responseHeaders },
         );
     }
+    const active = await postToBackend("/api/session", { method: "GET" }, "labels", request.signal);
+    if (!active.ok) return passThrough(active);
     if (limited(sessionToken)) {
         return NextResponse.json(
             { error: "Подождите перед отправкой следующего запроса." },

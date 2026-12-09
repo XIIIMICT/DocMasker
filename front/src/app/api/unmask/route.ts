@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { proxyUnmaskRequest } from "@/shared/api/mask";
+import { proxyUnmaskRequest } from "@/shared/api/mask-proxy";
 
 export const dynamic = "force-dynamic";
 

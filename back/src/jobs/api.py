@@ -187,7 +187,9 @@ async def cancel_job(job_id: str) -> Response:
     """Idempotent cancellation request (§3.7); unknown id → 404."""
 
     def request_cancel() -> None:
-        job_repository().request_cancel(job_id)
+        state = job_repository().request_cancel(job_id)
+        if state == "cancelled":
+            artifact_store().delete(job_id)
 
     try:
         await run_blocking(request_cancel)

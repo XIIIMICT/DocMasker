@@ -9,6 +9,7 @@ paths, and TTL sweeping removes every artifact of expired jobs.
 
 import os
 import tempfile
+import uuid
 from contextlib import suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -26,14 +27,19 @@ class ArtifactStore:
 
     def __init__(self, root: str | Path) -> None:
         self._root = Path(root)
-        self._root.mkdir(parents=True, exist_ok=True)
+        self._root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self._root.chmod(0o700)
 
     def _path(self, job_id: str, suffix: str) -> Path:
         # Job ids are uuid4 strings (hex + dashes, 36 chars). Never accept a
         # path as an artifact key — no traversal outside the spool directory.
-        allowed = set("0123456789abcdef-")
-        if len(job_id) != 36 or any(char not in allowed for char in job_id.lower()):
+        try:
+            key = uuid.UUID(job_id)
+        except ValueError, TypeError, AttributeError:
             msg = "Некорректный идентификатор задания."
+            raise ArtifactError(msg) from None
+        if str(key) != job_id or key.version != 4 or suffix not in {"input", "keys", "result", "error", "name", "kind"}:
+            msg = "Некорректный идентификатор артефакта."
             raise ArtifactError(msg)
         return self._root / f"{job_id}.{suffix}"
 

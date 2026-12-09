@@ -1,17 +1,22 @@
 """Minimal PostgreSQL store for Telegram first-login approval."""
 
+import hashlib
+import hmac
 import uuid
 from collections.abc import Generator
 from contextlib import contextmanager
 from datetime import timedelta
 from typing import TYPE_CHECKING, Literal, TypedDict, cast
 
-from sqlalchemy import create_engine, func, select, update
+from sqlalchemy import create_engine, delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import Session
 
-from src.jobs.schema import auth_accounts
+from src.errors import ApiError
+from src.jobs.schema import auth_accounts, auth_sessions
+
+from .context import Principal
 
 if TYPE_CHECKING:
     from src.config import Settings
@@ -29,6 +34,7 @@ class AuthRepository:
     """Persist approved Telegram IDs without retaining profile names or tokens."""
 
     def __init__(self, settings: Settings) -> None:
+        self._settings = settings
         self._engine: Engine = create_engine(
             settings.sqlalchemy_database_url,
             pool_size=settings.db_pool_size,
@@ -37,6 +43,9 @@ class AuthRepository:
             connect_args={"connect_timeout": int(settings.db_connect_timeout_seconds)},
         )
 
+    def dispose(self) -> None:
+        self._engine.dispose()
+
     @contextmanager
     def _session(self) -> Generator[Session]:
         session = Session(self._engine, expire_on_commit=False)
@@ -44,6 +53,106 @@ class AuthRepository:
             yield session
         finally:
             session.close()
+
+    def create_session(self, provider: str, subject: str) -> dict:
+        """Issue an opaque, revocable session; roles never come from the client."""
+        settings = self._settings
+        if provider not in {"telegram", "temporary"} or provider != settings.auth_access_mode:
+            msg = "authentication_required"
+            raise ApiError(msg, "Вход в этом режиме недоступен.", 401)
+        if not settings.auth_bridge_secret or not subject or len(subject) > 128:
+            msg = "authentication_required"
+            raise ApiError(msg, "Не удалось подтвердить сессию.", 401)
+        try:
+            account = normalize_telegram_id(subject) if provider == "telegram" else None
+        except ValueError:
+            msg = "authentication_required"
+            raise ApiError(msg, "Не удалось подтвердить сессию.", 401) from None
+        owner = hmac.new(
+            settings.auth_bridge_secret.encode(), f"{provider}:{subject}".encode(), hashlib.sha256
+        ).hexdigest()
+        with self._session() as session, session.begin():
+            session.execute(select(func.pg_advisory_xact_lock(72418502)))
+            now = session.execute(select(func.clock_timestamp())).scalar_one()
+            session.execute(delete(auth_sessions).where(auth_sessions.c.expires_at <= now - timedelta(days=1)))
+            count = session.execute(
+                select(func.count())
+                .select_from(auth_sessions)
+                .where(auth_sessions.c.created_at > now - timedelta(minutes=1))
+            ).scalar_one()
+            if count >= settings.auth_session_create_per_minute:
+                msg = "login_rate_limited"
+                raise ApiError(msg, "Слишком много попыток входа. Повторите через минуту.", 429)
+            if (
+                account
+                and session.execute(
+                    select(auth_accounts.c.status).where(auth_accounts.c.telegram_id == account)
+                ).scalar_one_or_none()
+                != "approved"
+            ):
+                msg = "authentication_required"
+                raise ApiError(msg, "Доступ к приложению не подтверждён.", 401)
+            identifier = uuid.uuid4()
+            role = "admin" if account and account == settings.telegram_admin_id else "operator"
+            expires = now + timedelta(hours=8)
+            session.execute(
+                auth_sessions.insert().values(
+                    id=identifier,
+                    owner_id=owner,
+                    provider=provider,
+                    account_id=account,
+                    role=role,
+                    created_at=now,
+                    expires_at=expires,
+                )
+            )
+            return {"session_id": str(identifier), "expires_at": int(expires.timestamp())}
+
+    def session_principal(self, identifier: str) -> Principal:
+        try:
+            key = uuid.UUID(identifier)
+        except ValueError, TypeError, AttributeError:
+            msg = "authentication_required"
+            raise ApiError(msg, "Сессия недоступна. Войдите заново.", 401) from None
+        with self._session() as session:
+            now = session.execute(select(func.clock_timestamp())).scalar_one()
+            row = (
+                session.execute(
+                    select(auth_sessions).where(
+                        auth_sessions.c.id == key,
+                        auth_sessions.c.revoked_at.is_(None),
+                        auth_sessions.c.expires_at > now,
+                    )
+                )
+                .mappings()
+                .one_or_none()
+            )
+            if not row or row["provider"] != self._settings.auth_access_mode:
+                msg = "authentication_required"
+                raise ApiError(msg, "Сессия истекла или отозвана. Войдите заново.", 401)
+            if (
+                row["account_id"]
+                and session.execute(
+                    select(auth_accounts.c.status).where(auth_accounts.c.telegram_id == row["account_id"])
+                ).scalar_one_or_none()
+                != "approved"
+            ):
+                msg = "authentication_required"
+                raise ApiError(msg, "Доступ к приложению отозван.", 401)
+            role = (
+                "admin" if row["account_id"] and row["account_id"] == self._settings.telegram_admin_id else "operator"
+            )
+            return Principal(row["owner_id"], str(row["id"]), role)
+
+    def revoke_session(self, identifier: str) -> None:
+        try:
+            key = uuid.UUID(identifier)
+        except ValueError, TypeError:
+            return
+        with self._session() as session, session.begin():
+            session.execute(
+                update(auth_sessions).where(auth_sessions.c.id == key).values(revoked_at=func.clock_timestamp())
+            )
 
     def access(self, telegram_id: str) -> AccessState:
         """Return approved/pending/rejected and atomically reserve a notification."""

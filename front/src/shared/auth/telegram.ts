@@ -202,13 +202,18 @@ async function createAccessToken(
     provider: "telegram" | "temporary",
     subject: string,
 ): Promise<string> {
+    const session = await callAuthBackend<{ session_id: string; expires_at: number }>(
+        "/api/auth/sessions",
+        { provider, subject },
+    );
     return new SignJWT({ provider })
         .setProtectedHeader({ alg: "HS256", typ: "JWT" })
         .setIssuer(appOrigin())
         .setAudience("docmasker")
         .setSubject(subject)
+        .setJti(session.session_id)
         .setIssuedAt()
-        .setExpirationTime(`${SESSION_TTL_SECONDS}s`)
+        .setExpirationTime(session.expires_at)
         .sign(sessionKey());
 }
 
@@ -221,7 +226,9 @@ export async function createTemporaryAccessToken(): Promise<string> {
     return createAccessToken("temporary", randomBytes(16).toString("base64url"));
 }
 
-export async function verifySessionToken(token: string): Promise<boolean> {
+export async function sessionIdentity(
+    token: string,
+): Promise<{ sessionId: string; subject: string } | null> {
     try {
         const { payload } = await jwtVerify(token, sessionKey(), {
             issuer: appOrigin(),
@@ -230,10 +237,29 @@ export async function verifySessionToken(token: string): Promise<boolean> {
             clockTolerance: 5,
         });
         const provider = temporaryAccessEnabled() ? "temporary" : "telegram";
-        return payload.provider === provider && Boolean(payload.sub);
+        if (
+            payload.provider !== provider ||
+            !payload.sub ||
+            !payload.jti ||
+            !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(
+                payload.jti,
+            )
+        )
+            return null;
+        return { sessionId: payload.jti, subject: payload.sub };
     } catch {
-        return false;
+        return null;
     }
+}
+
+export async function verifySessionToken(token: string): Promise<boolean> {
+    return (await sessionIdentity(token)) !== null;
+}
+
+export async function revokeSessionToken(token: string): Promise<void> {
+    const session = await sessionIdentity(token);
+    if (session)
+        await callAuthBackend("/api/auth/sessions/revoke", { session_id: session.sessionId });
 }
 
 export const sessionMaxAge = SESSION_TTL_SECONDS;

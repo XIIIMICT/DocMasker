@@ -391,3 +391,13 @@ PDF/export/conversion checks; absence skips those cases, not a pass. Existing
 picker browser regressions can run against an isolated frontend with
 `NEXT_PUBLIC_MASKING_PROFILES=false`; do not change the main local or production
 stack just to bypass new workflow screens.
+
+## Local authorization regressions
+
+Use a disposable `TEST_DATABASE_URL` and private writable `JOBS_DIR`; never point
+the audit suite at an operator database. `test_security_access.py` is marked
+`real_security` and retains the actual HTTP authorization dependency. Other
+legacy API unit tests isolate handlers through a fixture; their count is not
+a claim that every test exercises authentication. Run `test_security_storage.py`
+for cleanup/credential/log boundaries and `security-access.smoke.spec.ts` for
+real browser sessions, downloaded keys and Chromium preview sanitization.

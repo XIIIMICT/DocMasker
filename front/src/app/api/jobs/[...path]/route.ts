@@ -30,8 +30,21 @@ export async function POST(request: Request) {
     return forward(request, "/api/jobs", "job-submit");
 }
 
+const JOB_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+function invalidPath() {
+    return Response.json(
+        { code: "not_found", detail: "Задание недоступно.", request_id: crypto.randomUUID() },
+        { status: 404, headers: { "Cache-Control": "no-store" } },
+    );
+}
+
 export async function GET(request: Request, { params }: { params: Promise<{ path: string[] }> }) {
     const { path } = await params;
+    if (
+        !JOB_ID.test(path[0] ?? "") ||
+        (path.length !== 1 && !(path.length === 2 && path[1] === "result"))
+    )
+        return invalidPath();
     const joined = path.join("/");
     const route: ProxyRoute = joined.endsWith("/result") ? "job-result" : "job-status";
     return forward(request, `/api/jobs/${joined}`, route);
@@ -42,5 +55,6 @@ export async function DELETE(
     { params }: { params: Promise<{ path: string[] }> },
 ) {
     const { path } = await params;
-    return forward(request, `/api/jobs/${path.join("/")}`, "job-cancel");
+    if (path.length !== 1 || !JOB_ID.test(path[0])) return invalidPath();
+    return forward(request, `/api/jobs/${path[0]}`, "job-cancel");
 }

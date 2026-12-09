@@ -7,6 +7,7 @@ from src.jobs.api import router as jobs_router
 from src.pdf_ocr.router import router as pdf_router
 from src.pdf_to_docx.router import router as pdf_conversion_router
 
+from .auth.context import principal
 from .masking.profiles import router as profiles_router
 from .masking.router import router as masking_router
 
@@ -18,3 +19,9 @@ api_router.include_router(auth_router)
 
 api_router.include_router(pdf_router)
 api_router.include_router(pdf_conversion_router)
+
+
+@api_router.get("/session")
+async def session_status() -> dict:
+    actor = principal.get()
+    return {"authenticated": actor is not None, "role": actor.role if actor else None}

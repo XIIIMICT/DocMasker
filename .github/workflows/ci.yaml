@@ -128,6 +128,8 @@ jobs:
     timeout-minutes: 20
     env:
       E2E_BASE_URL: http://127.0.0.1:15001
+      AUTH_ACCESS_MODE: temporary
+      AUTH_APP_ORIGIN: http://127.0.0.1:15001
     steps:
       - uses: actions/checkout@v7
       - uses: oven-sh/setup-bun@v2

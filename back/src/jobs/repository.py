@@ -19,6 +19,8 @@ from sqlalchemy import create_engine, func, select, text, update
 from sqlalchemy.engine import CursorResult, Engine
 from sqlalchemy.orm import Session
 
+from src.auth.context import owner_id
+
 from .models import Claim, Job, JobKind, JobPhase
 from .schema import ALLOWED_TRANSITIONS, jobs
 
@@ -73,6 +75,7 @@ def _row_to_job(row: Any) -> Job:  # noqa: ANN401 (SQLAlchemy Row is dynamically
         input_artifact=m["input_artifact"],
         cache_key=m["cache_key"],
         finished_at=m["finished_at"].timestamp() if m["finished_at"] else None,
+        owner_id=m["owner_id"],
     )
 
 
@@ -139,6 +142,7 @@ class JobRepository:
                 select(jobs.c.id)
                 .where(
                     jobs.c.cache_key == cache_key,
+                    jobs.c.owner_id == owner_id(),
                     jobs.c.status.in_(("staging", "queued", "running", "cancelling")),
                 )
                 .order_by(jobs.c.created_at)
@@ -178,6 +182,7 @@ class JobRepository:
                         created_at=now,
                         updated_at=now,
                         cache_key=cache_key,
+                        owner_id=owner_id(),
                     )
                 )
         if attached_id is not None:
@@ -260,7 +265,10 @@ class JobRepository:
         except ValueError as error:
             raise JobNotFoundError(job_id) from error
         with self._session() as session:
-            row = session.execute(select(jobs).where(jobs.c.id == key)).first()
+            query = select(jobs).where(jobs.c.id == key)
+            if owner_id() is not None:
+                query = query.where(jobs.c.owner_id == owner_id())
+            row = session.execute(query).first()
         if row is None:
             raise JobNotFoundError(job_id)
         return _row_to_job(row)
@@ -439,6 +447,7 @@ class JobRepository:
         `queued` -> terminal `cancelled` immediately; `running` -> `cancelling`
         with a timestamp, so the worker acknowledges at its next checkpoint.
         """
+        self.get(job_id)  # Enforce immutable document ownership before any mutation.
         try:
             key = uuid.UUID(job_id)
         except ValueError as error:

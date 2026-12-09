@@ -1,5 +1,13 @@
 # Kashtanka releases
 
+## 0.5.7 — 2026-12-09
+
+- Documents, previews, jobs and YAML require their owner; server sessions expire and logout revokes access.
+- File/key responses are not cached; private spool permissions, cleanup and native helper environments are hardened.
+- Word preview removes active and external elements; the retention notice now describes TTL accurately.
+- Sign in again after upgrading. Legacy unowned artifacts remain inaccessible and expire normally. The 0.5.6 palette and reversible metadata are preserved.
+- This release contains verified fixes, not a claim of full corporate security compliance. Remaining work: `SECURITY_NEXT_STEPS.ru.md`.
+
 ## 0.5.6 — 2026-12-09
 
 - Current and corporate palettes on login and inside the application; corporate uses green actions with neutral surfaces and the existing layout.

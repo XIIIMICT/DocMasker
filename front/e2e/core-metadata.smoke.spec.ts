@@ -252,6 +252,7 @@ for (const kind of ["docx", "xlsx"] as const)
                 );
             }
         const maskedResponse = await context.request.post("/api/mask-file", {
+            headers: { Origin: process.env.AUTH_APP_ORIGIN! },
             multipart: {
                 file: {
                     name: `metadata-only.${kind}`,
@@ -270,8 +271,10 @@ for (const kind of ["docx", "xlsx"] as const)
         expect(keys).not.toMatch(/^(?:Физлица|Организации|Суммы):/m);
         await page.goto("/");
         await page.getByRole("button", { name: "Закрыть инструкцию" }).click();
-        await page.getByRole("button", { name: /Режим:/ }).hover();
-        await page.getByRole("menuitemradio", { name: "Демаскировка", exact: true }).click();
+        await page.getByRole("button", { name: /Режим:/ }).focus();
+        await page.keyboard.press("Enter");
+        await page.getByRole("menuitemradio", { name: "Демаскировка", exact: true }).focus();
+        await page.keyboard.press("Enter");
         await page.getByRole("tab", { name: kind === "docx" ? /Word/ : /Excel/ }).click();
         await page.setInputFiles(`input[type=file][accept*=".${kind}"]`, {
             name: filename,

@@ -84,8 +84,11 @@ async def test_unknown_job_and_result_are_404(client: AsyncClient, jobs_env: Set
 
 async def test_cancel_job(client: AsyncClient, jobs_env: Settings) -> None:
     accepted = await _submit_text(client)
+    store = ArtifactStore(jobs_env.jobs_dir)
+    assert store.exists(accepted["job_id"], "input")
     response = await client.delete(f"/api/jobs/{accepted['job_id']}")
     assert response.status_code == 204
+    assert not store.exists(accepted["job_id"], "input")
     status = await client.get(accepted["status_url"])
     assert status.json()["status"] == "cancelled"
     # Cancelling a terminal job is a no-op (not 404).

@@ -139,6 +139,7 @@ for (const kind of ["docx", "xlsx"] as const)
             await writeFile(info.outputPath(`${preset.id}.${kind}`), bytes);
             await writeFile(info.outputPath(`${preset.id}.yaml`), keys);
             const restored = await context.request.post("/api/unmask-file", {
+                headers: { Origin: process.env.AUTH_APP_ORIGIN! },
                 multipart: {
                     file: {
                         name: `masked.${kind}`,

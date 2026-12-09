@@ -1,18 +1,19 @@
 """DocMasker FastAPI application entrypoint."""
 
 import logging
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 
-from fastapi import FastAPI, status
+from fastapi import Depends, FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from .api import api_router
+from .auth.access import document_access
 from .config import get_settings
 from .errors import install_error_handlers
 from .jobs.dependencies import job_repository, result_cache
-from .masking.config import get_config
+from .masking.config import MaskingConfigError, get_config
 from .masking.executor import run_blocking, warm_cpu_executor
 
 settings = get_settings()
@@ -23,7 +24,11 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name
 @asynccontextmanager
 async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
     """Load config and warm thread-local detectors before serving requests."""
-    config = get_config()
+    try:
+        config = get_config()
+    except MaskingConfigError:
+        msg = "Некорректная конфигурация маскирования. Проверьте конфигурацию локально."
+        raise RuntimeError(msg) from None
     warm_threads, warm_duration_ms = await warm_cpu_executor()
     LOGGER.info(
         "DocMasker starting (masking labels=%d, config digest=%s, detector_threads=%d, detector_warmup_ms=%d).",
@@ -44,8 +49,18 @@ app.add_middleware(
     allow_methods=["DELETE", "GET", "PATCH", "POST"],
     allow_headers=["*"],
 )
-app.include_router(api_router)
+app.include_router(api_router, dependencies=[Depends(document_access)])
 install_error_handlers(app)
+
+
+@app.middleware("http")
+async def private_responses(request: Request, call_next: Callable[[Request], Awaitable[Response]]) -> Response:
+    response = await call_next(request)
+    if request.url.path.startswith("/api/"):
+        response.headers["Cache-Control"] = "no-store"
+        response.headers["Pragma"] = "no-cache"
+        response.headers["X-Content-Type-Options"] = "nosniff"
+    return response
 
 
 @app.get("/health")

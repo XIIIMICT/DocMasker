@@ -198,3 +198,10 @@ configurable detector profiles: they project the existing selected-type policy,
 never mutate a masker and never change legacy YAML keys. Optional snapshots are
 validated before analysis and copied into private results; export still validates
 the actual source-bound type set. See `docs/MASKING_PROFILES.md`.
+
+## Confidential review boundary
+
+Source sessions and cached review metadata are owner scoped. Keep exact source
+text and offset rules unchanged when hardening transport or sanitizing previews.
+Validation rejects active HTML parts; canonical access/retention rules live in
+`docs/SECURITY.md`. Never log private configuration values on validation failure.

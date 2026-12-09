@@ -75,6 +75,7 @@ test("PDF uploads survive ingress and auth proxy through 25 MiB, larger files re
 
     const boundary = syntheticPdf(25 * 1024 * 1024);
     const response = await context.request.post("/api/pdf-to-docx", {
+        headers: { Origin: process.env.AUTH_APP_ORIGIN! },
         multipart: {
             file: { name: "boundary.pdf", mimeType: "application/pdf", buffer: boundary },
         },
@@ -96,6 +97,7 @@ test("PDF uploads survive ingress and auth proxy through 25 MiB, larger files re
     ).json();
     expect(boundaryReview.source_sha256).toBe(createHash("sha256").update(boundary).digest("hex"));
     const rejected = await context.request.post("/api/pdf-to-docx", {
+        headers: { Origin: process.env.AUTH_APP_ORIGIN! },
         multipart: {
             file: {
                 name: "too-large.pdf",

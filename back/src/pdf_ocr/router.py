@@ -1,7 +1,6 @@
 """Private durable scanned-PDF review endpoints; same-origin proxy only."""
 
 import json
-import tempfile
 import zipfile
 from pathlib import Path
 from typing import Annotated, Any
@@ -16,6 +15,7 @@ from src.jobs.schemas import JobAccepted
 from src.masking.docx_validation import DocxLimits
 from src.masking.executor import run_blocking, run_cpu
 from src.masking.profiles import parse_snapshot
+from src.private_workspace import private_workspace
 from src.uploads import UploadTooLargeError, cleanup, stage_upload
 
 from .entities import type_catalogue, validate_types
@@ -155,7 +155,7 @@ def _apply(job_id: str, request: dict[str, Any]) -> bytes:
     entries = _entries(job_id)
     assert isinstance(entries, dict)  # noqa: S101 - internal overload narrowing
     root = artifact_store().path_for(job_id, "result").parent
-    with tempfile.TemporaryDirectory(prefix=".pdf-export-", dir=root) as temp:
+    with private_workspace(root, ".pdf-export-") as temp:
         folder = Path(temp)
         for name, value in entries.items():
             (folder / name).write_bytes(value)

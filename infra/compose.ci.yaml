@@ -6,6 +6,8 @@ name: docmasker-ci
 x-back-env: &back-env
   BACKEND_PORT: "8001"
   AUTH_APP_ORIGIN: http://127.0.0.1:15001
+  AUTH_ACCESS_MODE: temporary
+  AUTH_BRIDGE_SECRET: ci-only-bridge-secret-never-use-in-deployment
   BACKEND_CORS_ORIGINS: '["http://127.0.0.1:15001"]'
   DATABASE_URL: postgresql+psycopg://dm:ci_password@postgres:5432/dm_ci
   VALKEY_URL: redis://:ci_cache_password@valkey:6379/0
@@ -89,6 +91,10 @@ services:
     environment:
       PORT: "5001"
       BACKEND_INTERNAL_URL: http://back:8001
+      AUTH_ACCESS_MODE: temporary
+      AUTH_APP_ORIGIN: http://127.0.0.1:15001
+      AUTH_BRIDGE_SECRET: ci-only-bridge-secret-never-use-in-deployment
+      AUTH_SESSION_SECRET: ci-only-session-signing-secret-never-use-in-deployment
     ports: ["127.0.0.1:15001:5001"]
     depends_on:
       back:
