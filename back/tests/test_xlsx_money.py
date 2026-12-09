@@ -12,6 +12,7 @@ from httpx2 import ASGITransport, AsyncClient
 from openpyxl import Workbook
 
 from src.main import app
+from src.masking.mapping import parse_keys_yaml
 from src.masking.rule_based import RuleBasedMasker
 from src.masking.schemas import XlsxAssignment
 from src.masking.xlsx_service import apply_xlsx_review_in_memory, review_xlsx_in_memory
@@ -235,7 +236,7 @@ def test_money_decisions_cannot_reach_masks_or_yaml_even_directly(monkeypatch):
         item["decision"] = choice
         after, after_keys, _ = apply_xlsx_review_in_memory(source, decisions, masker)
         assert parts(after) == parts(before)
-        assert after_keys.to_yaml() == keys.to_yaml()
+        assert parse_keys_yaml(after_keys.to_yaml()) == parse_keys_yaml(keys.to_yaml())
     with pytest.raises(ValueError, match="Invalid XLSX"):
         apply_xlsx_review_in_memory(source, [*decisions, {"id": item["id"], "decision": "accepted"}], masker)
     with pytest.raises(ValueError, match="Invalid XLSX"):
@@ -369,8 +370,12 @@ def test_original_export_matches_pre_feature_golden_after_money_review_in_two_bo
         for item in data["candidates"]:
             item["decision"] = "accepted"
         exported, keys, _ = apply_xlsx_review_in_memory(source, decisions, masker)
-        assert keys.to_yaml().encode() == golden_yaml
-        assert {n: hashlib.sha256(content).hexdigest() for n, content in parts(exported).items()} == golden_parts
+        assert parse_keys_yaml(keys.to_yaml()) == parse_keys_yaml(golden_yaml.decode())
+        assert "# core-properties-recovery-v1 " in keys.to_yaml()
+        assert {
+            n: hashlib.sha256(content).hexdigest() for n, content in parts(exported).items() if n != "docProps/core.xml"
+        } == {n: digest for n, digest in golden_parts.items() if n != "docProps/core.xml"}
+        assert b"[DOC_AUTHOR]" in parts(exported)["docProps/core.xml"]
         assert hashlib.sha256(source).hexdigest() == digest
 
 

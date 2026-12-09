@@ -10,6 +10,7 @@ building one document-wide `MaskKeys`.
 
 from collections.abc import Callable, Mapping
 
+from .core_metadata import mask_core_metadata, restore_core_metadata, unwrap_core_metadata
 from .mapping import MaskKeys
 from .ooxml.package import (
     CoverageReport,
@@ -56,6 +57,7 @@ def mask_docx_in_memory(
         keys=keys,
     )
     entities = [MaskedEntity(**item) for item in raw_entities]  # type: ignore[arg-type]
+    masked_bytes, keys = mask_core_metadata(source_bytes, masked_bytes, keys, "docx")
     return masked_bytes, entities, keys, coverage
 
 
@@ -72,12 +74,13 @@ def unmask_docx_in_memory(
     across text nodes is collapsed into one value by the transformer.
     """
     source_bytes, _keys = unbind_variant(source_bytes, keys_yaml)
+    source_bytes, _keys, metadata = unwrap_core_metadata(source_bytes, _keys, "docx")
     restored_bytes, _entities, unused, coverage = transform_package(
         source_bytes,
         mode="unmask",
         placeholders=placeholders,
     )
-    return restored_bytes, unused, coverage
+    return restore_core_metadata(restored_bytes, metadata), unused, coverage
 
 
 def review_docx_in_memory(
@@ -171,6 +174,7 @@ def apply_docx_review_in_memory(
         raise ValueError("Решение относится к отключённому типу данных.")
     active_keys = keys or MaskKeys()
     result, entities, coverage = apply_review_package(source_bytes, decisions, active_keys)
+    result, active_keys = mask_core_metadata(source_bytes, result, active_keys, "docx")
     if selected_types is not None:
         result, active_keys = bind_variant(result, active_keys, analysis_id or "", selected_types)
     return result, entities, active_keys, coverage

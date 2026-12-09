@@ -16,6 +16,7 @@ from pydantic import TypeAdapter
 
 from src.config import get_settings
 from src.masking.config import get_config
+from src.masking.core_metadata import CoreMetadataError
 from src.masking.docx_service import (
     apply_docx_review_in_memory,
     mask_docx_in_memory,
@@ -35,6 +36,7 @@ from src.masking.review_types import selected_types as validate_selected_types
 from src.masking.rule_based import get_masker
 from src.masking.schemas import MaskRequest, ReviewDecision, UnmaskRequest, XlsxReviewAssignment
 from src.masking.service import mask_document, mask_stats, unmask_document
+from src.masking.variant_keys import VariantKeysError
 from src.masking.xlsx_service import review_xlsx_in_memory
 
 from .models import JobPhase
@@ -332,7 +334,10 @@ def execute(
             raise JobExecutionError("invalid_keys") from error
         check()
         progress("detection", 40)
-        restored, unused, coverage = unmask_docx_in_memory(data, placeholders, keys_yaml=keys_yaml)
+        try:
+            restored, unused, coverage = unmask_docx_in_memory(data, placeholders, keys_yaml=keys_yaml)
+        except (CoreMetadataError, VariantKeysError) as error:
+            raise JobExecutionError("invalid_keys") from error
         check()
         progress("rewrite", 80)
         name = safe_read("name").decode("utf-8") or "document.docx"

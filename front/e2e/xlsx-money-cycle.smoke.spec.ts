@@ -59,7 +59,7 @@ for (const example of cases) {
         const analysis = page.waitForResponse((response) =>
             /\/api\/jobs\/[^/]+\/result$/.test(new URL(response.url()).pathname),
         );
-        await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+        await page.getByRole("button", { name: "Начать анализ" }).click();
         const reportZip = await JSZip.loadAsync(await (await analysis).body());
         const report = JSON.parse(await reportZip.file("review.json")!.async("string")) as {
             proposals: unknown[];
@@ -68,7 +68,7 @@ for (const example of cases) {
         await expect(page.getByRole("button", { name: "Поиск сумм", exact: true })).toBeVisible();
         if (report.proposals.length)
             await page.getByRole("button", { name: "Принять все оставшиеся" }).click();
-        else await page.getByRole("button", { name: "Поиск сумм", exact: true }).click();
+        await page.getByRole("button", { name: "Поиск сумм", exact: true }).click();
         const selected = report.money_review.candidates.filter(example.choose);
         expect(selected.length).toBeGreaterThan(0);
         const card = (id: string) => page.locator(`[data-money-id=${JSON.stringify(id)}]`);
@@ -90,8 +90,6 @@ for (const example of cases) {
                 .getByRole("button", { name: "Подтвердить", exact: true })
                 .click();
         }
-        const generate = page.getByRole("button", { name: "Сформировать результат", exact: true });
-        await expect(generate).toBeDisabled();
         const plan = page.getByLabel("План экспорта сумм", { exact: true });
         await expect(plan).toContainText("План подготовлен", { timeout: 30_000 });
         await plan.getByRole("button", { name: "Посмотреть изменения и предупреждения" }).click();
@@ -101,10 +99,10 @@ for (const example of cases) {
         await planDialog
             .getByText("Проверил план изменений и возможные повторы", { exact: true })
             .click();
-        await planDialog.getByRole("button", { name: "Готово", exact: true }).click();
-        await expect(generate).toBeEnabled();
         await page.screenshot({ path: testInfo.outputPath("review.png"), fullPage: true });
-        await generate.click();
+        await planDialog
+            .getByRole("button", { name: "Подтвердить план и сформировать результат", exact: true })
+            .click();
         const document = page.getByRole("button", { name: /^Только XLSX/ });
         await expect(document).toBeEnabled({ timeout: 30_000 });
         await expect(page.locator(".xlsx-review__silurus-viewer")).toHaveAttribute(

@@ -24,12 +24,13 @@ entries are copied byte-for-byte**. `python-docx` is no longer used for masking.
 | Other text-bearing XML parts | found through the package inventory; processed when they carry one of the supported text QNames |
 
 One entity spanning several runs/text nodes within one paragraph becomes
-**one** placeholder. Independent document-property fields (creator, title,
-lastModifiedBy, Company, Manager…) and external relationship targets are each
+**one** placeholder. Independent document-property fields (title, Company, Manager…) and external relationship targets are each
 processed as their own container — they are never concatenated, so two fields
 with the same FIO cannot merge into a false cross-field entity. Key numbering is
 document-wide across every processed part (`MaskKeys`). Masking and
-restoration use the same inverse text-node rewrite.
+restoration use the same inverse text-node rewrite. Author/last-editor fields use
+separate whole-property labels and field-bound recovery; see
+[reversible author metadata](CORE_METADATA.md).
 
 Each text-bearing container is passed to the detector with `prefilter=True`
 (Phase 7): detectors whose cheap precondition cannot match are skipped, while
@@ -96,8 +97,10 @@ unmatched preview text is left unhighlighted rather than guessed. At export,
 `POST /api/apply-review` revalidates selected ranges against the unchanged
 source package and rewrites only accepted decisions. Review is synchronous and
 uses the configured sync DOCX size and paragraph thresholds. The returned
-DOCX removes tracked deletions/changes and comments and clears `docProps` text,
-so these sources do not retain discarded values in the export.
+DOCX removes tracked deletions/changes and comments and clears other `docProps`
+text. Nonempty author/last-editor fields instead receive neutral labels; their
+originals live only in separate YAML and can be restored to those two fields.
+Restoration does not revive cleared metadata or discarded revision/comment history.
 
 Optional sums are available only in the DOCX review flow in the first release.
 They include numeric currency values, Russian cardinal amounts with currency

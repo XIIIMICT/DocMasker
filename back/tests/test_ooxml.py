@@ -184,7 +184,7 @@ def test_all_supported_parts_are_masked_and_restored() -> None:
         assert a.read("word/media/image1.png") == b.read("word/media/image1.png")
 
     placeholders = placeholders_from_document(parse_keys_yaml(keys.to_yaml()))
-    restored, unused, _coverage = unmask_docx_in_memory(masked, placeholders)
+    restored, unused, _coverage = unmask_docx_in_memory(masked, placeholders, keys_yaml=keys.to_yaml())
     assert unused == []
     assert _PERSON in _all_text(restored)
     assert _EMAIL in _all_text(restored)
@@ -225,10 +225,11 @@ def test_metadata_fields_do_not_form_cross_field_entities() -> None:
     with zipfile.ZipFile(io.BytesIO(masked)) as z:
         masked_core = z.read("docProps/core.xml").decode("utf-8")
     assert _PERSON not in masked_core
-    assert masked_core.count("[PERSON_1]") == 2
+    assert "[DOC_AUTHOR]" in masked_core
+    assert "[DOC_LAST_MODIFIED_BY]" in masked_core
 
     restored, _unused, _coverage = unmask_docx_in_memory(
-        masked, placeholders_from_document(parse_keys_yaml(keys.to_yaml()))
+        masked, placeholders_from_document(parse_keys_yaml(keys.to_yaml())), keys_yaml=keys.to_yaml()
     )
     with zipfile.ZipFile(io.BytesIO(restored)) as z:
         restored_core = z.read("docProps/core.xml").decode("utf-8")
@@ -337,7 +338,7 @@ def test_passport_review_proposal_exposes_context_and_structural_locator(passpor
     assert heading + "[PASSPORT_RU_1]" in _all_text(masked)
     placeholders = placeholders_from_document(parse_keys_yaml(keys.to_yaml()))
     assert placeholders == {"[PASSPORT_RU_1]": passport}
-    restored, unused, _coverage = unmask_docx_in_memory(masked, placeholders)
+    restored, unused, _coverage = unmask_docx_in_memory(masked, placeholders, keys_yaml=keys.to_yaml())
     assert unused == []
     assert container_text in _all_text(restored)
 
@@ -398,7 +399,7 @@ def test_amount_review_masks_digits_and_words_reversibly_and_allows_equal_unacce
         "[AMOUNT_1]": "1 250",
         "[AMOUNT_2]": "одна тысяча двести пятьдесят",
     }
-    restored, unused, _coverage = unmask_docx_in_memory(result, placeholders)
+    restored, unused, _coverage = unmask_docx_in_memory(result, placeholders, keys_yaml=keys.to_yaml())
     assert unused == []
     assert first_value in _all_text(restored)
 

@@ -1042,6 +1042,15 @@ def transform_package(
                 continue
             modified = False
             for container in containers:
+                # Authors are masked separately as complete, field-bound properties.
+                if (
+                    mode == "mask"
+                    and part.name == "docProps/core.xml"
+                    and any(
+                        ref.element.tag in {f"{{{DC}}}creator", f"{{{CP}}}lastModifiedBy"} for ref in container.refs
+                    )
+                ):
+                    continue
                 text = container.text()
                 if not text.strip():
                     continue

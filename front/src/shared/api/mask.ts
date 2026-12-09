@@ -133,6 +133,16 @@ export function validateKeysYaml(text: string): string | null {
         ([title]) => !(KEYS_ENVELOPE_KEYS as readonly string[]).includes(title),
     );
     if (entries.length === 0) {
+        const recovery = text
+            .split(/\r?\n/)
+            .filter((line) => line.startsWith("# core-properties-recovery-v1 "));
+        if (
+            hasEnvelope &&
+            recovery.length === 1 &&
+            recovery[0].length < 1024 * 1024 &&
+            /^# core-properties-recovery-v1 [A-Za-z0-9+/]+={0,2}$/.test(recovery[0])
+        )
+            return null;
         return hasEnvelope
             ? "Файл ключей содержит метаданные, но не содержит ни одного раздела."
             : "Файл ключей не содержит ни одного раздела.";

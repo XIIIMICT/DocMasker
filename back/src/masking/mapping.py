@@ -255,6 +255,10 @@ def validate_keys_yaml(text: str) -> KeysDocument:
             raise KeysValidationError(msg)
         document[title] = [value for value in values if isinstance(value, str)]
     if not document:
+        from .core_metadata import has_core_metadata_keys  # noqa: PLC0415 - avoids keys-wrapper import cycle
+
+        if has_core_metadata_keys(text):
+            return document
         msg = "Файл ключей не содержит ни одного раздела."
         raise KeysValidationError(msg)
     return document

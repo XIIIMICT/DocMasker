@@ -27,6 +27,7 @@ from src.masking.config import SCHEMA_VERSION, get_config
 from src.uploads import UploadTooLargeError, cleanup, stage_upload
 
 from .archives import mask_archive, mask_xlsx_archive, restore_archive, restore_xlsx_archive
+from .core_metadata import CoreMetadataError
 from .docx_service import (
     CoverageReport,
     OoxmlPackageError,
@@ -1073,7 +1074,7 @@ async def mask_file_endpoint(
         masked_bytes, entities, keys, coverage = await run_cpu(_mask_file)
     except ExecutorBusyError as error:
         raise _busy() from error
-    except (OoxmlPackageError, VariantKeysError) as error:
+    except (OoxmlPackageError, VariantKeysError, CoreMetadataError) as error:
         # Strict blocking error for genuinely unprocessable content (§6.5).
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
 
@@ -1160,7 +1161,7 @@ async def unmask_file_endpoint(
             raise _busy() from error
         except KeysValidationError as error:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
-        except (MoneyRecoveryError, VariantKeysError) as error:
+        except (MoneyRecoveryError, VariantKeysError, CoreMetadataError) as error:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
         except Exception as error:
             raise HTTPException(
@@ -1245,7 +1246,7 @@ async def unmask_file_endpoint(
         restored, unused, coverage = await run_cpu(_unmask_file)
     except ExecutorBusyError as error:
         raise _busy() from error
-    except (OoxmlPackageError, VariantKeysError) as error:
+    except (OoxmlPackageError, VariantKeysError, CoreMetadataError) as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
 
     base = Path(file.filename).stem.removesuffix(" (замаскированный)")

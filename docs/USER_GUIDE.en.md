@@ -26,6 +26,13 @@ and send manually. Restoration requires the untouched downloaded file and its
 own keys. XLSX money uses bounded dependency/chart handling with conservative
 refusals, not a universal formula engine. Worksheet names remain unchanged.
 
+Every DOCX/XLSX masking export replaces nonempty Author and Last saved by
+properties with `[DOC_AUTHOR]` and `[DOC_LAST_MODIFIED_BY]`, independently of
+profile and amounts. Only the separate own YAML restores their exact values
+to the corresponding fields; a foreign key is rejected. Empty/absent fields
+are not filled. Other Word metadata/comment/revision cleanup remains in force
+and is not reversed. Copies of names in content still require ordinary review.
+
 YAML contains original restoration data: never send it with the masked DOCX or
 XLSX. Its existing technical chart undo patch may also contain necessary original
 open values/labels; that patch never enters the output workbook.

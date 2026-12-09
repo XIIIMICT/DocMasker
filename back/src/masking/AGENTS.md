@@ -116,7 +116,10 @@ round-trips and sync/job manifest parity live in `test_ooxml.py`.
   query or matched values. Keep legacy file-upload callers compatible.
 - Review is bounded by the existing sync DOCX limits. Do not log proposal text,
   file content, or decisions. Export strips revision/comment history and
-  document-property text before building the existing compatible archive.
+  other document-property text before building the existing compatible archive.
+  Author/last-editor fields are protected separately by `core_metadata.py`; see
+  `docs/CORE_METADATA.md`. Always pass the complete own YAML into Office restore;
+  a placeholder map alone cannot recover bound metadata.
   Large review jobs report monotonic progress from main-document paragraph
   traversal; keep the synchronous proposal response unchanged.
 - `amount` is an opt-in DOCX review detector only (`include_amounts=True`);

@@ -11,7 +11,7 @@ from openpyxl.styles import Font
 
 from src.main import app
 from src.masking.executor import ExecutorBusyError
-from src.masking.mapping import placeholders_from_document, validate_keys_yaml
+from src.masking.mapping import parse_keys_yaml, placeholders_from_document, validate_keys_yaml
 from src.masking.rule_based import RuleBasedMasker
 from src.masking.xlsx_money_export import MoneyExportReview
 from src.masking.xlsx_service import (
@@ -96,7 +96,8 @@ def test_money_preview_and_export_use_identical_placeholders():
     preview = preview_xlsx_in_memory(source, legacy, masker, money_review=payload)
     display = review_xlsx_preview_in_memory(source, legacy, masker, money_review=payload, masked=True, decorate=False)
     result, keys, _ = apply_xlsx_review_in_memory(source, legacy, masker, money_review=payload)
-    assert preview["keys"] == keys.to_yaml()
+    assert isinstance(preview["keys"], str)
+    assert parse_keys_yaml(preview["keys"]) == parse_keys_yaml(keys.to_yaml())
     left, right = load_workbook(BytesIO(display)), load_workbook(BytesIO(result))
     assert [[cell.value for row in sheet for cell in row] for sheet in left] == [
         [cell.value for row in sheet for cell in row] for sheet in right

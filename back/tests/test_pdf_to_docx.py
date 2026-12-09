@@ -57,7 +57,9 @@ def test_correct_before_word_then_independent_money_and_actual_recovery(tmp_path
     assert "повтор 1 250 руб." in texts(masked)[0][0]
     assert "[AMOUNT_" in texts(masked)[0][0]
     yaml = keys.to_yaml()
-    restored, unused, _ = unmask_docx_in_memory(masked, placeholders_from_document(parse_keys_yaml(yaml)))
+    restored, unused, _ = unmask_docx_in_memory(
+        masked, placeholders_from_document(parse_keys_yaml(yaml)), keys_yaml=yaml
+    )
     assert texts(restored) == texts(recognized)
     assert not unused
     assert sha(tmp_path / "source.pdf") == source_hash

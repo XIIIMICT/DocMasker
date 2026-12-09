@@ -147,7 +147,7 @@ def test_hyperlinked_email_masks_text_and_relationship_target() -> None:
     assert all("dksir@ruschem.ru" not in target for target in targets)
     assert [entity.label for entity in entities] == ["email", "email"]
     placeholders = placeholders_from_document(parse_keys_yaml(keys.to_yaml()))
-    restored, unused, _coverage = unmask_docx_in_memory(masked_bytes, placeholders)
+    restored, unused, _coverage = unmask_docx_in_memory(masked_bytes, placeholders, keys_yaml=keys.to_yaml())
     assert unused == []
     assert "dksir@ruschem.ru" in DocxDocument(io.BytesIO(restored)).paragraphs[0].text
 
@@ -174,7 +174,7 @@ def test_label_subset_masks_only_its_labels_and_keys_still_restore() -> None:
     assert "Профиль: russian-default" in keys.to_yaml()
     # Restoring works through the canonical catalogue.
     placeholders = placeholders_from_document(parse_keys_yaml(keys.to_yaml()))
-    restored, unused, _coverage = unmask_docx_in_memory(masked_bytes, placeholders)
+    restored, unused, _coverage = unmask_docx_in_memory(masked_bytes, placeholders, keys_yaml=keys.to_yaml())
     assert unused == []
     assert "dksir@ruschem.ru" in DocxDocument(io.BytesIO(restored)).paragraphs[0].text
 
@@ -235,7 +235,8 @@ def test_docx_empty_file_is_fine() -> None:
     document = DocxDocument(io.BytesIO(masked_bytes))
     assert document.paragraphs == []
     assert entities == []
-    assert keys.to_yaml() == ""
+    assert parse_keys_yaml(keys.to_yaml()) == {}
+    assert "# core-properties-recovery-v1 " in keys.to_yaml()
 
 
 def test_docx_accepts_explicit_masker() -> None:
@@ -384,7 +385,7 @@ def test_all_header_footer_variants_restore() -> None:
     source = _build_variant_headers_docx()
     masked_bytes, _entities, keys, _coverage = mask_docx_in_memory(source)
     placeholders = placeholders_from_document(parse_keys_yaml(keys.to_yaml()))
-    restored, unused, _coverage = unmask_docx_in_memory(masked_bytes, placeholders)
+    restored, unused, _coverage = unmask_docx_in_memory(masked_bytes, placeholders, keys_yaml=keys.to_yaml())
     assert unused == []
     document = DocxDocument(io.BytesIO(restored))
     section = document.sections[0]

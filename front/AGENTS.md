@@ -133,6 +133,8 @@ Rules:
   checks freshness). Never edit the generated file or re-introduce hardcoded
   title lists; `app/api/labels/route.ts` also proxies the runtime catalogue.
   Backend `mapping.py::validate_keys_yaml` remains authoritative.
+  Metadata-only Office YAML is valid without entity sections; preserve its
+  versioned recovery comment when sending keys. See `docs/CORE_METADATA.md`.
 - `shared/api/mask-archive.ts` — unpacks the `/api/mask-file` ZIP (jszip) into
   the masked document and its demasking keys.
 - `features/masking/xlsx-review-workspace.tsx` — Excel review gets metadata and

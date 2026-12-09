@@ -111,7 +111,9 @@ def test_only_selected_occurrence_and_roundtrip() -> None:
         data, [{**proposals[1], "accepted": True, "review_kind": "automatic"}]
     )
     assert xml_text(result) == "📎 Цена 1 250 руб.; акция [AMOUNT_1] руб."
-    restored, unused, _ = unmask_docx_in_memory(result, placeholders_from_document(parse_keys_yaml(keys.to_yaml())))
+    restored, unused, _ = unmask_docx_in_memory(
+        result, placeholders_from_document(parse_keys_yaml(keys.to_yaml())), keys_yaml=keys.to_yaml()
+    )
     assert xml_text(restored) == text
     assert not unused
 
@@ -418,9 +420,10 @@ async def test_server_validates_full_paragraph_graphemes(cluster: str, selection
             masked_name = next(name for name in archive.namelist() if name.endswith(".docx"))
             keys_name = next(name for name in archive.namelist() if name.endswith(".yaml"))
             masked = archive.read(masked_name)
-            keys = parse_keys_yaml(archive.read(keys_name).decode())
+            keys_yaml = archive.read(keys_name).decode()
+            keys = parse_keys_yaml(keys_yaml)
         assert xml_text(masked) == "Тест [AMOUNT_1] конец"
-        restored, unused, _ = unmask_docx_in_memory(masked, placeholders_from_document(keys))
+        restored, unused, _ = unmask_docx_in_memory(masked, placeholders_from_document(keys), keys_yaml=keys_yaml)
         assert xml_text(restored) == "Тест " + cluster + " конец"
         assert not unused
 

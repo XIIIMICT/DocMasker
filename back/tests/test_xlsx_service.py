@@ -446,7 +446,8 @@ def test_axis_assignments_cover_hidden_preview_cells_and_share_export_plan() -> 
     for decision in decisions[:3]:
         decision["decision"] = "accepted"
     masked, keys, _ = apply_xlsx_review_in_memory(source, decisions, masker, assignments)
-    assert preview["keys"] == keys.to_yaml()
+    assert isinstance(preview["keys"], str)
+    assert parse_keys_yaml(preview["keys"]) == parse_keys_yaml(keys.to_yaml())
     output = load_workbook(BytesIO(masked))
     assert output[sheet.title]["B1"].value == "Поле из таблицы"
     assert output[sheet.title]["B2"].value == "[ADDRESS_1]"

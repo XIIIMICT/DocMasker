@@ -212,3 +212,19 @@ describe("placeholdersFromKeys / valuesFromKeys", () => {
         expect(valuesFromKeys("")).toEqual([]);
     });
 });
+
+describe("field-bound Office metadata keys", () => {
+    it("accepts metadata-only YAML for restoration without inventing a detected entity section", () => {
+        expect(
+            validateKeysYaml("Профиль: russian-default\n# core-properties-recovery-v1 e30=\n"),
+        ).toBeNull();
+        expect(
+            placeholdersFromKeys("Профиль: russian-default\n# core-properties-recovery-v1 e30=\n"),
+        ).toEqual([]);
+    });
+    it("keeps rejecting empty or malformed metadata recovery records", () => {
+        expect(
+            validateKeysYaml("Профиль: russian-default\n# core-properties-recovery-v1 !invalid\n"),
+        ).not.toBeNull();
+    });
+});

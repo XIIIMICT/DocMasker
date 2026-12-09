@@ -418,7 +418,13 @@ async def test_unmask_file_returns_zip_of_docx_and_manifest() -> None:
 
 
 async def test_unmask_file_reports_unused_keys_in_manifest() -> None:
-    masked_archive = await _mask_archive()
+    # Legacy files without a bound metadata record still support unused-key reports.
+    legacy = DocxDocument(io.BytesIO(_build_docx()))
+    legacy.core_properties.author = ""
+    legacy.core_properties.last_modified_by = ""
+    buffer = io.BytesIO()
+    legacy.save(buffer)
+    masked_archive = await _mask_archive(buffer.getvalue())
     with zipfile.ZipFile(io.BytesIO(masked_archive)) as archive:
         masked_docx = archive.read("отчёт (замаскированный).docx")
         keys_yaml = archive.read("отчёт (ключи демаскировки).yaml").decode("utf-8")
@@ -461,14 +467,14 @@ async def test_unmask_file_rejects_garbage_bytes_with_415() -> None:
     assert response.status_code == 415
 
 
-async def _mask_archive() -> bytes:
+async def _mask_archive(source: bytes | None = None) -> bytes:
     async with _client() as client:
         response = await client.post(
             "/api/mask-file",
             files={
                 "file": (
                     "отчёт.docx",
-                    _build_docx(),
+                    source or _build_docx(),
                     "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
                 )
             },

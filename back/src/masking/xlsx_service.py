@@ -20,6 +20,7 @@ from openpyxl.styles import Side
 from openpyxl.utils.cell import range_boundaries
 
 from .config import get_config
+from .core_metadata import mask_core_metadata, restore_core_metadata, unwrap_core_metadata
 from .mapping import MaskKeys
 from .review_cache import ReviewCache
 from .review_types import analysis_context, scoped_masker, validate_analysis
@@ -683,11 +684,12 @@ def apply_xlsx_review_in_memory(
     )
     if any(item["label"] == "amount" for item in accepted):
         masked, plan, _report = _money_package_result(source, workbook, accepted)
-        keys = plan.keys
+        masked, keys = mask_core_metadata(source, masked, plan.keys, "xlsx")
         if selected_types is not None:
             masked, keys = bind_variant(masked, keys, analysis_id or "", selected_types)
         return masked, keys, [{"label": item["label"], "text": item["text"]} for item in accepted]
     masked, keys, entities = _export_masked_workbook(workbook, accepted)
+    masked, keys = mask_core_metadata(source, masked, keys, "xlsx")
     if selected_types is not None:
         masked, keys = bind_variant(masked, keys, analysis_id or "", selected_types)
     return masked, keys, entities
@@ -949,7 +951,9 @@ def _export_masked_workbook(
 def mask_xlsx_in_memory(source: bytes, masker: RuleBasedMasker) -> tuple[bytes, MaskKeys, list[dict[str, str]]]:
     """Mask the same detections as review, accepting every proposal."""
     workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
-    return _export_masked_workbook(workbook, _proposals(workbook, masker))
+    result, keys, entities = _export_masked_workbook(workbook, _proposals(workbook, masker))
+    result, keys = mask_core_metadata(source, result, keys, "xlsx")
+    return result, keys, entities
 
 
 def _restored_number(value: str) -> int | float | None:
@@ -965,9 +969,10 @@ def _restored_number(value: str) -> int | float | None:
 def unmask_xlsx_in_memory(source: bytes, placeholders: dict[str, str], *, keys_yaml: str = "") -> bytes:
     """Restore cell values and known numeric types without evaluating formulas."""
     source, keys_yaml = unbind_variant(source, keys_yaml)
+    source, keys_yaml, metadata = unwrap_core_metadata(source, keys_yaml, "xlsx")
     monetary = restore_money_package(source, keys_yaml)
     if monetary is not None:
-        return monetary
+        return restore_core_metadata(monetary, metadata)
     numeric_cells = {(int(sheet), coordinate): masked for sheet, coordinate, masked in _NUMERIC_KEY.findall(keys_yaml)}
     workbook = load_workbook(BytesIO(source), data_only=False, read_only=False)
     for sheet_index, worksheet in enumerate(workbook.worksheets):
@@ -988,7 +993,7 @@ def unmask_xlsx_in_memory(source: bytes, placeholders: dict[str, str], *, keys_y
                     cell.data_type = "s"
     output = BytesIO()
     workbook.save(output)
-    return output.getvalue()
+    return restore_core_metadata(output.getvalue(), metadata)
 
 
 def _validate_selected_assignments(assignments: Sequence[XlsxReviewAssignment], labels: tuple[str, ...] | None) -> None:

@@ -12,6 +12,7 @@ from openpyxl.chart import BarChart, Reference
 from openpyxl.worksheet.formula import ArrayFormula, DataTableFormula
 
 from src.main import app
+from src.masking.core_metadata import CoreMetadataError
 from src.masking.mapping import placeholders_from_document, validate_keys_yaml
 from src.masking.rule_based import RuleBasedMasker
 from src.masking.xlsx_money_export import MoneyExportReview
@@ -237,7 +238,7 @@ def test_all_rejected_money_preserves_legacy_export_and_yaml():
     masker, decisions, payload = review_choices(source, set())
     baseline, old_keys, _ = apply_xlsx_review_in_memory(source, decisions, masker)
     result, keys, _ = apply_xlsx_review_in_memory(source, decisions, masker, money_review=payload)
-    assert keys.to_yaml() == old_keys.to_yaml()
+    assert validate_keys_yaml(keys.to_yaml()) == validate_keys_yaml(old_keys.to_yaml())
     assert archive_parts(result) == archive_parts(baseline)
     assert "Суммы:" not in keys.to_yaml()
 
@@ -368,7 +369,7 @@ async def test_foreign_yaml_and_stripped_recovery_metadata_are_rejected():
     stripped = "\n".join(
         line for line in keys.to_yaml().splitlines() if not line.startswith("# xlsx-money-recovery-v1 ")
     )
-    with pytest.raises(MoneyRecoveryError):
+    with pytest.raises((MoneyRecoveryError, CoreMetadataError)):
         restore(result, stripped)
     different, other_keys, _ = apply_xlsx_review_in_memory(
         source,
@@ -414,5 +415,5 @@ def test_corrupt_monetary_recovery_cannot_return_partial_workbook(metadata):
     masked, keys, _ = apply_xlsx_review_in_memory(source, decisions, masker, money_review=payload)
     yaml = "\n".join(line for line in keys.to_yaml().splitlines() if not line.startswith("# xlsx-money-recovery-v1 "))
     yaml += "\n# xlsx-money-recovery-v1 " + metadata + "\n"
-    with pytest.raises(MoneyRecoveryError):
+    with pytest.raises((MoneyRecoveryError, CoreMetadataError)):
         restore(masked, yaml)

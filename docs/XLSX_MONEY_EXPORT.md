@@ -11,6 +11,11 @@ confirmation are different operations; bulk acceptance of ordinary identifiers
 does not accept money. Source changes and a new analysis invalidate decisions,
 previews, impact acknowledgement and generated downloads.
 
+Author/last-editor properties are protected separately in every final export,
+including amounts-off exports. Their field-bound recovery wraps the existing
+money package without changing its formula/chart undo patch; see
+[reversible author metadata](CORE_METADATA.md).
+
 ## Validation and output
 
 `xlsx_money_export.py` recomputes money candidates against the original bytes

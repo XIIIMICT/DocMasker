@@ -91,7 +91,7 @@ The UI always shows a coverage notice after detection. `custom_xml` is added to
 | Text boxes | Paragraph proposals; display requires rendered text | Same validation/check | Same mapping rule; synthetic regression |
 | Comments | No | Comment parts/links removed, not scanned as money | Explicit removal notice |
 | Deleted revisions, including `w:delText` | No | Removed, not scanned as money | Explicit removal notice; synthetic duplicate regression |
-| Metadata | No | XML docProps values cleared; not a money scan | Explicit removal notice |
+| Metadata | No | Author/last-editor fields receive reversible neutral labels; other docProps text is cleared, not scanned for money | See [field-bound metadata recovery](CORE_METADATA.md); other cleanup is not reversible |
 | customXml | Recognized paragraph tags only; arbitrary data is not guaranteed | Recognized tags may be rewritten; other content is retained unchecked | Generic notice plus incomplete coverage marker |
 | Raster images | No OCR | Copied without inspecting pixels | Explicit no-OCR notice |
 | Embedded OLE/binary packages | No | File rejected, including embeddings/ and `.bin` | Error; no export |

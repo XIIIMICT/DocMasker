@@ -61,7 +61,7 @@ def test_unmask_docx_restores_the_document() -> None:
 
     masked_bytes, _entities, keys, _coverage = mask_docx_in_memory(out.getvalue())
     placeholders = placeholders_from_document(parse_keys_yaml(keys.to_yaml()))
-    restored, unused, _coverage = unmask_docx_in_memory(masked_bytes, placeholders)
+    restored, unused, _coverage = unmask_docx_in_memory(masked_bytes, placeholders, keys_yaml=keys.to_yaml())
 
     text = "\n".join(p.text for p in DocxDocument(io.BytesIO(restored)).paragraphs)
     assert text == "Доклад: Иван Петров, тел +7 900 123-45-67."
