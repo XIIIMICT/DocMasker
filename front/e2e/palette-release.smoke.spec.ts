@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import manifest from "../package.json";
+import manifest from "../package.json" with { type: "json" };
 
 test.beforeEach(async () => {
     test.skip(
