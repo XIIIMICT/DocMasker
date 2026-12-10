@@ -401,3 +401,15 @@ legacy API unit tests isolate handlers through a fixture; their count is not
 a claim that every test exercises authentication. Run `test_security_storage.py`
 for cleanup/credential/log boundaries and `security-access.smoke.spec.ts` for
 real browser sessions, downloaded keys and Chromium preview sanitization.
+
+## PDF covering-mask regression
+
+`pdf-region-merge.smoke.spec.ts` requires `PDF_OCR_MERGE_FILE` pointing to the
+synthetic two-address scan and an isolated temporary-entry stand. It downloads
+the PDF after explicitly absorbing partial findings, checks one accepted card
+and complete OCR text, rejects a forged merge request, and returns to review to
+exercise editing and partial-overlap expansion. Compare downloaded raster pixels
+against the canonical page plus accepted rectangles; the independent address
+must remain unchanged. `test_pdf_ocr_review.py` validates atomic rejection of
+missing, cyclic, rejected or undersized covering decisions. Never use an operator
+document or a production database for these fixtures.

@@ -1,6 +1,6 @@
 "use client";
 
-import { Card, Checkbox, Dropdown, Label, ProgressBar, Tabs } from "@heroui/react";
+import { Card, Checkbox, Dropdown, Label, ProgressBar, Tabs, TextArea } from "@heroui/react";
 import { Page, Download, EditPencil, Plus } from "iconoir-react";
 import { useEffect, useRef, useState } from "react";
 
@@ -16,9 +16,14 @@ import { Button } from "@/shared/ui/button";
 
 import {
     drawnBox,
+    applyPdfDecision,
+    canCoverCandidates,
+    changePdfCandidate,
     editCandidate,
+    overlappingCandidates,
     pointInRaster,
     retypeCandidate,
+    regionText,
     type Box,
     type PdfCandidate,
     type PdfReview,
@@ -110,8 +115,9 @@ export function PdfWorkspace({
             .length ?? 0;
     const canExport = !!review && !busy && !pending && !unreviewed;
     const selectedCandidate = candidates.find((c) => c.id === selected);
-    const acceptedCount = candidates.filter((c) => c.decision === "accepted").length;
-    const visibleCards = candidates
+    const activeCandidates = candidates.filter((c) => !c.merged_into);
+    const acceptedCount = activeCandidates.filter((c) => c.decision === "accepted").length;
+    const visibleCards = activeCandidates
         .filter((c) => c.decision !== "accepted" || c.id === selected)
         .toSorted((a, b) => Number(b.id === selected) - Number(a.id === selected));
     const regionLabel = review?.selected_types.includes(manualLabel)
@@ -226,27 +232,14 @@ export function PdfWorkspace({
             if (!request.signal.aborted) setBusy(false);
         }
     }
-    function conflicts(item: PdfCandidate) {
-        return candidates.some(
-            (other) =>
-                other.id !== item.id &&
-                other.page === item.page &&
-                other.decision !== "rejected" &&
-                item.regions.some((a) =>
-                    other.regions.some(
-                        (b) =>
-                            Math.min(a[2], b[2]) > Math.max(a[0], b[0]) &&
-                            Math.min(a[3], b[3]) > Math.max(a[1], b[1]),
-                    ),
-                ),
-        );
-    }
-    function decide(item: PdfCandidate, decision: PdfCandidate["decision"]) {
-        if (decision === "accepted" && conflicts(item)) {
-            setError("Области пересекаются. Уточните границы или отклоните соседнее предложение.");
+    function decide(item: PdfCandidate, decision: PdfCandidate["decision"], merge = false) {
+        let updated: PdfCandidate[];
+        try {
+            updated = applyPdfDecision(candidates, item.id, decision, merge);
+        } catch {
+            setError("Области пересекаются. Объедините их в общую область или уточните границы.");
             return;
         }
-        const updated = candidates.map((c) => (c.id === item.id ? { ...c, decision } : c));
         update(updated);
         setAcceptedExpanded(false);
         const index = updated.findIndex((c) => c.id === item.id);
@@ -256,6 +249,15 @@ export function PdfWorkspace({
         if (next) select(next);
         else setSelected(null);
         cardList.current?.scrollTo({ top: 0 });
+    }
+    function resizeCandidate(item: PdfCandidate, box: Box) {
+        const source = review?.pages.find((p) => p.page === item.page);
+        update(
+            changePdfCandidate(candidates, {
+                ...editCandidate(item, box),
+                text: source ? regionText(source, box) || item.text : item.text,
+            }),
+        );
     }
     async function generate() {
         if (!review || !job || !canExport) return;
@@ -296,8 +298,7 @@ export function PdfWorkspace({
         origin.current = null;
         setDraft(null);
         if (!box) return;
-        if (drawing === "edit" && selectedCandidate)
-            update(candidates.map((c) => (c.id === selected ? editCandidate(c, box) : c)));
+        if (drawing === "edit" && selectedCandidate) resizeCandidate(selectedCandidate, box);
         else {
             const item: PdfCandidate = {
                 label: regionLabel,
@@ -306,7 +307,7 @@ export function PdfWorkspace({
                 id: `manual-${crypto.randomUUID()}`,
                 page: page.page,
                 raster_sha256: page.raster_sha256,
-                text: "Ручная область",
+                text: regionText(page, box) || "Ручная область",
                 value: null,
                 currency: null,
                 role: regionLabel === "amount" ? "money" : "entity",
@@ -479,7 +480,7 @@ export function PdfWorkspace({
                         </Card.Header>
                         <Card.Content className="flex flex-col gap-4">
                             <ReviewQualitySummary
-                                proposals={candidates.map((c) => ({
+                                proposals={activeCandidates.map((c) => ({
                                     label: c.label,
                                     dictionary_match: c.dictionary_match,
                                     decision: c.decision,
@@ -687,7 +688,7 @@ export function PdfWorkspace({
                                         setDraft(null);
                                     }}
                                 >
-                                    {candidates
+                                    {activeCandidates
                                         .filter((c) => c.page === pageNumber)
                                         .map((c) => (
                                             <g
@@ -758,7 +759,7 @@ export function PdfWorkspace({
                         <Card.Header>
                             <Card.Title>Проверка данных PDF</Card.Title>
                             <Card.Description>
-                                Найдено: {candidates.length} · На проверке: {pending}. OCR —
+                                Областей: {activeCandidates.length} · На проверке: {pending}. OCR —
                                 предложение, решение принимаете вы.
                             </Card.Description>
                             <span className="sr-only">Принято: {acceptedCount}</span>
@@ -774,7 +775,7 @@ export function PdfWorkspace({
                                     className="flex max-h-32 flex-col overflow-auto"
                                     aria-label="Принятые области PDF"
                                 >
-                                    {candidates
+                                    {activeCandidates
                                         .filter((c) => c.decision === "accepted")
                                         .map((c) => (
                                             <Button
@@ -794,105 +795,189 @@ export function PdfWorkspace({
                             className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto"
                             data-testid="pdf-cards"
                         >
-                            {visibleCards.map((c) => (
-                                <Card
-                                    key={c.id}
-                                    variant={c.id === selected ? "secondary" : "default"}
-                                    className={`pdf-review__proposal shrink-0 ${c.id === selected ? "is-selected" : ""}`}
-                                    data-testid={`pdf-card-${c.id}`}
-                                >
-                                    <Card.Header>
-                                        <Button
-                                            variant="ghost"
-                                            className="h-auto justify-start text-left whitespace-normal"
-                                            onPress={() => select(c)}
-                                        >
-                                            Стр. {c.page} · {c.text}
-                                        </Button>
-                                        <Card.Description>
-                                            {c.label_title}
-                                            {c.label === "amount"
-                                                ? ` · ${roles[c.role] ?? "Сумма"}`
-                                                : ""}
-                                            {c.label === "amount"
-                                                ? ` · ${c.currency ?? "Валюта не распознана"}`
-                                                : c.dictionary_match
-                                                  ? " · По словарю"
-                                                  : ""}{" "}
-                                            ·{" "}
-                                            {c.decision === "pending"
-                                                ? "На проверке"
-                                                : c.decision === "accepted"
-                                                  ? "Принято"
-                                                  : "Отклонено"}
-                                        </Card.Description>
-                                    </Card.Header>
-                                    <Card.Content className="text-sm">
-                                        <p>{c.reason}</p>
-                                        {conflicts(c) ? (
-                                            <p role="note">
-                                                Область пересекается с другим предложением. Уточните
-                                                границы или отклоните соседнее.
-                                            </p>
-                                        ) : null}
-                                        <TypeMenu
-                                            value={c.label}
-                                            labels={review.selected_types}
-                                            disabled={busy}
-                                            onChange={(label) =>
-                                                update(
-                                                    candidates.map((item) =>
-                                                        item.id === c.id
-                                                            ? retypeCandidate(
-                                                                  item,
-                                                                  label,
-                                                                  LABEL_CATALOGUE.find(
-                                                                      (row) => row.id === label,
-                                                                  )?.title ?? label,
-                                                              )
-                                                            : item,
-                                                    ),
-                                                )
-                                            }
-                                        />
-                                        {c.warnings.map((w, i) => (
-                                            <p key={i} className="text-foreground">
-                                                {w}
-                                            </p>
-                                        ))}
-                                    </Card.Content>
-                                    <Card.Footer className="flex flex-wrap gap-2">
-                                        <Button
-                                            size="sm"
-                                            isDisabled={
-                                                busy || !imageReady || c.page !== pageNumber
-                                            }
-                                            onPress={() => decide(c, "accepted")}
-                                        >
-                                            Принять
-                                        </Button>
-                                        <Button
-                                            size="sm"
-                                            variant="danger-soft"
-                                            isDisabled={busy}
-                                            onPress={() => decide(c, "rejected")}
-                                        >
-                                            Отклонить
-                                        </Button>
-                                        <Button
-                                            size="sm"
-                                            variant="tertiary"
-                                            isDisabled={busy || !imageReady}
-                                            onPress={() => {
-                                                select(c);
-                                                setDrawing("edit");
-                                            }}
-                                        >
-                                            Изменить область
-                                        </Button>
-                                    </Card.Footer>
-                                </Card>
-                            ))}
+                            {visibleCards.map((c) => {
+                                const overlaps = overlappingCandidates(c, candidates);
+                                const canMerge =
+                                    overlaps.length > 0 && canCoverCandidates(c, overlaps);
+                                return (
+                                    <Card
+                                        key={c.id}
+                                        variant={c.id === selected ? "secondary" : "default"}
+                                        className={`pdf-review__proposal shrink-0 ${c.id === selected ? "is-selected" : ""}`}
+                                        data-testid={`pdf-card-${c.id}`}
+                                    >
+                                        <Card.Header>
+                                            <Button
+                                                variant="ghost"
+                                                className="h-auto justify-start text-left whitespace-normal"
+                                                onPress={() => select(c)}
+                                            >
+                                                Стр. {c.page} · {c.text}
+                                            </Button>
+                                            <Card.Description>
+                                                {c.label_title}
+                                                {c.label === "amount"
+                                                    ? ` · ${roles[c.role] ?? "Сумма"}`
+                                                    : ""}
+                                                {c.label === "amount"
+                                                    ? ` · ${c.currency ?? "Валюта не распознана"}`
+                                                    : c.dictionary_match
+                                                      ? " · По словарю"
+                                                      : ""}{" "}
+                                                ·{" "}
+                                                {c.decision === "pending"
+                                                    ? "На проверке"
+                                                    : c.decision === "accepted"
+                                                      ? "Принято"
+                                                      : "Отклонено"}
+                                            </Card.Description>
+                                        </Card.Header>
+                                        <Card.Content className="text-sm">
+                                            <p>{c.reason}</p>
+                                            {overlaps.length > 0 ? (
+                                                <div role="note" className="flex flex-col gap-2">
+                                                    <p>
+                                                        {canMerge
+                                                            ? "При принятии найденные внутри фрагменты войдут в одну общую маску:"
+                                                            : "Область пересекает найденные фрагменты. Уточните границы или объедините области:"}
+                                                    </p>
+                                                    <ul className="list-inside list-disc">
+                                                        {overlaps.map((other) => (
+                                                            <li key={other.id}>
+                                                                {other.label_title}: {other.text}
+                                                                {other.decision === "rejected"
+                                                                    ? " (ранее отклонено)"
+                                                                    : ""}
+                                                            </li>
+                                                        ))}
+                                                    </ul>
+                                                    {c.review_kind === "manual" && !canMerge ? (
+                                                        <Button
+                                                            size="sm"
+                                                            variant="tertiary"
+                                                            isDisabled={busy || !imageReady}
+                                                            onPress={() => {
+                                                                const boxes = [
+                                                                    c,
+                                                                    ...overlaps,
+                                                                ].flatMap((item) => item.regions);
+                                                                resizeCandidate(c, [
+                                                                    Math.min(
+                                                                        ...boxes.map((b) => b[0]),
+                                                                    ),
+                                                                    Math.min(
+                                                                        ...boxes.map((b) => b[1]),
+                                                                    ),
+                                                                    Math.max(
+                                                                        ...boxes.map((b) => b[2]),
+                                                                    ),
+                                                                    Math.max(
+                                                                        ...boxes.map((b) => b[3]),
+                                                                    ),
+                                                                ]);
+                                                            }}
+                                                        >
+                                                            Объединить области
+                                                        </Button>
+                                                    ) : null}
+                                                </div>
+                                            ) : null}
+                                            {c.review_kind === "manual" ? (
+                                                <div className="my-2">
+                                                    <Label htmlFor={`pdf-text-${c.id}`}>
+                                                        Полный текст области — сверьте со сканом
+                                                    </Label>
+                                                    <TextArea
+                                                        id={`pdf-text-${c.id}`}
+                                                        className="w-full"
+                                                        rows={3}
+                                                        value={c.text}
+                                                        disabled={busy}
+                                                        onChange={(event) =>
+                                                            update(
+                                                                changePdfCandidate(candidates, {
+                                                                    ...c,
+                                                                    text: event.target.value,
+                                                                    decision: "pending",
+                                                                }),
+                                                            )
+                                                        }
+                                                    />
+                                                </div>
+                                            ) : null}
+                                            {candidates.some(
+                                                (item) => item.merged_into === c.id,
+                                            ) ? (
+                                                <p>
+                                                    Одна общая маска · Включено найденных областей:{" "}
+                                                    {
+                                                        candidates.filter(
+                                                            (item) => item.merged_into === c.id,
+                                                        ).length
+                                                    }
+                                                </p>
+                                            ) : null}
+                                            <TypeMenu
+                                                value={c.label}
+                                                labels={review.selected_types}
+                                                disabled={busy}
+                                                onChange={(label) =>
+                                                    update(
+                                                        changePdfCandidate(
+                                                            candidates,
+                                                            retypeCandidate(
+                                                                c,
+                                                                label,
+                                                                LABEL_CATALOGUE.find(
+                                                                    (row) => row.id === label,
+                                                                )?.title ?? label,
+                                                            ),
+                                                        ),
+                                                    )
+                                                }
+                                            />
+                                            {c.warnings.map((w, i) => (
+                                                <p key={i} className="text-foreground">
+                                                    {w}
+                                                </p>
+                                            ))}
+                                        </Card.Content>
+                                        <Card.Footer className="flex flex-wrap gap-2">
+                                            <Button
+                                                size="sm"
+                                                isDisabled={
+                                                    busy ||
+                                                    !imageReady ||
+                                                    c.page !== pageNumber ||
+                                                    (overlaps.length > 0 && !canMerge)
+                                                }
+                                                onPress={() => decide(c, "accepted", canMerge)}
+                                            >
+                                                {canMerge ? "Принять общую область" : "Принять"}
+                                            </Button>
+                                            <Button
+                                                size="sm"
+                                                variant="danger-soft"
+                                                isDisabled={busy}
+                                                onPress={() => decide(c, "rejected")}
+                                            >
+                                                Отклонить
+                                            </Button>
+                                            <Button
+                                                size="sm"
+                                                variant="tertiary"
+                                                isDisabled={busy || !imageReady}
+                                                onPress={() => {
+                                                    select(c);
+                                                    setDrawing("edit");
+                                                }}
+                                            >
+                                                Изменить область
+                                            </Button>
+                                        </Card.Footer>
+                                    </Card>
+                                );
+                            })}
                             {!candidates.length ? (
                                 <p>
                                     Выбранных данных не найдено. Это не гарантирует их отсутствия.

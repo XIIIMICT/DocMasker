@@ -89,6 +89,10 @@ in local test configuration only; never expose an HTTP failure-injection flag.
 OCR entity geometry must preserve visual line and ruled-cell boundaries; never
 flatten different table rows into a numeric identifier. Keep wrapped text
 within a cell supported. The layout contract lives in `docs/PDF_OCR_MVP.md`.
+Covering-mask decisions preserve the complete original candidate set; validate
+explicit `merged_into` ownership before painting. Page OCR words are immutable
+provenance for the card text, never an exported PDF text layer. The merge and
+cache-version contract is owned by `docs/PDF_OCR_MVP.md`.
 `src/pdf_to_docx/` converts corrected OCR blocks into a new DOCX or text-only
 XLSX source, then hands it to existing format review. Its durable contract and
 pending-only workbook hints live in `docs/PDF_TO_DOCX_MVP.md`.

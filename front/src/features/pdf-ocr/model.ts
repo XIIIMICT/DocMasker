@@ -18,6 +18,7 @@ export interface PdfCandidate {
     decision: "pending" | "accepted" | "rejected";
     review_kind?: "manual";
     origin?: "manual";
+    merged_into?: string;
 }
 export interface PdfPage {
     page: number;
@@ -26,6 +27,7 @@ export interface PdfPage {
     raster_sha256: string;
     ocr_status: "ready" | "error" | "not_requested";
     candidates: PdfCandidate[];
+    words?: { id: string; text: string; line: number; box: Box }[];
 }
 export interface PdfReview {
     selected_types: string[];
@@ -55,6 +57,80 @@ export function drawnBox(a: [number, number], b: [number, number]): Box | null {
 }
 export function editCandidate(item: PdfCandidate, box: Box): PdfCandidate {
     return { ...item, box, regions: [box], review_kind: "manual", decision: "pending" };
+}
+
+export function overlappingCandidates(item: PdfCandidate, items: PdfCandidate[]) {
+    return items.filter(
+        (other) =>
+            other.id !== item.id &&
+            !other.merged_into &&
+            other.page === item.page &&
+            item.regions.some((a) =>
+                other.regions.some(
+                    (b) =>
+                        Math.min(a[2], b[2]) > Math.max(a[0], b[0]) &&
+                        Math.min(a[3], b[3]) > Math.max(a[1], b[1]),
+                ),
+            ),
+    );
+}
+
+export function canCoverCandidates(item: PdfCandidate, others: PdfCandidate[]) {
+    return (
+        item.review_kind === "manual" &&
+        item.regions.length === 1 &&
+        others.every((other) =>
+            other.regions.every((b) => {
+                const a = item.regions[0];
+                return a[0] <= b[0] && a[1] <= b[1] && a[2] >= b[2] && a[3] >= b[3];
+            }),
+        )
+    );
+}
+
+/** Editing or undoing a covering decision restores its children for explicit review. */
+export function changePdfCandidate(items: PdfCandidate[], updated: PdfCandidate): PdfCandidate[] {
+    return items.map((item) =>
+        item.id === updated.id
+            ? { ...updated, merged_into: undefined }
+            : item.merged_into === updated.id
+              ? { ...item, decision: "pending", merged_into: undefined }
+              : item,
+    );
+}
+
+export function applyPdfDecision(
+    items: PdfCandidate[],
+    id: string,
+    decision: PdfCandidate["decision"],
+    merge = false,
+): PdfCandidate[] {
+    const item = items.find((c) => c.id === id)!;
+    if (decision !== "accepted") return changePdfCandidate(items, { ...item, decision });
+    const others = overlappingCandidates(item, items);
+    if (others.length && (!merge || !canCoverCandidates(item, others)))
+        throw new Error("pdf_region_conflict");
+    const covered = new Set(others.map((c) => c.id));
+    return items.map((c) =>
+        c.id === id
+            ? { ...c, decision, merged_into: undefined }
+            : covered.has(c.id) || (c.merged_into && covered.has(c.merged_into))
+              ? { ...c, decision: "accepted", merged_into: id }
+              : c,
+    );
+}
+
+/** Text is descriptive only; source pixels, never character offsets, define the mask. */
+export function regionText(page: PdfPage, box: Box): string {
+    return (page.words ?? [])
+        .filter(
+            (word) =>
+                Math.min(box[2], word.box[2]) > Math.max(box[0], word.box[0]) &&
+                Math.min(box[3], word.box[3]) > Math.max(box[1], word.box[1]),
+        )
+        .toSorted((a, b) => a.line - b.line || a.box[0] - b.box[0])
+        .map((w) => w.text)
+        .join(" ");
 }
 
 /** Changing the interpretation invalidates metadata produced by the detector. */

@@ -1,6 +1,6 @@
 [project]
 name = "docmasker-back"
-version = "0.5.7"
+version = "0.5.8"
 requires-python = "==3.15.*"
 dependencies = [
     "fastapi>=0.165.0",

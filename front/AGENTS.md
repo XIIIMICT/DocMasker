@@ -630,6 +630,11 @@ selected; exports remain server-validated. See `docs/PDF_TO_DOCX_MVP.md`.
 PDF region review reuses the accepted-proposal stack; after a decision, raise
 the next pending card and center its canonical source region, including pages
 loaded asynchronously. Do not scroll the whole application to do this.
+Manual covering masks use `pdf-ocr/model.ts` for explicit merge ownership,
+restoration to pending after edits, and complete area text from immutable OCR
+words. Hide absorbed child cards/overlays, retain them in server decisions, and
+count the covering region once. See `docs/PDF_OCR_MVP.md`; do not weaken the
+separate Word/Excel overlap rules.
 
 PDF conversion uses `OcrPageEditor` for cell correction, not masking decisions.
 Keep its address layout aligned with the XLSX builder. The scan/editor separator

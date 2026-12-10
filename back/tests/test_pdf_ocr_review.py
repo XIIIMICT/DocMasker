@@ -70,6 +70,46 @@ def test_fresh_raster_only_pdf_and_independent_control(review_files):
     assert len(validate_decisions(review, request)[1]) == 1
 
 
+def test_explicit_full_address_mask_absorbs_contained_finding_and_keeps_control(review_files):
+    folder, review, request = review_files
+    partial = request["decisions"][0]
+    full = {**partial, "id": "manual-full-address", "regions": [[15, 60, 210, 135]], "review_kind": "manual"}
+    partial["merged_into"] = full["id"]
+    request["decisions"].append(full)
+    assert validate_decisions(review, request) == {1: full["regions"]}
+    output = folder / "covered.pdf"
+    export(folder, request, output)
+    reader = PdfReader(output)
+    image = cast("Any", reader.pages[0]["/Resources"])["/XObject"]["/Raster"].get_object()
+    pixels = np.frombuffer(image.get_data(), dtype=np.uint8).reshape((800, 600, 3))
+    assert (pixels[60:135, 15:210] == 0).all()
+    assert (pixels[80:111, 300:461] == [0, 0, 255]).all()
+    assert not reader.pages[0].extract_text()
+
+
+@pytest.mark.parametrize(
+    "mutation",
+    [
+        lambda ds: ds[0].update(merged_into="missing"),
+        lambda ds: ds[-1].update(decision="rejected"),
+        lambda ds: ds[-1].pop("review_kind"),
+        lambda ds: ds[-1].update(regions=[[15, 60, 190, 135]]),
+        lambda ds: ds[0].update(decision="rejected"),
+        lambda ds: ds[-1].update(merged_into=ds[0]["id"]),
+    ],
+)
+def test_forged_or_incomplete_address_merge_is_atomic(review_files, mutation):
+    folder, _, request = review_files
+    partial = request["decisions"][0]
+    full = {**partial, "id": "manual-full-address", "regions": [[15, 60, 210, 135]], "review_kind": "manual"}
+    partial["merged_into"] = full["id"]
+    request["decisions"].append(full)
+    mutation(request["decisions"])
+    with pytest.raises(PdfReviewError):
+        export(folder, request, folder / "invalid.pdf")
+    assert not (folder / "invalid.pdf").exists()
+
+
 @pytest.mark.parametrize(
     ("mutation", "code"),
     [
@@ -216,6 +256,13 @@ def test_analysis_keeps_failed_raster_and_skips_detector_when_off(monkeypatch, t
     other = json.loads((tmp_path / "review.json").read_bytes())
     assert other["analysis_id"] != review["analysis_id"]
     assert all(p["ocr_status"] == "not_requested" for p in other["pages"])
+    monkeypatch.setattr(service, "recognize", lambda *_: [Word("корпус", 10, 10, 30, 10), Word("2", 45, 10, 10, 10)])
+    monkeypatch.setattr(service, "find_entities", lambda *_: [])
+    service.analyze(source, tmp_path, include_amounts=True, progress=lambda _: None)
+    complete = json.loads((tmp_path / "review.json").read_bytes())
+    assert complete["pages"][0]["candidates"] == []
+    assert [word["text"] for word in complete["pages"][0]["words"]] == ["корпус", "2"]
+    assert complete["pages"][0]["words"][1] == {"id": "p1-l0-w1", "line": 0, "text": "2", "box": [45, 10, 55, 20]}
 
 
 def test_processing_lock_is_cross_process_and_nonblocking(tmp_path):

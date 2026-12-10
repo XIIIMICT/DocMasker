@@ -112,6 +112,26 @@ detector metadata. Only active types can be accepted or exported. The server
 binds selection to analysis identity and rejects stale sets and overlapping
 accepted occurrences. Equal values remain independent.
 
+Manual covering regions can explicitly absorb smaller findings at the same
+location. Before acceptance the UI lists every overlapping finding, including
+previously rejected ones. A fully covering manual rectangle offers
+«Принять общую область»; a partial intersection first offers «Объединить области»
+to enlarge the pending rectangle for inspection. Drawing alone accepts nothing.
+Contained findings remain in the complete decision payload as accepted with
+`merged_into` pointing to the covering decision, but are represented by one
+card/overlay/statistic. Editing its text/type/geometry or rejecting that decision
+releases its children to pending and invalidates the result. Unrelated locations
+remain independent.
+
+The immutable page response includes original OCR words with page-local IDs,
+line order and canonical boxes. A drawn area assembles one descriptive text
+from all intersecting words, including words missed by the entity detector;
+the operator can correct that text in the card. Text never changes mask
+coordinates or becomes an output PDF text layer. Unreadable characters are not
+invented. `pdf-raster-entities-v4` invalidates older cached snapshots without
+these words; an already loaded older draft needs fresh analysis for full OCR
+text, or manual transcription from the scan.
+
 ## Durable API
 
 - `GET /api/pdf-review-types`: configured supported/default/personal types.
@@ -162,6 +182,11 @@ explicit manual edits. Missing/pending/stale/malformed decisions reject the
 whole export. Accepted regions overlapping an independently rejected occurrence
 are conflicts, not permission to hide that occurrence. Manual masks may cover
 other missed information, but are still explicit pixel-region decisions.
+For `merged_into`, both child and owner must be accepted, on the same canonical
+page; the owner is a manual single rectangle completely containing every child
+region. Missing owners, cycles, nested ownership, pending/rejected children and
+partial containment reject the whole export. Only validated owners are painted;
+undeclared overlaps and independently rejected occurrences remain conflicts.
 
 ## Output and coverage
 

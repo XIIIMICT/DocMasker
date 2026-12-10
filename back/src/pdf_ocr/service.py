@@ -36,6 +36,7 @@ from .limits import (
     PIPELINE_VERSION,
     PdfReviewError,
 )
+from .money import rows
 from .raster import prepare
 from .tesseract import recognize
 
@@ -93,6 +94,7 @@ def analyze(
                 msg = "pdf_artifact_limit"
                 raise PdfReviewError(msg)
             candidates = []
+            words = []
             ocr_status = "not_requested"
             if labels:
                 try:
@@ -123,6 +125,16 @@ def analyze(
                     "ocr_status": ocr_status,
                     "transform": transform,
                     "candidates": candidates,
+                    "words": [
+                        {
+                            "id": f"p{index + 1}-l{line}-w{number}",
+                            "text": word.text,
+                            "line": line,
+                            "box": [word.x, word.y, word.x + word.width, word.y + word.height],
+                        }
+                        for line, row in enumerate(rows(words))
+                        for number, word in enumerate(row)
+                    ],
                 }
             )
             image.close()
@@ -226,6 +238,38 @@ def validate_decisions(review: dict[str, Any], request: dict[str, Any]) -> dict[
         ):
             msg = "pdf_invalid_decisions"
             raise PdfReviewError(msg)
+    # A covering mask is explicit, source-bound and contains every replaced region.
+    # Flattened ownership avoids cycles and ambiguous nested replacement decisions.
+    for identifier, decision in indexed.items():
+        owner = decision.get("merged_into")
+        if owner is None:
+            continue
+        parent = indexed.get(owner) if isinstance(owner, str) else None
+        if (
+            not parent
+            or owner == identifier
+            or parent.get("merged_into") is not None
+            or decision["decision"] != "accepted"
+            or parent["decision"] != "accepted"
+            or parent.get("review_kind") != "manual"
+            or len(parent["regions"]) != 1
+            or parent["page"] != decision["page"]
+            or not all(
+                parent["regions"][0][0] <= b[0]
+                and parent["regions"][0][1] <= b[1]
+                and parent["regions"][0][2] >= b[2]
+                and parent["regions"][0][3] >= b[3]
+                for b in decision["regions"]
+            )
+        ):
+            msg = "pdf_region_conflict"
+            raise PdfReviewError(msg)
+    for identifier, decision in indexed.items():
+        if decision.get("merged_into") is not None:
+            continue
+        page = pages[decision["page"]]
+        regions = decision["regions"]
+        status = decision["decision"]
         target = accepted if status == "accepted" else rejected
         target.setdefault(page["page"], []).extend(regions)
         if status == "accepted":
