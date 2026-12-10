@@ -103,11 +103,32 @@ def _main() -> None:
             )
         elif action == "export":
             export(folder, json.loads((folder / "request.json").read_bytes()), folder / "masked.pdf")
+        elif action in ("apply_pdf", "restore_pdf"):
+            from .recovery import bounded, create, restore  # noqa: PLC0415 - load parsers only inside monitored child
+            from .recovery_jobs import unpack  # noqa: PLC0415 - child-only archive parsing
+
+            if action == "apply_pdf":
+                unpack(bounded(Path(source_arg)), folder, review=True)
+                create(
+                    folder,
+                    json.loads((folder / "request.json").read_bytes()),
+                    folder / "masked.pdf",
+                    folder / "keys.yaml",
+                )
+            else:
+                options = (folder / "request.json").read_bytes()
+                if options == b"archive":
+                    unpack(bounded(Path(source_arg)), folder)
+                else:
+                    (folder / "masked.pdf").write_bytes(bounded(Path(source_arg)))
+                    (folder / "keys.yaml").write_bytes(options)
+                restore(folder / "masked.pdf", folder / "keys.yaml", folder / "restored.pdf")
         else:
             msg = "pdf_invalid_action"
             raise PdfReviewError(msg)  # noqa: TRY301 - classified child exit boundary
     except Exception as error:  # noqa: BLE001 - native errors are classified without logging document content
-        (folder / "failure").write_text(error.code if isinstance(error, PdfReviewError) else "pdf_processing_failed")
+        fallback = "pdf_invalid_keys" if action in ("apply_pdf", "restore_pdf") else "pdf_processing_failed"
+        (folder / "failure").write_text(error.code if isinstance(error, PdfReviewError) else fallback)
         sys.exit(1)
 
 

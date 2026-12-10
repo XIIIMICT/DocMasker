@@ -99,6 +99,8 @@ export function PdfWorkspace({
     const [draft, setDraft] = useState<Box | null>(null);
     const [zoom, setZoom] = useState(100);
     const [result, setResult] = useState<Blob | null>(null);
+    const [outputMode, setOutputMode] = useState<"irreversible" | "reversible">("irreversible");
+    const [resultJob, setResultJob] = useState<JobAccepted | null>(null);
     const [resultUrl, setResultUrl] = useState<string | null>(null);
     const [imageReady, setImageReady] = useState(false);
     const [acceptedExpanded, setAcceptedExpanded] = useState(false);
@@ -130,6 +132,21 @@ export function PdfWorkspace({
         },
         [],
     );
+    useEffect(() => {
+        controller.current?.abort();
+        if (currentJob.current) void cancelJob(currentJob.current);
+        currentJob.current = null;
+        setBusy(false);
+        setReview(null);
+        setCandidates([]);
+        setManualPages([]);
+        setResult(null);
+        setResultJob(null);
+        setJob(null);
+        setError(null);
+        setStep("1");
+        setOutputMode("irreversible");
+    }, [file]);
     useEffect(() => {
         if (!result) {
             setResultUrl(null);
@@ -167,6 +184,7 @@ export function PdfWorkspace({
     function update(items: PdfCandidate[]) {
         setCandidates(items);
         setResult(null);
+        setResultJob(null);
         setError(null);
     }
     function select(item: PdfCandidate) {
@@ -261,12 +279,16 @@ export function PdfWorkspace({
     }
     async function generate() {
         if (!review || !job || !canExport) return;
+        controller.current?.abort();
+        const request = new AbortController();
+        controller.current = request;
         setBusy(true);
         setError(null);
         try {
             const response = await checked(
                 await fetch("/api/apply-pdf-review", {
                     method: "POST",
+                    signal: request.signal,
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({
                         job_id: job.job_id,
@@ -275,15 +297,43 @@ export function PdfWorkspace({
                         selected_types: review.selected_types,
                         decisions: candidates,
                         manual_reviewed: manualPages,
+                        output_mode: outputMode,
                     }),
                 }),
             );
-            setResult(await response.blob());
+            let pdf: Blob;
+            if (response.status === 202) {
+                const accepted = (await response.json()) as JobAccepted;
+                if (request.signal.aborted) {
+                    void cancelJob(accepted);
+                    return;
+                }
+                currentJob.current = accepted;
+                await waitForJobCompletion(accepted, request.signal, (status) =>
+                    setProgress(status.progress),
+                );
+                pdf = await (
+                    await checked(
+                        await fetch(`/api/pdf-results/${accepted.job_id}/pdf`, {
+                            signal: request.signal,
+                            cache: "no-store",
+                        }),
+                    )
+                ).blob();
+                if (request.signal.aborted) return;
+                setResultJob(accepted);
+            } else {
+                pdf = await response.blob();
+                setResultJob(null);
+            }
+            if (request.signal.aborted) return;
+            setResult(pdf);
             setStep("3");
         } catch (cause) {
+            if (request.signal.aborted) return;
             setError(cause instanceof Error ? cause.message : "Не удалось сформировать PDF.");
         } finally {
-            setBusy(false);
+            if (!request.signal.aborted) setBusy(false);
         }
     }
     function finishDraw(event: React.PointerEvent<SVGSVGElement>) {
@@ -427,8 +477,9 @@ export function PdfWorkspace({
                             на задание, 768 МБ памяти, одна обработка PDF одновременно.
                         </p>
                         <p className="text-warning text-sm">
-                            Маскирование необратимо. В PDF нет ключей YAML, восстановления и поиска
-                            по тексту. Ошибки OCR требуют ручной проверки страницы.
+                            По умолчанию маскирование необратимо. Перед выгрузкой можно явно выбрать
+                            PDF с отдельными ключами восстановления. Поискового OCR-слоя в
+                            результате нет. Ошибки OCR требуют ручной проверки страницы.
                         </p>
                         {busy ? (
                             <ProgressBar value={progress || undefined} isIndeterminate={!progress}>
@@ -500,6 +551,33 @@ export function PdfWorkspace({
                                 <Download aria-hidden className="size-4" />
                                 Скачать PDF
                             </Button>
+                            {resultJob ? (
+                                <>
+                                    <a
+                                        className="text-accent underline"
+                                        href={`/api/pdf-results/${resultJob.job_id}/keys`}
+                                        download="keys.yaml"
+                                    >
+                                        Скачать YAML отдельно
+                                    </a>
+                                    <a
+                                        className="text-accent underline"
+                                        href={resultJob.result_url}
+                                        download="pdf-with-keys.zip"
+                                    >
+                                        Скачать PDF и YAML в ZIP
+                                    </a>
+                                    <p className="text-warning text-sm">
+                                        YAML содержит скрытые изображения. Храните его отдельно от
+                                        PDF. Восстанавливаются пиксели подготовленных страниц, а не
+                                        исходный PDF, цвет, подписи или OCR-слой.
+                                    </p>
+                                </>
+                            ) : (
+                                <p className="text-muted text-sm">
+                                    Необратимый PDF: ключей восстановления нет.
+                                </p>
+                            )}
                             <p className="text-muted text-sm">
                                 Новый PDF содержит только изображения страниц. Исходный OCR-слой,
                                 метаданные и вложения не копируются. Проверьте весь результат перед
@@ -986,6 +1064,45 @@ export function PdfWorkspace({
                             ) : null}
                         </Card.Content>
                         <Card.Footer className="flex flex-col gap-2">
+                            <fieldset
+                                className="flex w-full flex-col gap-2 text-sm"
+                                disabled={busy}
+                            >
+                                <legend className="font-medium">Способ сохранения PDF</legend>
+                                {(
+                                    [
+                                        ["irreversible", "Необратимый PDF"],
+                                        ["reversible", "PDF с ключами восстановления"],
+                                    ] as const
+                                ).map(([mode, label]) => (
+                                    <label key={mode} className="flex items-start gap-2">
+                                        <input
+                                            type="radio"
+                                            name="pdf-output-mode"
+                                            value={mode}
+                                            checked={outputMode === mode}
+                                            onChange={() => {
+                                                setOutputMode(mode);
+                                                setResult(null);
+                                                setResultJob(null);
+                                            }}
+                                        />
+                                        {label}
+                                    </label>
+                                ))}
+                                {outputMode === "reversible" ? (
+                                    <p className="text-warning">
+                                        YAML содержит изображения скрытых областей. Храните ключи
+                                        отдельно: с ними можно восстановить пиксели подготовленных
+                                        страниц. SHA-256 связывает пару файлов, но не шифрует и не
+                                        подтверждает автора.
+                                    </p>
+                                ) : (
+                                    <p className="text-muted">
+                                        Без YAML и возможности восстановления.
+                                    </p>
+                                )}
+                            </fieldset>
                             <p className="text-muted text-sm">
                                 Осталось решений: {pending} · Непроверенных страниц: {unreviewed}
                             </p>

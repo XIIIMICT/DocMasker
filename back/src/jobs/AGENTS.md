@@ -79,6 +79,13 @@ publication, long jobs across lease intervals, queue-full staging cleanup and ac
   Converter output contracts and pending XLSX handoff hints live in
   `docs/PDF_TO_DOCX_MVP.md`. Never add a process-local converter scheduler.
 
+- `apply_pdf` / `restore_pdf` use migration `0008` after document ownership
+  migration `0007`. Share the same PDF-family admission and native spool lock;
+  publish a single complete result archive through ordinary worker fencing.
+  Key/PDF individual downloads still require owner-checked succeeded state.
+  Versioned schema, sensitive keys, resource and cleanup contract:
+  `docs/PDF_RECOVERY.md`. Do not parse recovery uploads in API/worker threads.
+
 Optional operator `profile_snapshot` metadata is validated/captured in review
 options/results and fingerprints, never in job DB rows. Legacy jobs without it
 keep their original contracts. See `docs/MASKING_PROFILES.md`.

@@ -2,7 +2,7 @@
 
 import { Card, Tabs } from "@heroui/react";
 import { Page, PageEdit, Table2Columns } from "iconoir-react";
-import { useRef } from "react";
+import { useRef, useState } from "react";
 
 import { Button } from "@/shared/ui/button";
 
@@ -15,20 +15,66 @@ export function PdfEntry({
     onFile,
     wordReady = false,
     excelReady = false,
+    busy = false,
 }: {
     destination: PdfDestination;
     onDestinationChange: (value: PdfDestination) => void;
     onFile: (file: File) => void;
     wordReady?: boolean;
     excelReady?: boolean;
+    busy?: boolean;
 }) {
     const input = useRef<HTMLInputElement>(null);
+    const [error, setError] = useState<string | null>(null);
+    const [dragging, setDragging] = useState(false);
     const isWord = destination === "docx";
     const isExcel = destination === "xlsx";
     const isConversion = isWord || isExcel;
     const unavailable = (isWord && !wordReady) || (isExcel && !excelReady);
+    function choose(files: File[]) {
+        setDragging(false);
+        const message = busy
+            ? "Дождитесь завершения текущей обработки PDF."
+            : unavailable
+              ? "Это действие пока недоступно. Выберите доступное направление PDF."
+              : files.length !== 1
+                ? "Загрузите ровно один PDF. Несколько файлов не выбираются автоматически."
+                : !/\.pdf$/i.test(files[0].name)
+                  ? "Для этого действия нужен файл PDF."
+                  : files[0].size === 0
+                    ? "PDF пуст. Выберите другой файл."
+                    : files[0].size > 25 * 1024 ** 2
+                      ? "PDF больше 25 МиБ. Разделите документ и повторите загрузку."
+                      : null;
+        setError(message);
+        if (!message) onFile(files[0]);
+    }
     return (
-        <Card className="mx-auto w-full max-w-3xl">
+        <Card
+            className={`relative mx-auto w-full max-w-3xl ${dragging ? "editor-pane--dragging" : ""}`}
+            data-testid="pdf-entry-drop"
+            onDragOverCapture={(event) => {
+                if (Array.from(event.dataTransfer.types).includes("Files")) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    setDragging(true);
+                }
+            }}
+            onDragLeaveCapture={(event) => {
+                if (!event.currentTarget.contains(event.relatedTarget as Node | null))
+                    setDragging(false);
+            }}
+            onDropCapture={(event) => {
+                if (
+                    Array.from(event.dataTransfer.types).includes("Files") ||
+                    event.dataTransfer.files.length
+                ) {
+                    event.preventDefault();
+                    event.stopPropagation();
+                    choose(Array.from(event.dataTransfer.files));
+                }
+            }}
+        >
             <Card.Header>
                 <Page aria-hidden className="text-accent size-7" />
                 <Card.Title>Работа с PDF</Card.Title>
@@ -74,7 +120,7 @@ export function PdfEntry({
                     <p className="text-sm">
                         {isConversion
                             ? `Сверьте распознанный текст со сканом, исправьте ошибки OCR, затем перейдите к обычной проверке ${isWord ? "Word" : "Excel"}. Результат — ${isWord ? "DOCX" : "XLSX"} и отдельный YAML для восстановления распознанного текста.`
-                            : "Выберите типы данных, проверьте найденные области на страницах и добавьте пропущенные вручную. Только принятые области будут необратимо закрашены в новом PDF. Без YAML и восстановления."}
+                            : "Выберите типы данных, проверьте найденные области и добавьте пропущенные вручную. По умолчанию PDF необратим; перед выгрузкой можно явно выбрать отдельные ключи восстановления пикселей."}
                     </p>
                     {isConversion ? (
                         <p className="text-muted text-sm">
@@ -91,9 +137,22 @@ export function PdfEntry({
                 <p className="text-muted text-sm">
                     PDF без пароля · до 25 МиБ и 40 страниц · обработка локальным OCR.
                 </p>
+                <p className="text-muted text-sm">
+                    Перетащите один PDF в эту карточку или выберите его кнопкой.
+                </p>
+                {dragging ? (
+                    <div className="editor-pane__dropzone pointer-events-none" aria-hidden>
+                        Отпустите один PDF здесь
+                    </div>
+                ) : null}
+                {error ? (
+                    <p role="alert" className="text-danger text-sm">
+                        {error}
+                    </p>
+                ) : null}
                 <Button
                     className="w-fit"
-                    isDisabled={unavailable}
+                    isDisabled={unavailable || busy}
                     onPress={() => input.current?.click()}
                 >
                     Выбрать PDF
@@ -103,10 +162,10 @@ export function PdfEntry({
                     type="file"
                     accept=".pdf,application/pdf"
                     hidden
-                    disabled={unavailable}
+                    disabled={unavailable || busy}
                     onChange={(event) => {
-                        const file = event.target.files?.[0];
-                        if (file) onFile(file);
+                        if (event.target.files?.length) choose(Array.from(event.target.files));
+                        event.target.value = "";
                     }}
                 />
             </Card.Content>

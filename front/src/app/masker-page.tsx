@@ -1,21 +1,23 @@
 "use client";
 
 import { Tabs } from "@heroui/react";
-import { Page, PageEdit, Table2Columns } from "iconoir-react";
+import { Page } from "iconoir-react";
 import { useState } from "react";
 
 import type { ProfileChoice } from "@/features/masking-profiles/model";
 import { DocxReviewWorkspace } from "@/features/masking/docx-review-workspace";
-import { ACCEPTED_EXTENSIONS, fileKind, XLSX_MIME } from "@/features/masking/types";
+import { ACCEPTED_EXTENSIONS, DOCX_MIME, fileKind, XLSX_MIME } from "@/features/masking/types";
 import { useMaskerWorkflow } from "@/features/masking/use-masker-workflow";
 import { XlsxReviewWorkspace } from "@/features/masking/xlsx-review-workspace";
 import { PdfEntry, type PdfDestination } from "@/features/pdf-ocr/entry";
+import { PdfRecovery } from "@/features/pdf-ocr/recovery";
 import { PdfWorkspace } from "@/features/pdf-ocr/workspace";
 import {
     PdfToDocxWorkspace,
     type PdfImportContext,
 } from "@/features/pdf-to-docx/pdf-to-docx-workspace";
 import { Brand } from "@/shared/ui/brand";
+import { FormatIcon } from "@/shared/ui/format-icon";
 import { PaletteChooser } from "@/shared/ui/palette-provider";
 import {
     DemaskInputPane,
@@ -23,13 +25,16 @@ import {
     MaskResultPane,
     UnmaskResultPane,
 } from "@/shared/ui/panes";
+import { useSecret } from "@/shared/ui/secret-provider";
+import { SecretSnow } from "@/shared/ui/secret-snow";
 import { SupportButton } from "@/shared/ui/support-button";
 import { ThemeSwitcher } from "@/shared/ui/theme-switcher";
 import { WelcomeGuide } from "@/shared/ui/welcome-guide";
 
 export function MaskerPage({ supportMail }: { supportMail: string }) {
+    const secret = useSecret();
     const w = useMaskerWorkflow();
-    const [documentFormat, setDocumentFormat] = useState<"word" | "excel" | "pdf">("word");
+    const [documentFormat, setDocumentFormat] = useState<"office" | "pdf">("office");
     const [pdfDestination, setPdfDestination] = useState<PdfDestination>("pdf");
     const [pdfFile, setPdfFile] = useState<File | null>(null);
     const [importedProfile, setImportedProfile] = useState<{
@@ -39,42 +44,33 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
     const [pdfImport, setPdfImport] = useState<{ file: File; context?: PdfImportContext } | null>(
         null,
     );
-    const selectedKind = w.selectedFile ? fileKind(w.selectedFile) : null;
-    const shownFormat =
-        w.inMaskMode && (pdfFile || documentFormat === "pdf")
-            ? "pdf"
-            : selectedKind === "xlsx"
-              ? "excel"
-              : selectedKind === "docx"
-                ? "word"
-                : documentFormat === "pdf"
-                  ? "word"
-                  : documentFormat;
-    function chooseDocumentFormat(next: "word" | "excel" | "pdf") {
+    const shownFormat = w.inMaskMode ? documentFormat : "office";
+    function chooseDocumentFormat(next: "office" | "pdf") {
         setDocumentFormat(next);
-        if (w.inMaskMode) setPdfFile(null);
-        if (w.selectedFile && fileKind(w.selectedFile) !== (next === "excel" ? "xlsx" : "docx")) {
-            w.update({ selectedFile: null, docxReview: null, restoredFile: null, error: null });
-        }
         if (w.fileInputRef.current) w.fileInputRef.current.value = "";
     }
     function chooseAnotherFile() {
-        setPdfFile(null);
         setPdfImport(null);
+        setImportedProfile(null);
         w.onReviewExit();
-        setDocumentFormat("word");
+        setDocumentFormat("office");
+    }
+    function chooseAnotherPdfFile() {
+        setPdfFile(null);
+        setDocumentFormat("pdf");
     }
     const reviewState = w.inMaskMode ? w.docxReview : null;
     const reviewFile = reviewState ? w.selectedFile : null;
-    const reviewActive = reviewState !== null && reviewFile !== null;
+    const reviewActive = shownFormat === "office" && reviewState !== null && reviewFile !== null;
     const xlsxFile = w.maskingFile && fileKind(w.maskingFile) === "xlsx" ? w.maskingFile : null;
-    const xlsxActive = w.inMaskMode && xlsxFile !== null;
+    const xlsxActive = w.inMaskMode && shownFormat === "office" && xlsxFile !== null;
     const pdfActive = w.inMaskMode && shownFormat === "pdf" && pdfFile !== null;
     const pdfShown = w.inMaskMode && shownFormat === "pdf";
     const inReview = reviewActive || xlsxActive || pdfActive;
 
     return (
-        <div className="app-shell">
+        <div className={`app-shell${!inReview ? " app-shell--entry" : ""}`}>
+            <SecretSnow />
             <header
                 className={`app-header shrink-0 ${inReview ? "app-header--review" : "app-header--upload"}${xlsxActive ? " app-header--xlsx" : ""}${pdfActive ? " app-header--pdf" : ""}`}
             >
@@ -82,37 +78,25 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                 <WelcomeGuide />
                 {!inReview ? (
                     <Tabs
-                        className="shrink-0"
+                        className="format-menu shrink-0"
+                        orientation={secret.active ? "vertical" : "horizontal"}
                         selectedKey={shownFormat}
                         onSelectionChange={(key) => {
-                            if (key === "word" || key === "excel" || key === "pdf")
-                                chooseDocumentFormat(key);
+                            if (key === "office" || key === "pdf") chooseDocumentFormat(key);
                         }}
                     >
                         <Tabs.ListContainer>
                             <Tabs.List aria-label="Формат документа">
                                 <Tabs.Tab
-                                    id="word"
+                                    id="office"
                                     className="gap-2 whitespace-nowrap max-[40rem]:px-2.5"
                                 >
-                                    <PageEdit className="text-accent size-5 shrink-0" aria-hidden />
+                                    <FormatIcon kind="office" />
                                     <span>
-                                        Word
-                                        <span className="max-[40rem]:sr-only"> .docx</span>
-                                    </span>
-                                    <Tabs.Indicator />
-                                </Tabs.Tab>
-                                <Tabs.Tab
-                                    id="excel"
-                                    className="gap-2 whitespace-nowrap max-[40rem]:px-2.5"
-                                >
-                                    <Table2Columns
-                                        className="text-success size-5 shrink-0"
-                                        aria-hidden
-                                    />
-                                    <span>
-                                        Excel
-                                        <span className="max-[40rem]:sr-only"> .xlsx</span>
+                                        {w.inMaskMode ? "Word / Excel" : "Word / Excel / PDF"}
+                                        {w.inMaskMode ? (
+                                            <span className="max-[40rem]:sr-only"> .docx, .xlsx</span>
+                                        ) : null}
                                     </span>
                                     <Tabs.Indicator />
                                 </Tabs.Tab>
@@ -121,7 +105,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                         id="pdf"
                                         className="gap-2 whitespace-nowrap max-[40rem]:px-2.5"
                                     >
-                                        <Page className="text-accent size-5 shrink-0" aria-hidden />
+                                        <FormatIcon kind="pdf" />
                                         <span>
                                             PDF<span className="max-[40rem]:sr-only"> · скан</span>
                                         </span>
@@ -141,8 +125,8 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                             <strong title={reviewFile.name}>{reviewFile.name}</strong>
                             <span>
                                 {reviewState.loaded
-                                    ? "Рецензирование документа"
-                                    : "ШАГ 1 · Проверка предложений"}
+                                    ? "Рецензирование Word · .docx"
+                                    : "Word · .docx · ШАГ 1 · Проверка предложений"}
                             </span>
                         </span>
                     </div>
@@ -180,6 +164,16 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                     </form>
                 </div>
             </header>
+            {!inReview ? (
+                <div className="secret-entry-heading">
+                    <p>Выберите формат · начните проверку</p>
+                    <h1>
+                        Документы
+                        <br />
+                        под контролем
+                    </h1>
+                </div>
+            ) : null}
 
             <main className={`masker-body${inReview ? " masker-body--review" : ""}`}>
                 {xlsxFile ? (
@@ -231,7 +225,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                             <PdfWorkspace
                                 key={pdfFile.lastModified + pdfFile.name}
                                 file={pdfFile}
-                                onChooseAnotherFile={chooseAnotherFile}
+                                onChooseAnotherFile={chooseAnotherPdfFile}
                             />
                         </div>
                         <div
@@ -245,13 +239,13 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                 key={pdfFile.lastModified + pdfFile.name}
                                 file={pdfFile}
                                 destination={pdfDestination === "xlsx" ? "xlsx" : "docx"}
-                                onChooseAnotherFile={chooseAnotherFile}
+                                onChooseAnotherFile={chooseAnotherPdfFile}
                                 onConvertedFile={(file, context, profile) => {
                                     setImportedProfile(profile ? { file, choice: profile } : null);
                                     setPdfImport({ file, context });
                                     w.importMaskingFile(file);
                                     setPdfFile(null);
-                                    setDocumentFormat(fileKind(file) === "xlsx" ? "excel" : "word");
+                                    setDocumentFormat("office");
                                 }}
                             />
                         </div>
@@ -266,7 +260,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                         excelReady
                     />
                 ) : null}
-                {pdfShown || xlsxActive ? null : reviewActive && reviewState && reviewFile ? (
+                {reviewActive && reviewState && reviewFile ? (
                     <DocxReviewWorkspace
                         file={reviewFile}
                         initialProfile={
@@ -303,10 +297,11 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                         onSearchAdd={w.onReviewSearchAdd}
                         onChooseAnotherFile={chooseAnotherFile}
                     />
-                ) : (
-                    <>
-                        <div className="editor-grid">
-                            {w.inMaskMode ? (
+                ) : null}
+                <div className={pdfShown || xlsxActive || reviewActive ? "hidden" : "contents"}>
+                    <div className="editor-grid">
+                        {w.inMaskMode ? (
+                            inReview ? null : (
                                 <MaskInputPane
                                     input={w.input}
                                     inputTextRef={w.inputTextRef}
@@ -324,33 +319,38 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                     onFileActionPress={w.onMaskFileActionPress}
                                     onMask={w.handleMask}
                                 />
-                            ) : (
-                                <DemaskInputPane
-                                    input={w.input}
-                                    inputTextRef={w.inputTextRef}
-                                    sourceDocRef={w.sourceDocRef}
-                                    selectedFile={w.selectedFile}
-                                    inFileMode={w.inFileMode}
-                                    busy={w.busy}
-                                    unmaskEnabled={w.unmaskEnabled}
-                                    activeJob={w.activeJob !== null}
-                                    keysInvalid={w.keysInvalid}
-                                    demaskKeys={w.demaskKeys}
-                                    inputTab={w.inputTab}
-                                    demaskStats={w.demaskStats}
-                                    drag={w.drag}
-                                    onTextChange={w.onTextChange}
-                                    onDemaskKeysChange={(value) => w.update({ demaskKeys: value })}
-                                    onKeysDrop={w.onKeysDrop}
-                                    onInputTabChange={(key) => w.update({ inputTab: key })}
-                                    onDataFilePress={w.onDataFileActionPress}
-                                    onKeysFilePress={w.onKeysFileActionPress}
-                                    onUnmask={w.handleUnmask}
-                                />
-                            )}
+                            )
+                        ) : (
+                            <DemaskInputPane
+                                input={w.input}
+                                inputTextRef={w.inputTextRef}
+                                sourceDocRef={w.sourceDocRef}
+                                selectedFile={w.selectedFile}
+                                inFileMode={w.inFileMode}
+                                busy={w.busy}
+                                unmaskEnabled={w.unmaskEnabled}
+                                activeJob={w.activeJob !== null}
+                                keysInvalid={w.keysInvalid}
+                                demaskKeys={w.demaskKeys}
+                                inputTab={w.inputTab}
+                                demaskStats={w.demaskStats}
+                                drag={w.drag}
+                                onTextChange={w.onTextChange}
+                                onDemaskKeysChange={w.onDemaskKeysChange}
+                                onInputTabChange={(key) => w.update({ inputTab: key })}
+                                onDataFilePress={w.onDataFileActionPress}
+                                recoveryKeysFile={w.recoveryDraft.recoveryKeysFile}
+                                recoveryArchive={w.recoveryDraft.recoveryArchive}
+                                recoveryIsPdf={w.recoveryDraft.recoveryFormat === "pdf"}
+                                selectingFiles={w.selectingFiles}
+                                onRecoveryReset={w.onRecoveryReset}
+                                onUnmask={w.handleUnmask}
+                            />
+                        )}
 
-                            <div className="editor-pane">
-                                {w.inMaskMode ? (
+                        <div className="editor-pane">
+                            {w.inMaskMode ? (
+                                inReview ? null : (
                                     <MaskResultPane
                                         error={w.error}
                                         resultTab={w.resultTab}
@@ -382,44 +382,71 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                         onDownloadKeys={w.downloadKeys}
                                         onDownloadArchive={w.downloadMaskArchive}
                                     />
-                                ) : (
-                                    <UnmaskResultPane
-                                        error={w.error}
-                                        restored={w.restored}
-                                        restoredFile={w.restoredFile}
-                                        restoredDocRef={w.restoredDocRef}
-                                        demaskKeys={w.demaskKeys}
-                                        inFileMode={w.inFileMode}
-                                        canDownload={w.canDownloadRestored}
-                                        onDownload={w.downloadRestored}
-                                    />
-                                )}
+                                )
+                            ) : w.recoveryDraft.recoveryFormat === "pdf" ? (
+                                w.error ? (
+                                    <p role="alert" className="text-danger">
+                                        {w.error}
+                                    </p>
+                                ) : null
+                            ) : (
+                                <UnmaskResultPane
+                                    error={w.error}
+                                    restored={w.restored}
+                                    restoredFile={w.restoredFile}
+                                    restoredDocRef={w.restoredDocRef}
+                                    demaskKeys={w.demaskKeys}
+                                    inFileMode={w.inFileMode}
+                                    canDownload={w.canDownloadRestored}
+                                    onDownload={w.downloadRestored}
+                                />
+                            )}
+                            <div
+                                className={
+                                    !w.inMaskMode && w.recoveryDraft.recoveryFormat === "pdf"
+                                        ? "flex min-h-0 flex-1 flex-col overflow-auto"
+                                        : "hidden"
+                                }
+                            >
+                                <PdfRecovery
+                                    file={
+                                        w.recoveryDraft.recoveryFormat === "pdf"
+                                            ? w.recoveryDraft.selectedFile
+                                            : null
+                                    }
+                                    keysFile={
+                                        w.recoveryDraft.recoveryFormat === "pdf"
+                                            ? w.recoveryDraft.recoveryKeysFile
+                                            : null
+                                    }
+                                    archiveFile={
+                                        w.recoveryDraft.recoveryFormat === "pdf"
+                                            ? w.recoveryDraft.recoveryArchive
+                                            : null
+                                    }
+                                    onReset={w.onRecoveryReset}
+                                />
                             </div>
                         </div>
-                    </>
-                )}
+                    </div>
+                </div>
 
                 <input
                     ref={w.fileInputRef}
                     type="file"
                     accept={
                         w.inMaskMode
-                            ? shownFormat === "excel"
-                                ? `.xlsx,${XLSX_MIME}`
-                                : ACCEPTED_EXTENSIONS.filter(
-                                      (extension) => extension !== ".xlsx",
-                                  ).join(",")
-                            : `.docx,.xlsx,${XLSX_MIME}`
+                            ? `${ACCEPTED_EXTENSIONS.join(",")},${DOCX_MIME},${XLSX_MIME}`
+                            : `.docx,.xlsx,.pdf,.txt,.yaml,.yml,.zip,${DOCX_MIME},${XLSX_MIME}`
+                    }
+                    multiple={!w.inMaskMode}
+                    aria-label={
+                        w.inMaskMode
+                            ? "Загрузить Word, Excel или TXT"
+                            : "Документ и YAML или ZIP-комплект"
                     }
                     hidden
                     onChange={w.onFileSelected}
-                />
-                <input
-                    ref={w.keysInputRef}
-                    type="file"
-                    accept=".yaml,.yml"
-                    hidden
-                    onChange={w.onKeysSelected}
                 />
             </main>
         </div>

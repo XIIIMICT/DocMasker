@@ -199,6 +199,52 @@ async def test_pdf_metadata_images_exports_are_owner_scoped(security_env, kind, 
         assert (await client.get(f"{prefix}/{job.id}/pages/1", headers=b)).status_code == 404
         url = "/api/apply-pdf-review" if kind == "review_pdf" else f"{prefix}/{job.id}{export_suffix}"
         assert (await client.post(url, json={"job_id": job.id}, headers=b)).status_code == 404
+        if kind == "review_pdf":
+            assert (
+                await client.post(url, json={"job_id": job.id, "output_mode": "reversible"}, headers=b)
+            ).status_code == 404
+        repo.dispose()
+
+
+@pytest.mark.parametrize("kind", ["apply_pdf", "restore_pdf"])
+async def test_pdf_recovery_downloads_status_cancel_revoked_expired(security_env, kind):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        a, b = await session(client, "synthetic-a"), await session(client, "synthetic-b")
+        actor = dependencies.auth_repository().session_principal(a["X-DocMasker-Session"])
+        repo = JobRepository(security_env)
+        token = principal.set(actor)
+        try:
+            job = repo.create(kind, max_active=16, ttl_seconds=3600)
+        finally:
+            principal.reset(token)
+        repo.claim(lease_seconds=30, concurrency=1)
+        store = ArtifactStore(security_env.jobs_dir)
+        store.write(
+            job.id, "result", archive({"masked.pdf": b"synthetic", "restored.pdf": b"synthetic", "keys.yaml": CANARY})
+        )
+        # A spool file alone does not publish keys or results.
+        assert (await client.get(f"/api/pdf-results/{job.id}/pdf", headers=a)).status_code == 404
+        repo.succeed(job.id, "result", ttl_seconds=3600)
+        routes = [f"/api/jobs/{job.id}", f"/api/jobs/{job.id}/result", f"/api/pdf-results/{job.id}/pdf"]
+        if kind == "apply_pdf":
+            routes.append(f"/api/pdf-results/{job.id}/keys")
+        for route in routes:
+            own = await client.get(route, headers=a)
+            assert own.status_code == 200
+            if not route.endswith(job.id):
+                assert own.headers["cache-control"] == "no-store"
+            assert (await client.get(route, headers=b)).status_code == 404
+            assert (await client.get(route)).status_code == 401
+        assert (await client.delete(f"/api/jobs/{job.id}", headers=b)).status_code == 404
+        engine = create_engine(security_env.sqlalchemy_database_url)
+        with engine.begin() as connection:
+            connection.execute(
+                text("UPDATE auth_sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE id=:id"),
+                {"id": uuid.UUID(a["X-DocMasker-Session"])},
+            )
+        for route in routes:
+            assert (await client.get(route, headers=a)).status_code == 401
+        engine.dispose()
         repo.dispose()
 
 

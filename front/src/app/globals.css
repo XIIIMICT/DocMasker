@@ -1180,6 +1180,7 @@ html {
 }
 
 .editor-pane__dropzone {
+    pointer-events: none;
     position: absolute;
     inset: 0;
     display: flex;
@@ -1190,6 +1191,16 @@ html {
     text-align: center;
     font-weight: 600;
     color: var(--text-secondary);
+}
+
+.recovery-upload-summary {
+    flex: 0 0 auto;
+    padding: 0.6rem 0.8rem;
+    border: 1px dashed var(--border);
+    border-radius: var(--field-radius);
+    color: var(--text-secondary);
+    font-size: 0.8rem;
+    overflow-wrap: anywhere;
 }
 
 /* Visually-disabled primary button (we avoid the native `disabled` attribute

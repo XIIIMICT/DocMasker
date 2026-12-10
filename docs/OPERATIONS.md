@@ -46,10 +46,16 @@ runs. `POSTGRES_PASSWORD` is read from the same components in both places.
 
 ### PDF upload envelope
 
-The PDF file limit remains 25 MiB, counted by the backend from actual bytes.
-Configure the site's Nginx `server` block with `client_max_body_size 32m;`
-and keep Next's `experimental.proxyClientMaxBodySize` at 32 MiB to allow
-multipart overhead. Next's default 10 MiB proxy buffer can truncate requests;
+The masking PDF file limit remains 25 MiB, counted by the backend from actual
+bytes; its multipart envelope requires at least 32 MiB. Shared recovery has a
+separate envelope: up to 128 MiB PDF/ZIP plus 16 MiB pixel YAML. Next's
+`experimental.proxyClientMaxBodySize` is 150 MiB to retain that complete body.
+An ingress that exposes this recovery path must allow its envelope too
+(`client_max_body_size 150m;`); the older `32m` masking setting alone cannot
+carry the largest recovery pair. Review memory before deployment: this frontend
+body buffer is additional to native-child RSS. This local change does not
+configure or verify a production ingress.
+Next's default 10 MiB proxy buffer can truncate requests;
 raising only the Nginx limit is insufficient. Neither setting raises the
 backend's page, pixel, processing-time or concurrent-job limits.
 

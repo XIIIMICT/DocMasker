@@ -105,6 +105,10 @@ export interface ModeState {
     selection: CorrectionSelection | null;
     // Demasking input and result.
     demaskKeys: string;
+    recoveryKeysFile: File | null;
+    recoveryArchive: File | null;
+    recoveryFormat: "office" | "pdf" | "text" | null;
+    selectingFiles: boolean;
     inputTab: string;
     restored: string;
     restoredFile: DocxResult | null;
@@ -135,6 +139,10 @@ export function emptyModeState(): ModeState {
         selectedEntityId: null,
         selection: null,
         demaskKeys: "",
+        recoveryKeysFile: null,
+        recoveryArchive: null,
+        recoveryFormat: null,
+        selectingFiles: false,
         inputTab: "data",
         restored: "",
         restoredFile: null,

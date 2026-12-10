@@ -9,6 +9,27 @@ manual. Back, dismissal, Escape and reopening preserve the document, output and
 unfinished review. Focus returns to the header opener. Small decorative line
 icons supplement labels; phone layouts use readable cards and internal scrolling.
 
+Use the shared **Word / Excel** entry to pick or drop `.docx` or `.xlsx`; the
+existing format review opens automatically and retains the actual format and
+filename. PDF / scans remains a separate entry. Text input and `.txt` still work.
+Switching entries/modes preserves independent drafts; unsupported files show an
+error without clearing a valid draft.
+
+Recovery has one **Документ и YAML или ZIP-комплект** picker/drop area. Select
+the document and its `.yaml`/`.yml` together, or one downloaded ZIP. Dropping
+over the text, preview or keys view uses the same validation. Different basenames
+are allowed; server binding remains authoritative. Invalid/incomplete replacement
+preserves a complete draft. Clear it explicitly before staging a new counterpart.
+Pasted text/manual YAML and TXT recovery remain available.
+
+PDF is irreversible by default, without keys. Explicit **PDF с ключами
+восстановления** export creates sensitive pixel-patch YAML for the exact downloaded
+PDF. The same recovery input accepts that pair or ZIP. It restores prepared raster
+pixels only, not original bytes, color, PDF structure, OCR, signatures, vectors,
+attachments or metadata. YAML contains hidden images and must stay separate; it
+is neither encryption nor source authenticity. Office OCR keys restore corrected
+Office text, never the source scan.
+
 Choose supported types before analysis. All selects available categories without
 accepting findings; Personal excludes organizations/money and shows its exact
 composition. Money is initially off. Type changes reset decisions and analyze

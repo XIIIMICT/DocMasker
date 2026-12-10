@@ -1,10 +1,12 @@
 import type { Metadata } from "next";
 
 import { paletteBootstrap } from "@/shared/ui/palette-state";
+import { secretBootstrap } from "@/shared/ui/secret-state";
 
 import { Providers } from "./providers";
 
 import "./globals.css";
+import "./secret.css";
 
 // The server-owned palette gate must be read per request, including routes that
 // would otherwise be prerendered. Never freeze a test flag into static HTML.
@@ -34,6 +36,7 @@ export default function RootLayout({
         >
             <head>
                 <script dangerouslySetInnerHTML={{ __html: paletteBootstrap(paletteEnabled) }} />
+                <script dangerouslySetInnerHTML={{ __html: secretBootstrap() }} />
                 {/* Plain <title> (no metadata.title): Next/React 19 re-applies a
                     metadata title after hydration and would overwrite the
                     client-set per-mode title. This static value is only the

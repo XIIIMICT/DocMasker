@@ -778,8 +778,14 @@ scope and never enters the output XLSX.
 The durable `review_pdf` kind and `/api/pdf-review-types`, `/api/review-pdf`, `/api/pdf-review/{id}`,
 `/api/pdf-review/{id}/pages/{page}`, `/api/apply-pdf-review` contracts, limits,
 region validation and raster-only output are specified in
-[PDF OCR MVP](PDF_OCR_MVP.md). They do not generate YAML or change the
-DOCX/XLSX endpoints. No deployment is implied by these local routes.
+[PDF OCR MVP](PDF_OCR_MVP.md). Irreversible PDF without YAML remains the default.
+Explicit output_mode=reversible returns 202 for apply_pdf; multipart
+POST /api/restore-pdf returns 202 for restore_pdf. Authorized individual
+GET /api/pdf-results/{id}/pdf|keys and existing job ZIP downloads expose only
+successful whole results. The separate schema, limits and error codes
+pdf_invalid_keys, pdf_keys_mismatch, pdf_recovery_limit are specified in
+[PDF recovery](PDF_RECOVERY.md); Office endpoints remain unchanged.
+No deployment is implied by these local routes.
 
 Editable PDF conversion uses `review_pdf_docx` in the same queue and admission
 budget; `/api/pdf-to-docx` returns ordinary JobAccepted. Corrected DOCX and

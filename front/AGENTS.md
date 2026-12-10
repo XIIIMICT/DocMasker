@@ -108,7 +108,10 @@ Rules:
 - `app/masker-page.tsx` — thin view (header + editor grid + hidden file inputs);
   it calls `features/masking/use-masker-workflow.ts` for all state/handlers and
   renders `shared/ui/panes.tsx`; it owns no business logic. Keep the Word/Excel
-  picker in the header next to «Инструкция», using primary HeroUI `Tabs` with the
+  entry in the header next to «Инструкция»: one Word / Excel tab accepts both
+  `.docx` and `.xlsx` and routes through the existing `fileKind` handler; PDF stays
+  separate. Entry changes must preserve drafts, imported profile/context and
+  independent masking/demasking state. Keep primary HeroUI `Tabs` with the
   built-in indicator and decorative Iconoir icons.
 - `features/masking/` — `types.ts` (ModeState, value types, constants,
   `emptyModeState`, `fileKind`), `use-masker-workflow.ts` (state, derived values,
@@ -622,7 +625,13 @@ preferences. See `docs/USER_GUIDE.ru.md`.
 and Excel decisions/keys. Reuse job polling, HeroUI surfaces and review quality
 statistics; fetch canonical pages on demand. A region edit is pending, zoom
 never changes source coordinates, and failed pages require explicit manual
-completion. Do not add recovery or a text search layer. See
+completion. Irreversible PDF without keys remains the default; explicit pixel
+recovery uses the separate `pdf-ocr/recovery.tsx` component and key schema in
+`docs/PDF_RECOVERY.md`, never Office mappings. Parent-supplied complete pair or
+archive suppresses its internal uploader. Source/key changes invalidate late
+requests/results without remounting other drafts. Keep whole-card PDF entry
+picker/drop admission shared and reject ambiguous lists before replacement.
+Do not add a text search layer. See
 `docs/PDF_OCR_MVP.md` and `docs/PDF_OCR_MVP.ru.md` for the release contract.
 
 `features/pdf-to-docx/` owns correction of OCR blocks and creates a new DOCX or
@@ -702,7 +711,37 @@ the provider initial context used by the native-disabled hydration workaround.
 
 ## Protected document transport
 
+`features/masking/recovery-upload.ts` owns shared recovery admission for picker
+and capture-phase pane drop. Never silently take files[0], reuse a prior source's
+keys, or pass arbitrary ZIPs to JSZip before bounded directory inspection.
+Commit a complete validated selection atomically; preserve valid drafts on
+refusal. Keep the parent-controlled `PdfRecovery` mounted across mode/review
+changes, without a second uploader or hidden duplicate Office viewers/ref owners.
+PDF envelope inspection is routing only; the PDF server owns pixel validation.
+See `docs/RECOVERY_UPLOAD.md` for limits, staging and integration boundaries.
+
 The BFF validates the signed session and same-origin mutations, then overwrites
 private bridge/session headers. Never forward browser-supplied authority. Keep
 all file/key responses uncached and Word preview output sanitized before DOM
 attachment. The server remains the authorization boundary (`docs/SECURITY.md`).
+
+## Secret presentation
+
+`secret-state.ts` / `secret-provider.tsx` own the independent browser-only
+presentation preference and login mascot sequence. Never put it in `Palette`
+or a workflow key. `data-secret` is bootstrapped in head and `secret.css` styles
+the entire existing app; exit must preserve the mounted workflow, source bytes,
+viewer instance, decisions, profile/OCR draft and result. Keep ordinary palette
+and next-themes storage unchanged. Restrict game fonts, angles and art to UI
+surfaces, never source document/canvas/scan geometry. No auth or API admission
+depends on this preference. Asset provenance, operator instructions and tests:
+`docs/SECRET_PRESENTATION.md`.
+
+`SecretSnow` is deterministic background-only decoration. Keep it aria-hidden,
+noninteractive and below working content; disable it for reduced motion and
+printing. Never insert particles inside a viewer or exported document.
+
+Unified Office uses the combined FormatIcon office symbol. Keep drop overlays
+noninteractive and shared with parent admission; recovery status and real
+download links retain their semantics. Narrow secret PDF step 3 puts delivery
+controls before its native canvas with CSS only.

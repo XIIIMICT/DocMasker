@@ -43,6 +43,25 @@ a real PostgreSQL/Valkey stand (`just db-stand` + `just seed`, then
 
 ### Frontend unit (`bun test` + happy-dom, `__tests__/` next to the code)
 
+Shared Office routing: `features/masking/__tests__/office-entry.test.tsx` covers
+picker/drop dispatch, unsupported/unreadable-file preservation, source-bound
+decision reset, separate mode drafts and converted-Office admission.
+`e2e/office-entry.smoke.spec.ts` covers real DOCX/XLSX picker/drop uploads,
+keyboard entry switching, PDF/Office draft isolation, both themes at 1440/390 px,
+and independent XLSX amount opt-in/reset. Existing profile/money cycle scenarios
+remain responsible for actual downloads, own recovery and foreign-key rejection.
+
+Shared recovery: `recovery-upload.test.ts` exercises bounded ZIP metadata/stream
+inspection, ambiguity/path/encryption/size/CRC refusals and key discriminators.
+`recovery-workflow.test.tsx` covers atomic drafts, explicit staging, mode isolation,
+busy drops and late reads. `e2e/recovery-upload.smoke.spec.ts` uses actual product
+masking downloads, all four pair/ZIP picker/drop routes for DOCX/XLSX, foreign-key
+422, nested YAML/textarea drops, invalid replacement, busy refusal, TXT/manual
+YAML, help and both themes at 1440/390 px. Independent downloaded-artifact checks
+must compare values, Excel types/number formats and recoverable core metadata;
+UI readiness alone is not restoration proof. Combined PDF/secret acceptance must
+name the exact supplied frozen snapshot/backend, not substitute component-only tests.
+
 Onboarding browser coverage: `e2e/welcome.smoke.spec.ts` verifies automatic
 opening after entry, CTA/close/Escape dismissal, focus return, reopening after
 switching Word/Excel, and phone layout in both themes. Screenshots wait for
@@ -413,3 +432,32 @@ against the canonical page plus accepted rectangles; the independent address
 must remain unchanged. `test_pdf_ocr_review.py` validates atomic rejection of
 missing, cyclic, rejected or undersized covering decisions. Never use an operator
 document or a production database for these fixtures.
+
+## Opt-in raster PDF recovery
+
+Run `test_pdf_recovery.py`, `test_pdf_recovery_api.py`,
+`test_pdf_recovery_jobs.py` and `test_security_access.py`; job/authorization
+checks require a disposable real PostgreSQL database and isolated JOBS_DIR.
+The monitored native child must run from the backend working directory.
+The reversible contract, malformed/resource matrix and pixel guarantee live
+in [PDF recovery](PDF_RECOVERY.md). Keep the unchanged exporter regressions.
+
+`pdf-recovery.smoke.spec.ts` requires PDF_OCR_ACCEPTANCE_FILE,
+PDF_RECOVERY_ARTIFACTS and PDF_RECOVERY_PATH plus temporary local authentication.
+It uses the actual PDF entry/drop, real review, separate downloads and restored
+download, and refuses foreign keys. A standalone recovery test path is only a
+component-level parent substitute: common pair/ZIP picker/drop integration must
+also be exercised on the combined parent before reporting product completion.
+Compare decoded downloaded RGB against fetched canonical PNGs, not just HTTP
+status, iframe rendering or a successful job exit. Save synthetic downloads and
+screenshots only in the external task directory.
+
+## Secret unified presentation integration
+
+Run the secret presentation and snowfall regressions against an isolated combined
+frontend and the reversible-PDF backend. Record source snapshot hashes, desktop
+1920/1440 and 390px screenshots, keyboard/reduced motion, ordinary palette
+restoration, common nested-target drops, real Office/PDF pair and ZIP recovery,
+foreign-key refusal and mode-switch retention. A successful visual smoke alone
+does not establish recovery; verify downloaded OOXML contents and PDF raster
+pixels using the format workers evidence. See docs/SECRET_PRESENTATION.md.

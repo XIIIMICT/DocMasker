@@ -97,6 +97,11 @@ cache-version contract is owned by `docs/PDF_OCR_MVP.md`.
 XLSX source, then hands it to existing format review. Its durable contract and
 pending-only workbook hints live in `docs/PDF_TO_DOCX_MVP.md`.
 
+Opt-in PDF pixel keys and restoration live in `pdf_ocr/recovery.py` and the
+existing native child/queue adapters. Irreversible PDF remains the default.
+Never route this schema through Office key services or parse untrusted PDF
+recovery archives on the API event loop. Full contract: `docs/PDF_RECOVERY.md`.
+
 Native OCR runs with one OpenMP/BLAS thread per process. Small numeric/cell
 retries use bounded image-list batches with TSV page-number binding; retain
 empty crop slots and exact source geometry. Runtime limits and validation live

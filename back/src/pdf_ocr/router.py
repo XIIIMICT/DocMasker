@@ -1,5 +1,6 @@
 """Private durable scanned-PDF review endpoints; same-origin proxy only."""
 
+import hashlib
 import json
 import zipfile
 from pathlib import Path
@@ -25,6 +26,9 @@ from .runtime import digest as runtime_digest
 
 router = APIRouter(tags=["pdf-review"])
 _MESSAGES = {
+    "pdf_invalid_keys": "Ключи PDF повреждены или не поддерживаются. Загрузите отдельный YAML от обратимого PDF.",
+    "pdf_keys_mismatch": "Ключи не подходят к этому PDF: файл изменён или выбран другой документ.",
+    "pdf_recovery_limit": "Превышен лимит восстановления PDF: до 20 млн пикселей страниц, 2 млн пикселей масок, 1000 областей и 16 МиБ ключей. Уменьшите документ или области.",
     "pdf_busy": "Обработка PDF уже выполняется. Повторите позже.",
     "pdf_page_limit": "Допускается от 1 до 40 страниц PDF без пароля.",
     "pdf_pixel_limit": "Страница превышает 10 миллионов пикселей при 200 DPI.",
@@ -182,9 +186,117 @@ async def apply_pdf_review(request: Request) -> Response:
     except (ValueError, TypeError) as error:
         msg = "invalid_pdf_review"
         raise ApiError(msg, "Некорректные решения PDF.", 422) from error
+    mode = body.get("output_mode", "irreversible")
+    if mode not in ("irreversible", "reversible"):
+        msg_0 = "invalid_pdf_review"
+        raise ApiError(msg_0, "Выберите способ сохранения PDF.", 422)
+    if mode == "reversible":
+        result = await run_blocking(_enqueue_export, body)
+        return Response(
+            result.model_dump_json(),
+            status_code=202,
+            media_type="application/json",
+            headers={"Cache-Control": "no-store"},
+        )
     data = await run_cpu(_apply, body["job_id"], body)
     return Response(
         data,
         media_type="application/pdf",
         headers={"Content-Disposition": 'attachment; filename="masked.pdf"', "Cache-Control": "no-store"},
+    )
+
+
+def _enqueue_export(body: dict[str, Any]) -> JobAccepted:
+    try:
+        job = job_repository().get(body["job_id"])
+        if job.kind != "review_pdf" or not job.has_result:
+            raise JobNotFoundError  # noqa: TRY301 - value-free unavailable artifact
+        path = artifact_store().path_for(job.id, "result")
+        with path.open("rb") as source:
+            digest = hashlib.file_digest(source, "sha256").hexdigest()
+        return enqueue_from_path(
+            "apply_pdf", input_path=path, input_digest=digest, keys_bytes=json.dumps(body).encode()
+        )
+    except JobQueueFullError as error:
+        raise _error(PdfReviewError("pdf_busy")) from error
+    except (JobNotFoundError, FileNotFoundError) as error:
+        msg = "pdf_unavailable"
+        raise ApiError(msg, "Предпросмотр недоступен. Загрузите файл заново.", 404) from error
+
+
+@router.post("/restore-pdf", status_code=202)
+async def restore_pdf(
+    request: Request,
+    file: Annotated[UploadFile | None, File()] = None,
+    keys: Annotated[UploadFile | None, File()] = None,
+    archive: Annotated[UploadFile | None, File()] = None,
+) -> JobAccepted:
+    form = await request.form()
+    fields = [name for name, _ in form.multi_items()]
+    if len(fields) != len(set(fields)) or set(fields) not in ({"file", "keys"}, {"archive"}):
+        code = "pdf_invalid_keys"
+        raise ApiError(code, "Выберите одну пару PDF + YAML либо один ZIP без лишних файлов.", 422)
+    if not (
+        (archive is not None and file is None and keys is None)
+        or (archive is None and file is not None and keys is not None)
+    ):
+        msg = "pdf_invalid_keys"
+        raise ApiError(msg, "Выберите PDF и отдельный YAML вместе либо ZIP с обоими файлами.", 422)
+    staged = []
+    try:
+        upload = archive or file
+        assert upload is not None  # noqa: S101 - validated exclusive input envelope above
+        source = await stage_upload(upload, limits=DocxLimits(MAX_ARTIFACT_BYTES, MAX_ARTIFACT_BYTES))
+        staged.append(source)
+        key_data = b"archive"
+        if keys is not None:
+            key_upload = await stage_upload(keys, limits=DocxLimits(16 * 1024**2, 16 * 1024**2))
+            staged.append(key_upload)
+            key_data = await run_blocking(key_upload.path.read_bytes)
+        try:
+            return await run_blocking(
+                enqueue_from_path,
+                "restore_pdf",
+                input_path=source.path,
+                input_digest=source.sha256,
+                keys_bytes=key_data,
+            )
+        except JobQueueFullError as error:
+            raise _error(PdfReviewError("pdf_busy")) from error
+    except UploadTooLargeError as error:
+        msg = "pdf_recovery_limit"
+        raise ApiError(msg, "PDF/ZIP должен быть не больше 128 МиБ, YAML — не больше 16 МиБ.", 413) from error
+    finally:
+        for item in staged:
+            await run_blocking(cleanup, item)
+
+
+def _result_entry(job_id: str, kind: str) -> tuple[bytes, str]:
+    try:
+        job = job_repository().get(job_id)
+        if not job.has_result or job.kind not in ("apply_pdf", "restore_pdf"):
+            raise JobNotFoundError  # noqa: TRY301 - value-free unavailable artifact
+        name = "keys.yaml" if kind == "keys" else ("masked.pdf" if job.kind == "apply_pdf" else "restored.pdf")
+        if kind == "keys" and job.kind != "apply_pdf":
+            raise JobNotFoundError  # noqa: TRY301 - value-free unavailable artifact
+        with zipfile.ZipFile(artifact_store().path_for(job_id, "result")) as result:
+            info = result.getinfo(name)
+            if info.file_size > (16 * 1024**2 if kind == "keys" else MAX_ARTIFACT_BYTES):
+                raise JobNotFoundError  # noqa: TRY301 - value-free unavailable artifact
+            return result.read(info), name
+    except (JobNotFoundError, FileNotFoundError, KeyError, zipfile.BadZipFile) as error:
+        msg = "pdf_unavailable"
+        raise ApiError(msg, "Результат недоступен или срок хранения истёк.", 404) from error
+
+
+@router.get("/pdf-results/{job_id}/{kind}")
+async def result_entry(job_id: str, kind: str) -> Response:
+    if kind not in ("pdf", "keys"):
+        msg = "pdf_unavailable"
+        raise ApiError(msg, "Результат недоступен.", 404)
+    data, name = await run_blocking(_result_entry, job_id, kind)
+    return Response(
+        data,
+        media_type="application/yaml" if kind == "keys" else "application/pdf",
+        headers={"Cache-Control": "no-store", "Content-Disposition": f'attachment; filename="{name}"'},
     )

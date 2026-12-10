@@ -1,0 +1,62 @@
+# Shared recovery upload
+
+The common demasking file input and source pane accept one DOCX/XLSX/PDF/TXT
+document plus one YAML/YML in either order, or one application download ZIP.
+Manual text/YAML stays editable. Admission never starts restoration: Office/text
+continues through the existing unmask path; recognized PDF pixel keys select
+the parent-controlled `PdfRecovery` and its existing job route.
+
+`features/masking/recovery-upload.ts` owns admission, not document parsing or
+source/key authorization. A bounded JSON-subset PDF envelope is routed by
+`format=kashtanka-pdf-pixel-patches`, version 1; full pixel validation, exact
+masked-source binding and ownership remain authoritative on the PDF server.
+Office mapping validation and recovery stay unchanged. Basenames never prove
+identity. A DOCX/XLSX is not mistaken for an outer recovery ZIP.
+
+Limits match the existing transport/format envelopes: Office/TXT up to 25 MiB,
+Office keys up to 1 MiB, PDF or outer recovery ZIP up to 128 MiB, PDF keys up to
+16 MiB. ZIP admission permits at most 8 flat members and 145 MiB total expansion:
+exactly one document and one keys member, optionally `manifest.json` up to 1 MiB.
+It refuses directories/paths, duplicate names, extra unsupported members,
+multi-disk/ZIP64 or encrypted archives, unsupported compression, overlapping
+payloads, inconsistent headers, bad CRCs and dishonest expanded sizes. No
+extraction to disk or generic archive browsing occurs. Streaming extraction is
+paused/rejected before exceeding the prechecked member bound.
+
+A complete pair/archive is admitted atomically after validation. A valid complete
+draft survives invalid, ambiguous, oversized or incomplete replacement. Explicit
+Clear permits new single-counterpart staging; an intentionally staged document
+can then receive its selected keys, or vice versa. A new complete pair clears old
+restoration output. Selection epochs suppress stale asynchronous reads; source/key
+changes and reset invalidate old results. Separate masking/demasking drafts remain
+independent. Parent-controlled PDF recovery remains mounted through presentation
+changes, while hidden duplicate Office viewers must not own review refs.
+
+Capture-phase source-pane handlers consume all selected files, including over
+textarea, preview and keys view. Nested keys do not run a second drop handler.
+The overlay is noninteractive. File dragover/drop defaults are prevented even
+when busy/refused or outside a source pane; ordinary text dragging is untouched.
+Busy operations explain that the user should wait or cancel. Only source/upload
+panes admit files. The picker remains the keyboard fallback.
+
+PDF export remains irreversible by default. Explicit reversible export restores
+canonical prepared raster pixels only, never original PDF bytes/structure/color,
+OCR, signatures, vectors, attachments or metadata. Pixel YAML contains hidden
+images and must be kept separate. It is not encryption or source authenticity.
+Arbitrary old irreversible PDFs have no compatible restoration keys. PDF-to-Office
+handoff still restores corrected Office text with Office keys, not the source scan.
+
+Tests: `recovery-upload.test.ts` exercises bounded archive/pair admission;
+`recovery-workflow.test.tsx` exercises atomic drafts, staging, busy refusals and
+late reads; `e2e/recovery-upload.smoke.spec.ts` uses actual product downloads and
+all four pair/ZIP picker/drop recovery routes for DOCX/XLSX. PDF and secret-view
+combined acceptance additionally requires the supplied PDF backend/visual snapshot.
+
+## Recovery format discoverability
+
+In demasking, the shared entry is visibly labelled `Word / Excel / PDF`.
+The upload instruction names PDF and TXT as well as Office, because the single
+input routes all supported recovery formats automatically; an Office-only label
+must not hide the existing pixel-patch PDF recovery path. Masking keeps its
+separate `Word / Excel` and `PDF` entries. Native PDF recovery still requires
+the exact exported reversible PDF and its own separate pixel keys.

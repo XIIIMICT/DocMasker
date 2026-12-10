@@ -194,8 +194,11 @@ Output is a new PDF assembled from freshly encoded lossless RGB page images.
 Accepted half-open pixel regions are painted black; unaccepted values remain
 visible. Never clone original PDF pages/resources, image streams, text,
 metadata, annotations or attachments. The original source bytes are unchanged.
-There is no searchable text, OCR layer, YAML, embedded restoration information
-or recovery. This deliberately loses vector quality and interactive features.
+There is no searchable text, OCR layer or embedded restoration information.
+Default export is irreversible without YAML. Explicit opt-in reversible export
+produces separate sensitive pixel keys; its canonical-raster-only guarantee,
+versioned schema and stricter bounds live in [PDF recovery](PDF_RECOVERY.md).
+Both modes deliberately lose vector quality and interactive features.
 
 | Part / state | What happens / operator action |
 |---|---|

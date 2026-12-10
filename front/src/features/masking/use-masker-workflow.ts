@@ -12,6 +12,11 @@ import {
     withLabel,
     type MaskedEntity,
 } from "@/features/masking/corrections";
+import {
+    admitRecoveryFiles,
+    matchRecoveryPair,
+    recoveryKeysFormat,
+} from "@/features/masking/recovery-upload";
 import { openReviewEmail } from "@/features/masking/review-email";
 import {
     emptyModeState,
@@ -36,7 +41,7 @@ import {
     waitForJob,
 } from "@/shared/api/jobs";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
-import { type MaskResponse, type UnmaskResponse, validateKeysYaml } from "@/shared/api/mask";
+import { type MaskResponse, type UnmaskResponse } from "@/shared/api/mask";
 import {
     createMaskedDownloadArchive,
     unpackMaskArchive,
@@ -81,6 +86,20 @@ function conflictsWithOtherProposal(
 }
 
 export function useMaskerWorkflow() {
+    const admissionEpoch = useRef({ mask: 0, unmask: 0 });
+    const restoreEpoch = useRef(0);
+    useEffect(() => {
+        // Consume files dropped outside an uploader without disabling ordinary text drags.
+        const preventFileNavigation = (event: globalThis.DragEvent) => {
+            if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
+        };
+        window.addEventListener("dragover", preventFileNavigation);
+        window.addEventListener("drop", preventFileNavigation);
+        return () => {
+            window.removeEventListener("dragover", preventFileNavigation);
+            window.removeEventListener("drop", preventFileNavigation);
+        };
+    }, []);
     const docxReviewSession = useRef<string | null>(null);
     const docxReviewEpoch = useRef(0);
     const docxAnalysisRequest = useRef<AbortController | null>(null);
@@ -307,20 +326,38 @@ export function useMaskerWorkflow() {
     // Demasking needs both an input (text or DOCX) and valid keys. The keys are
     // validated on the client so an invalid file never reaches the backend; the
     // editor is marked invalid while non-empty and malformed.
-    const keysError = demaskKeys.trim().length > 0 ? validateKeysYaml(demaskKeys) : null;
+    const keysError =
+        demaskKeys.trim().length > 0
+            ? (() => {
+                  try {
+                      recoveryKeysFormat(demaskKeys);
+                      return null;
+                  } catch (error) {
+                      return error instanceof Error
+                          ? error.message
+                          : "Некорректные ключи восстановления.";
+                  }
+              })()
+            : null;
     const keysInvalid = keysError !== null;
     const hasDemaskKeys = demaskKeys.trim().length > 0 && !keysInvalid;
-    const unmaskEnabled = !busy && (hasText || hasFile) && hasDemaskKeys;
+    const unmaskEnabled =
+        !busy &&
+        !state.selectingFiles &&
+        state.recoveryFormat !== "pdf" &&
+        (hasText || hasFile) &&
+        hasDemaskKeys;
     // For demasking, the counts mirror masking; entries whose placeholder is
     // absent from the masked input are reported as "не применено". In file mode
     // the document text is only known to the backend, so the unused list comes
     // from its response (`demaskUnused`); in text mode it is derived live.
-    const demaskStats: MaskStats | null = hasDemaskKeys
-        ? {
-              ...countKeysValues(demaskKeys, inFileMode ? null : input),
-              ...(inFileMode && demaskUnused !== null ? { unused: demaskUnused } : {}),
-          }
-        : null;
+    const demaskStats: MaskStats | null =
+        hasDemaskKeys && state.recoveryFormat !== "pdf"
+            ? {
+                  ...countKeysValues(demaskKeys, inFileMode ? null : input),
+                  ...(inFileMode && demaskUnused !== null ? { unused: demaskUnused } : {}),
+              }
+            : null;
     // An error always surfaces in the result pane, so the result is a TextArea
     // (never a document preview) while one is shown.
     const showResultPreview = inFileMode && maskedFile !== null && error === null;
@@ -452,9 +489,159 @@ export function useMaskerWorkflow() {
     }
 
     function onFileSelected(event: React.ChangeEvent<HTMLInputElement>) {
-        const file = event.target.files?.[0];
-        if (!file) return;
-        void applyFile(file);
+        const files = Array.from(event.target.files ?? []);
+        if (files.length) void applyFiles(files);
+        event.target.value = "";
+    }
+
+    /** One atomic admission for picker and pane-wide drop, bound to its mode. */
+    async function applyFiles(files: File[]) {
+        if (busy || state.selectingFiles || activeJob) {
+            update({
+                error: "Дождитесь завершения операции или отмените задание перед загрузкой.",
+            });
+            return;
+        }
+        if (inMaskMode) {
+            if (files.length !== 1) {
+                update({ error: "Для маскировки выберите один Word, Excel или TXT." });
+                return;
+            }
+            await applyFile(files[0]!);
+            return;
+        }
+        const epoch = ++admissionEpoch.current.unmask;
+        setStateByMode((current) => ({
+            ...current,
+            unmask: { ...current.unmask, selectingFiles: true, error: null },
+        }));
+        try {
+            let admitted = await admitRecoveryFiles(files);
+            if (epoch !== admissionEpoch.current.unmask) return;
+            // Staging is explicit: a complete existing draft survives incomplete replacement.
+            const existing = state;
+            const existingReady =
+                (existing.selectedFile !== null || existing.input.trim().length > 0) &&
+                existing.demaskKeys.trim().length > 0 &&
+                !keysInvalid;
+            if (admitted.kind !== "complete" && existingReady)
+                throw new Error(
+                    "Для замены готового комплекта выберите новый документ и YAML вместе либо ZIP. Текущий комплект сохранён.",
+                );
+            if (admitted.kind === "keys" && existing.selectedFile && !existing.demaskKeys) {
+                const format = existing.recoveryFormat ?? "office";
+                matchRecoveryPair({ file: existing.selectedFile, format }, admitted);
+                admitted = {
+                    ...admitted,
+                    kind: "complete",
+                    file: existing.selectedFile,
+                    format,
+                    archive: null,
+                };
+            } else if (
+                admitted.kind === "document" &&
+                !existing.selectedFile &&
+                !existing.input &&
+                existing.recoveryKeysFile &&
+                existing.demaskKeys
+            ) {
+                const keysFormat = recoveryKeysFormat(existing.demaskKeys);
+                const key = {
+                    keys: existing.demaskKeys,
+                    keysFile: existing.recoveryKeysFile,
+                    keysFormat,
+                };
+                matchRecoveryPair(admitted, key);
+                admitted = { ...admitted, ...key, kind: "complete", archive: null };
+            }
+            const next: Partial<ModeState> = {
+                input: "",
+                selectedFile: null,
+                docxReview: null,
+                textBaseName: null,
+                demaskKeys: "",
+                recoveryKeysFile: null,
+                recoveryArchive: null,
+                recoveryFormat: null,
+                restored: "",
+                restoredFile: null,
+                demaskUnused: null,
+                error: null,
+                inputTab: "data",
+            };
+            if (admitted.kind !== "keys") {
+                next.recoveryFormat = admitted.format;
+                if (admitted.format === "text") {
+                    next.input = await admitted.file.text();
+                    next.textBaseName = admitted.file.name.replace(/\.txt$/i, "");
+                } else next.selectedFile = admitted.file;
+            }
+            if (admitted.kind !== "document") {
+                next.demaskKeys = admitted.keys;
+                next.recoveryKeysFile = admitted.keysFile;
+                if (admitted.kind === "complete") next.recoveryArchive = admitted.archive;
+                else {
+                    if (existing.input && admitted.keysFormat === "pdf")
+                        throw new Error(
+                            "Пиксельные ключи PDF требуют соответствующий PDF, а не текст.",
+                        );
+                    next.input = existing.input;
+                    next.textBaseName = existing.textBaseName;
+                    next.inputTab = "keys";
+                    next.recoveryFormat = admitted.keysFormat === "pdf" ? "pdf" : null;
+                }
+            }
+            if (epoch !== admissionEpoch.current.unmask) return;
+            restoreEpoch.current += 1;
+            setStateByMode((current) => ({ ...current, unmask: { ...current.unmask, ...next } }));
+        } catch (error) {
+            if (epoch === admissionEpoch.current.unmask)
+                setStateByMode((current) => ({
+                    ...current,
+                    unmask: {
+                        ...current.unmask,
+                        error:
+                            error instanceof Error
+                                ? error.message
+                                : "Не удалось прочитать комплект восстановления.",
+                    },
+                }));
+        } finally {
+            if (epoch === admissionEpoch.current.unmask)
+                setStateByMode((current) => ({
+                    ...current,
+                    unmask: { ...current.unmask, selectingFiles: false },
+                }));
+        }
+    }
+
+    function onRecoveryReset() {
+        admissionEpoch.current.unmask += 1;
+        restoreEpoch.current += 1;
+        pollingController.current?.abort();
+        setStateByMode((current) => ({ ...current, unmask: emptyModeState() }));
+    }
+
+    function onDemaskKeysChange(value: string) {
+        restoreEpoch.current += 1;
+        let recoveryKeysFile: File | null = null;
+        if (state.recoveryFormat === "pdf") {
+            try {
+                if (recoveryKeysFormat(value) === "pdf")
+                    recoveryKeysFile = new File([value], "keys.yaml", { type: "application/yaml" });
+            } catch {
+                /* Invalid drafts remain editable. */
+            }
+        }
+        update({
+            demaskKeys: value,
+            recoveryKeysFile,
+            recoveryArchive: null,
+            restored: "",
+            restoredFile: null,
+            demaskUnused: null,
+            error: null,
+        });
     }
 
     /** A converted PDF becomes a new masking source, even after a mode switch. */
@@ -499,8 +686,8 @@ export function useMaskerWorkflow() {
             });
             return;
         }
-        resetResult();
         if (kind === "docx") {
+            resetResult();
             docxReviewEpoch.current += 1;
             docxAnalysisRequest.current?.abort();
             docxReviewSession.current = null;
@@ -522,8 +709,14 @@ export function useMaskerWorkflow() {
         // shown as a file — it is just the input text).
         try {
             const text = await file.text();
+            docxReviewEpoch.current += 1;
+            docxAnalysisRequest.current?.abort();
+            docxReviewSession.current = null;
+            setDocxReviewSessionId(null);
+            resetResult();
             update({
                 selectedFile: null,
+                docxReview: null,
                 textBaseName: file.name.replace(/\.txt$/i, ""),
                 input: text,
             });
@@ -533,33 +726,34 @@ export function useMaskerWorkflow() {
     }
 
     function onDragEnter(event: DragEvent<HTMLDivElement>) {
-        if (busy || !event.dataTransfer.types.includes("Files")) return;
+        if (!event.dataTransfer.types?.includes("Files")) return;
         event.preventDefault();
         dragDepth.current += 1;
         update({ dragging: true });
     }
 
     function onDragOver(event: DragEvent<HTMLDivElement>) {
-        if (busy || !event.dataTransfer.types.includes("Files")) return;
+        if (!event.dataTransfer.types?.includes("Files")) return;
         // Required so the browser fires `drop` instead of opening the file.
         event.preventDefault();
-        event.dataTransfer.dropEffect = "copy";
+        event.dataTransfer.dropEffect = busy || state.selectingFiles ? "none" : "copy";
     }
 
     function onDragLeave(event: DragEvent<HTMLDivElement>) {
+        if (!event.dataTransfer.types?.includes("Files")) return;
         event.preventDefault();
         dragDepth.current = Math.max(0, dragDepth.current - 1);
         if (dragDepth.current === 0) update({ dragging: false });
     }
 
     function onDrop(event: DragEvent<HTMLDivElement>) {
+        if (!event.dataTransfer.types?.includes("Files") && !event.dataTransfer.files.length)
+            return;
         event.preventDefault();
+        event.stopPropagation?.();
         dragDepth.current = 0;
         update({ dragging: false });
-        if (busy) return;
-        const file = event.dataTransfer.files?.[0];
-        if (!file) return;
-        void applyFile(file);
+        void applyFiles(Array.from(event.dataTransfer.files));
     }
 
     async function handleMask() {
@@ -1430,16 +1624,24 @@ export function useMaskerWorkflow() {
     }
 
     async function handleUnmask() {
-        if (busy) return;
-        update({ error: null });
+        if (busy || state.selectingFiles || state.recoveryFormat === "pdf") return;
+        const epoch = ++restoreEpoch.current;
+        const restoreUpdate = (patch: Partial<ModeState>) => {
+            if (epoch === restoreEpoch.current) update(patch);
+        };
+        restoreUpdate({ error: null });
         if (!hasText && !hasFile) return;
         // Never send malformed keys to the backend; the editor shows the reason.
+        if (!demaskKeys.trim()) {
+            restoreUpdate({ error: "Добавьте собственный YAML к документу или тексту." });
+            return;
+        }
         if (keysError !== null) {
-            update({ error: keysError });
+            restoreUpdate({ error: keysError });
             return;
         }
 
-        update({ busy: true });
+        restoreUpdate({ busy: true });
         try {
             if (inFileMode) {
                 const response = await requestFileUnmask();
@@ -1457,9 +1659,10 @@ export function useMaskerWorkflow() {
                 } else {
                     bundle = await unpackRestoreArchive(await response.blob());
                 }
-                update({
+                restoreUpdate({
                     restoredFile: { blob: bundle.docx, name: bundle.docxName },
                     demaskUnused: bundle.manifest.statistics.unused_keys ?? [],
+                    error: null,
                 });
             } else {
                 const response = await requestTextUnmask();
@@ -1476,10 +1679,10 @@ export function useMaskerWorkflow() {
                 } else {
                     data = (await response.json()) as UnmaskResponse;
                 }
-                update({ restored: data.text });
+                restoreUpdate({ restored: data.text, error: null });
             }
         } catch (requestError) {
-            update({
+            restoreUpdate({
                 restored: "",
                 restoredFile: null,
                 error:
@@ -1488,7 +1691,7 @@ export function useMaskerWorkflow() {
                         : "Не удалось выполнить демаскирование.",
             });
         } finally {
-            finish();
+            if (epoch === restoreEpoch.current) finish();
         }
     }
 
@@ -1515,31 +1718,13 @@ export function useMaskerWorkflow() {
         return fetch("/api/unmask-file", { method: "POST", body: formData });
     }
 
-    /** Load a keys file (`.yaml`) into the demasking editor and show its tab. */
-    async function applyKeysFile(file: File) {
-        if (
-            !file.name.toLowerCase().endsWith(".yaml") &&
-            !file.name.toLowerCase().endsWith(".yml")
-        ) {
-            update({ error: "Ключи демаскировки должны быть файлом .yaml." });
-            return;
-        }
-        try {
-            update({ demaskKeys: await file.text(), error: null, inputTab: "keys" });
-        } catch {
-            update({ error: "Не удалось прочитать файл ключей." });
-        }
-    }
-
     function onKeysSelected(event: React.ChangeEvent<HTMLInputElement>) {
-        const file = event.target.files?.[0];
-        if (file) void applyKeysFile(file);
+        const files = Array.from(event.target.files ?? []);
+        if (files.length) void applyFiles(files);
     }
 
     function onKeysDrop(event: DragEvent<HTMLDivElement>) {
-        event.preventDefault();
-        const file = event.dataTransfer.files?.[0];
-        if (file) void applyKeysFile(file);
+        onDrop(event);
     }
 
     function downloadBlob(blob: Blob, name: string) {
@@ -1654,22 +1839,14 @@ export function useMaskerWorkflow() {
         }
     }
 
-    /** Demasking data-file button: Cancel an active job, else remove/pick. */
+    /** One recovery picker, including replacement of a complete pair. */
     function onDataFileActionPress() {
         if (activeJob) {
             void onCancelJob();
             return;
         }
-        if (busy) return;
-        if (inFileMode) {
-            resetResult();
-            update({ selectedFile: null, textBaseName: null });
-            if (fileInputRef.current) {
-                fileInputRef.current.value = "";
-            }
-        } else {
-            fileInputRef.current?.click();
-        }
+        if (busy || state.selectingFiles) return;
+        fileInputRef.current?.click();
     }
 
     /** Demasking keys-file button: load `.yaml`, or open the picker. */
@@ -1707,7 +1884,11 @@ export function useMaskerWorkflow() {
         onReviewProfileDraft,
         onReviewExit,
         inFileMode,
-        busy,
+        busy: busy || state.selectingFiles,
+        selectingFiles: state.selectingFiles,
+        recoveryDraft: stateByMode.unmask,
+        onRecoveryReset,
+        onDemaskKeysChange,
         activeJob,
         maskEnabled,
         unmaskEnabled,

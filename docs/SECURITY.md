@@ -98,8 +98,13 @@ Only accepted selected ranges become masks. DOCX/XLSX restoration originals
 remain in separate YAML, never in the masked document. XLSX chart recovery deltas
 may contain open labels/values required to restore the original chart; they stay
 in the existing YAML patch, never in XLSX. Worksheets names remain outside the
-masking scope. A raster PDF is rebuilt irreversibly from masked pixels; no YAML,
-original objects, OCR layer or source attachments are copied. Existing export
+masking scope. A raster PDF is rebuilt from masked pixels; irreversible output
+without YAML remains the default. Explicit reversible output stores only accepted
+cropped pixels in separate sensitive YAML, never in the PDF. Untrusted restore
+parsers run in the existing bounded native job child with exact-counterpart
+binding, owner checks, fenced whole-result publication and TTL/GC; see
+[PDF recovery](PDF_RECOVERY.md). SHA binding is not encryption or authentication.
+Original objects, OCR layer and source attachments are never copied. Existing export
 and restoration regressions remain mandatory; no universal OCR/Excel-engine or
 full-deidentification guarantee is made.
 

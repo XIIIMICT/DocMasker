@@ -33,6 +33,8 @@ KINDS = (
     "review_xlsx",
     "review_pdf",
     "review_pdf_docx",
+    "apply_pdf",
+    "restore_pdf",
 )
 
 #: Allowed transitions (brief §3.2). Enforced centrally by the repository;

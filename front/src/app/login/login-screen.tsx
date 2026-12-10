@@ -5,6 +5,8 @@ import { temporaryAccessEnabled } from "@/shared/auth/access-mode";
 import { sessionCookieName, verifySessionToken } from "@/shared/auth/telegram";
 import { Button } from "@/shared/ui/button";
 import { PaletteChooser } from "@/shared/ui/palette-provider";
+import { LoginMascot } from "@/shared/ui/secret-provider";
+import { SecretSnow } from "@/shared/ui/secret-snow";
 
 import { AuthScreen } from "./auth-screen";
 import { TelegramWidget } from "./telegram-widget";
@@ -42,7 +44,7 @@ export async function LoginScreen({
     const temporary = temporaryAccessEnabled();
     const message = error ? (temporary ? errors.setup : (errors[error] ?? errors.telegram)) : null;
     const enter = (
-        <form action="/api/auth/temporary" method="post" className="w-full">
+        <form action="/api/auth/temporary" method="post" className="login-entry w-full">
             <Button type="submit" variant="primary" fullWidth className="w-full">
                 Войти
             </Button>
@@ -52,6 +54,8 @@ export async function LoginScreen({
     if (variant === "neon") {
         return (
             <main className="auth-neon-screen">
+                <SecretSnow />
+                <LoginMascot className="login-mascot--neon" />
                 <section className="auth-neon-panel" aria-labelledby="auth-neon-title">
                     <div className="auth-neon-panel__copy">
                         <p className="auth-neon-panel__eyebrow">Маскировщик документов</p>
@@ -96,13 +100,10 @@ export async function LoginScreen({
 
     return (
         <AuthScreen>
+            <SecretSnow />
             <section className="auth-card" aria-labelledby="auth-title">
                 <PaletteChooser />
-                <img
-                    className="auth-card__dog"
-                    src="/kashtanka-auth.jpg"
-                    alt="Каштанка среди документов"
-                />
+                <LoginMascot />
                 <p className="auth-card__eyebrow">Маскировка документов</p>
                 <h1 id="auth-title">«Каштанка»</h1>
                 <p className="auth-card__description">

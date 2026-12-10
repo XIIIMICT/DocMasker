@@ -44,6 +44,7 @@ export function Brand({
                 aria-label="Каштанка помогает проверять документы"
                 alt="Каштанка среди документов"
             />
+            <span className="secret-brand-dog" aria-hidden="true" />
             <HoverDropdown
                 className="brand-popover"
                 trigger={({ ref, onMouseEnter, onPress }) => (

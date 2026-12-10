@@ -4,6 +4,7 @@ import { Tabs } from "@heroui/react";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 
 import { PALETTE_STORAGE_KEY, readPalette, type Palette } from "./palette-state";
+import { SecretExit, useSecret } from "./secret-provider";
 
 const PaletteContext = createContext({
     enabled: false,
@@ -38,6 +39,8 @@ export const usePalette = () => useContext(PaletteContext);
 /** Same compact icon-tab language as the independent appearance switcher. */
 export function PaletteChooser() {
     const { enabled, palette, setPalette } = usePalette();
+    const { active } = useSecret();
+    if (active) return <SecretExit />;
     if (!enabled) return null;
     return (
         <Tabs

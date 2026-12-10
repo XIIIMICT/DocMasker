@@ -4,8 +4,8 @@ const nextConfig: NextConfig = {
     output: "standalone",
     distDir: process.env.NEXT_DIST_DIR ?? ".next",
     allowedDevOrigins: ["127.0.0.1", "localhost"],
-    // Keep the 25 MiB PDF intact through the auth proxy, including multipart overhead.
-    experimental: { proxyClientMaxBodySize: 32 * 1024 * 1024 },
+    // Recovery may upload a 128 MiB raster PDF plus 16 MiB keys; backend route bounds remain authoritative.
+    experimental: { proxyClientMaxBodySize: 150 * 1024 * 1024 },
     async headers() {
         return [
             {

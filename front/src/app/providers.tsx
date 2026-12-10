@@ -5,6 +5,7 @@ import { ThemeProvider as NextThemesProvider } from "next-themes";
 import type { ReactNode } from "react";
 
 import { PaletteProvider } from "@/shared/ui/palette-provider";
+import { SecretProvider } from "@/shared/ui/secret-provider";
 
 export function Providers({
     children,
@@ -21,8 +22,10 @@ export function Providers({
             enableSystem
         >
             <PaletteProvider enabled={paletteEnabled}>
-                <Toast.Provider />
-                {children}
+                <SecretProvider>
+                    <Toast.Provider />
+                    {children}
+                </SecretProvider>
             </PaletteProvider>
         </NextThemesProvider>
     );

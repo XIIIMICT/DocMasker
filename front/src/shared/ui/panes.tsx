@@ -923,7 +923,7 @@ export interface DragHandlers {
     onDrop: (event: DragEvent<HTMLDivElement>) => void;
 }
 
-/** The masking input pane: text or `.docx`, and the mask action. */
+/** The shared Office/text input pane and the mask action. */
 export function MaskInputPane({
     input,
     inputTextRef,
@@ -957,7 +957,7 @@ export function MaskInputPane({
     onFileActionPress: () => void;
     onMask: () => void;
 }) {
-    const { dragging, ...dragHandlers } = drag;
+    const { dragging, onDrop, onDragOver, ...dragHandlers } = drag;
     const mirrorRef = useRef<HTMLDivElement>(null);
     const mirror = useMemo(() => {
         if (corrections === null || corrections.length === 0) return null;
@@ -978,12 +978,21 @@ export function MaskInputPane({
     }, [corrections, input]);
     const sourceValues = useMemo(() => valuesFromKeys(keys), [keys]);
     return (
-        <div className={`editor-pane${dragging ? " editor-pane--dragging" : ""}`} {...dragHandlers}>
+        <div
+            className={`editor-pane${dragging ? " editor-pane--dragging" : ""}`}
+            {...dragHandlers}
+            onDragOverCapture={onDragOver}
+            onDropCapture={onDrop}
+        >
             <div className="editor-pane__label editor-pane__label--mask-input">
                 <span>
                     {inFileMode && selectedFile ? selectedFile.name : "Данные для маскировки"}
                 </span>
             </div>
+            <p className="recovery-upload-summary">
+                Перетащите один Word (.docx), Excel (.xlsx) или TXT прямо в поле ввода либо выберите
+                файл кнопкой ниже.
+            </p>
             {inFileMode && selectedFile?.name.toLowerCase().endsWith(".xlsx") ? (
                 <DocPreviewShell
                     title={selectedFile.name}
@@ -1004,7 +1013,7 @@ export function MaskInputPane({
                         ref={inputTextRef}
                         aria-label="Данные для маскировки"
                         className="marked-textarea__input"
-                        placeholder="Введите или вставьте текст с чувствительной информацией..."
+                        placeholder="Введите текст или перетащите Word (.docx), Excel (.xlsx) или .txt…"
                         value={input}
                         onChange={(event) => onTextChange(event.target.value)}
                         onSelect={(event) =>
@@ -1028,7 +1037,7 @@ export function MaskInputPane({
                 <TextArea
                     ref={inputTextRef}
                     aria-label="Данные для маскировки"
-                    placeholder="Введите или вставьте текст с чувствительной информацией..."
+                    placeholder="Введите текст или перетащите Word (.docx), Excel (.xlsx) или .txt…"
                     value={input}
                     onChange={(event) => onTextChange(event.target.value)}
                     onSelect={(event) =>
@@ -1043,7 +1052,9 @@ export function MaskInputPane({
             )}
             {dragging ? (
                 <div className="editor-pane__dropzone" aria-hidden="true">
-                    Отпустите файл .docx или .txt, чтобы загрузить его
+                    {busy
+                        ? "Дождитесь завершения операции или отмените задание."
+                        : "Отпустите Word (.docx), Excel (.xlsx) или TXT"}
                 </div>
             ) : null}
             <div className="editor-pane__actions">
@@ -1096,10 +1107,13 @@ export function DemaskInputPane({
     drag,
     onTextChange,
     onDemaskKeysChange,
-    onKeysDrop,
     onInputTabChange,
     onDataFilePress,
-    onKeysFilePress,
+    recoveryKeysFile,
+    recoveryArchive,
+    recoveryIsPdf,
+    selectingFiles,
+    onRecoveryReset,
     onUnmask,
 }: {
     input: string;
@@ -1117,15 +1131,23 @@ export function DemaskInputPane({
     drag: DragHandlers;
     onTextChange: (value: string) => void;
     onDemaskKeysChange: (value: string) => void;
-    onKeysDrop: (event: DragEvent<HTMLDivElement>) => void;
     onInputTabChange: (key: string) => void;
     onDataFilePress: () => void;
-    onKeysFilePress: () => void;
+    recoveryKeysFile: File | null;
+    recoveryArchive: File | null;
+    recoveryIsPdf: boolean;
+    selectingFiles: boolean;
+    onRecoveryReset: () => void;
     onUnmask: () => void;
 }) {
-    const { dragging, ...dragHandlers } = drag;
+    const { dragging, onDrop, onDragOver, ...dragHandlers } = drag;
     return (
-        <div className={`editor-pane${dragging ? " editor-pane--dragging" : ""}`} {...dragHandlers}>
+        <div
+            className={`editor-pane${dragging ? " editor-pane--dragging" : ""}`}
+            {...dragHandlers}
+            onDragOverCapture={onDragOver}
+            onDropCapture={onDrop}
+        >
             <div className="editor-pane__label">
                 <Tabs
                     className="result-tabs"
@@ -1160,26 +1182,63 @@ export function DemaskInputPane({
                     <div className="editor-pane__keys-error">Некорректный формат.</div>
                 ) : null}
             </div>
+            <div className="recovery-upload-summary" role="status" aria-live="polite">
+                <p>
+                    Перетащите документ Word, Excel, PDF или TXT вместе с YAML либо один
+                    ZIP-комплект в эту панель, в том числе поверх текста и просмотра.
+                </p>
+                {selectedFile ? (
+                    <p>
+                        Документ: <strong>{selectedFile.name}</strong>
+                    </p>
+                ) : null}
+                {recoveryKeysFile ? (
+                    <p>
+                        Ключи: <strong>{recoveryKeysFile.name}</strong>
+                    </p>
+                ) : demaskKeys ? (
+                    <p>Ключи введены вручную.</p>
+                ) : null}
+                {recoveryArchive ? (
+                    <p>
+                        ZIP: <strong>{recoveryArchive.name}</strong>
+                    </p>
+                ) : null}
+                <p>
+                    {selectingFiles
+                        ? "Проверяем комплект…"
+                        : selectedFile && !demaskKeys
+                          ? recoveryIsPdf
+                              ? "Добавьте совместимые пиксельные ключи. Необратимый PDF без таких ключей восстановить нельзя."
+                              : "Добавьте YAML этого документа; прежние ключи не используются."
+                          : !selectedFile && !input && demaskKeys
+                            ? "Добавьте документ к выбранному YAML."
+                            : "Восстановление начнётся только по отдельному нажатию кнопки."}
+                </p>
+            </div>
             {inputTab === "keys" ? (
-                <div
-                    className="keys-editor"
-                    onDragOver={(event) => event.preventDefault()}
-                    onDrop={onKeysDrop}
-                >
+                <div className="keys-editor">
                     <TextArea
                         aria-label="Ключи демаскировки"
                         aria-invalid={keysInvalid}
                         className="result-area--keys"
-                        placeholder="Вставьте ключи демаскировки или перетащите файл .yaml"
+                        placeholder="Вставьте ключи или перетащите документ и YAML вместе либо ZIP-комплект"
                         value={demaskKeys}
                         onChange={(event) => onDemaskKeysChange(event.target.value)}
                         rows={12}
+                        disabled={busy}
                     />
                 </div>
-            ) : inFileMode && selectedFile?.name.toLowerCase().endsWith(".xlsx") ? (
+            ) : inFileMode &&
+              selectedFile &&
+              (recoveryIsPdf || selectedFile.name.toLowerCase().endsWith(".xlsx")) ? (
                 <DocPreviewShell
                     title={selectedFile.name}
-                    subtitle="Загрузите ключи YAML и нажмите «Демаскировать»."
+                    subtitle={
+                        recoveryIsPdf
+                            ? "PDF восстанавливается только по совместимым пиксельным ключам."
+                            : "Добавьте собственный YAML и нажмите «Восстановить данные»."
+                    }
                 />
             ) : inFileMode && selectedFile ? (
                 <DocxViewer blob={selectedFile} surfaceRef={sourceDocRef} />
@@ -1196,40 +1255,40 @@ export function DemaskInputPane({
             )}
             {dragging ? (
                 <div className="editor-pane__dropzone" aria-hidden="true">
-                    Отпустите файл .docx или .txt, чтобы загрузить его
+                    {busy
+                        ? "Дождитесь завершения операции или отмените задание."
+                        : "Отпустите документ и YAML вместе или ZIP-комплект"}
                 </div>
             ) : null}
             <div className="editor-pane__actions">
                 <ButtonGroup fullWidth className="demask-input__actions">
                     <Button
-                        variant={activeJob ? "danger" : inFileMode ? "danger" : "tertiary"}
+                        variant={activeJob ? "danger" : "tertiary"}
                         isDisabled={busy && !activeJob}
                         onPress={onDataFilePress}
                         fullWidth
                     >
-                        {activeJob
-                            ? "Отменить задание"
-                            : inFileMode
-                              ? "Удалить документ"
-                              : "Выбрать документ"}
+                        {activeJob ? "Отменить задание" : "Документ и YAML или ZIP-комплект"}
                     </Button>
                     <Button
                         variant="tertiary"
                         isDisabled={busy}
-                        onPress={onKeysFilePress}
+                        onPress={onRecoveryReset}
                         fullWidth
                     >
-                        Выбрать ключи YAML
+                        Очистить
                     </Button>
-                    <Button
-                        variant="primary"
-                        onPress={onUnmask}
-                        fullWidth
-                        aria-disabled={!unmaskEnabled}
-                        className={!unmaskEnabled ? "action-disabled" : undefined}
-                    >
-                        {busy ? "Восстанавливаем…" : "Восстановить данные"}
-                    </Button>
+                    {!recoveryIsPdf ? (
+                        <Button
+                            variant="primary"
+                            onPress={onUnmask}
+                            fullWidth
+                            aria-disabled={!unmaskEnabled}
+                            className={!unmaskEnabled ? "action-disabled" : undefined}
+                        >
+                            {busy ? "Восстанавливаем…" : "Восстановить данные"}
+                        </Button>
+                    ) : null}
                 </ButtonGroup>
             </div>
         </div>

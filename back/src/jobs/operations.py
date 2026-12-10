@@ -88,6 +88,10 @@ def execute(
             raise JobExecutionError("artifact_io", retryable=True) from error
 
     kind = safe_read("kind").decode("utf-8")
+    if kind in ("apply_pdf", "restore_pdf"):
+        from src.pdf_ocr.recovery_jobs import execute as execute_pdf_recovery
+
+        return execute_pdf_recovery(store, job_id, progress=progress, checkpoint=check)
     if kind == "review_pdf_docx":
         from src.pdf_to_docx.jobs import execute as execute_pdf_docx
 
