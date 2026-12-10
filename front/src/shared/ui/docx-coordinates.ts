@@ -42,6 +42,26 @@ export function codePointSlice(text: string, start: number, end?: number): strin
 export const DOCX_BINDING_ERROR =
     "Не удалось точно сопоставить фрагмент с исходным абзацем DOCX. Выделите его заново.";
 
+/** Exclude only renderer-generated tab glyphs; all source characters remain exact. */
+export function docxSourceTextNodes(root: Node): Text[] {
+    const include = (node: Node) => !node.parentElement?.closest('[data-docx-layout="tab"]');
+    if (root.nodeType === Node.TEXT_NODE) return include(root) ? [root as Text] : [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const nodes: Text[] = [];
+    let node = walker.nextNode();
+    while (node) {
+        if (include(node)) nodes.push(node as Text);
+        node = walker.nextNode();
+    }
+    return nodes;
+}
+
+export function docxSourceText(root: Node): string {
+    return docxSourceTextNodes(root)
+        .map((node) => node.data)
+        .join("");
+}
+
 export function resolveDocxSelection(surface: HTMLElement, selection: Selection) {
     if (selection.isCollapsed || !selection.rangeCount) return null;
     const range = selection.getRangeAt(0);
@@ -55,13 +75,13 @@ export function resolveDocxSelection(surface: HTMLElement, selection: Selection)
     ) {
         throw new Error("Выделите фрагмент внутри одного абзаца");
     }
-    const text = range.toString();
-    const containerText = paragraph.textContent ?? "";
+    const text = docxSourceText(range.cloneContents());
+    const containerText = docxSourceText(paragraph);
     const position = (node: Node, offset: number) => {
         const prefix = document.createRange();
         prefix.selectNodeContents(paragraph);
         prefix.setEnd(node, offset);
-        return utf16ToCodePoint(containerText, prefix.toString().length);
+        return utf16ToCodePoint(containerText, docxSourceText(prefix.cloneContents()).length);
     };
     const start = position(range.startContainer, range.startOffset);
     const end = position(range.endContainer, range.endOffset);

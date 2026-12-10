@@ -171,3 +171,15 @@ Clicking step 2 opens the marked original, retaining source/decisions. A manual
 addition remains pending until explicitly accepted, invalidates the old output
 and produces a new document/key pair on generation. Browser regression:
 `front/e2e/reopen-review.smoke.spec.ts`, including a non-organization type.
+
+### Renderer tab glyphs and review coordinates
+
+The installed docx-preview renderer displays `w:tab` as an em-space glyph,
+whereas source review offsets enumerate text-bearing OOXML nodes. The preview
+element factory tags only these generated layout spans. Exact paragraph/range
+validation and manual selection ignore their text, while preserving the glyph
+and layout on screen. Literal source spaces, including em spaces, remain
+significant. Source indexes and code-point offsets are unchanged; no fuzzy
+matching or first-occurrence fallback is allowed. Preview-only attributes never
+enter exported DOCX bytes. Regressions cover split runs after a tab at paragraph
+108, duplicate paragraphs and manual selections across tabs.

@@ -12,7 +12,10 @@ import {
     codePointSlice,
     resolveDocxSelection,
     DOCX_BINDING_ERROR,
+    docxSourceText,
+    docxSourceTextNodes,
 } from "./docx-coordinates";
+import { renderDocxElement } from "./docx-preview-layout";
 import { sanitizeDocxPreview } from "./docx-safety";
 
 export interface DocxReviewHighlight {
@@ -121,7 +124,10 @@ export function DocxViewer({
         try {
             // A superseded async renderer must never write into the live source.
             const staged = document.createElement("div");
-            await renderAsync(blob, staged, undefined, { renderAltChunks: false });
+            await renderAsync(blob, staged, undefined, {
+                renderAltChunks: false,
+                h: renderDocxElement,
+            });
             // Ignore a stale render: a newer Blob was selected, or cleanup ran.
             if (generation !== generationRef.current) return;
             sanitizeDocxPreview(staged);
@@ -277,7 +283,7 @@ export function scrollToReviewTarget(root: HTMLElement, target: DocxReviewNaviga
         const prefix = codePointSlice(target.containerText, 0, target.start);
         const suffix = codePointSlice(target.containerText, target.end);
         const matches = paragraphs.filter((candidate) => {
-            const text = candidate.textContent ?? "";
+            const text = docxSourceText(candidate);
             if (text === target.containerText) return true;
             return Boolean((prefix || suffix) && text.startsWith(prefix) && text.endsWith(suffix));
         });
@@ -321,17 +327,21 @@ export function applyReviewHighlights(root: HTMLElement, items: DocxReviewHighli
     }
     const rendered = Array.from(root.querySelectorAll("p"));
     const bodyParagraphs = mainDocumentParagraphs(root, rendered);
+    const sourceTexts = new Map(
+        rendered.map((paragraph) => [paragraph, docxSourceText(paragraph)]),
+    );
     const byParagraph = new Map<HTMLParagraphElement, DocxReviewHighlight[]>();
     for (const item of items) {
         const paragraphs = item.part === "word/document.xml" ? bodyParagraphs : rendered;
         const matches = paragraphs.filter(
-            (paragraph) => paragraph.textContent === item.containerText,
+            (paragraph) => sourceTexts.get(paragraph) === item.containerText,
         );
         let paragraph: HTMLParagraphElement | undefined;
         if (
             item.part === "word/document.xml" &&
             item.paragraphIndex !== null &&
-            paragraphs[item.paragraphIndex]?.textContent === item.containerText
+            paragraphs[item.paragraphIndex] !== undefined &&
+            sourceTexts.get(paragraphs[item.paragraphIndex]) === item.containerText
         ) {
             paragraph = paragraphs[item.paragraphIndex];
         } else if (item.part !== "word/document.xml" && matches.length === 1) {
@@ -363,16 +373,15 @@ export function applyReviewHighlights(root: HTMLElement, items: DocxReviewHighli
         for (const item of spans.sort((a, b) => b.start - a.start)) {
             const start = codePointToUtf16(item.containerText, item.start)!;
             const end = codePointToUtf16(item.containerText, item.end)!;
-            const walker = document.createTreeWalker(paragraph, NodeFilter.SHOW_TEXT);
+            const nodes = docxSourceTextNodes(paragraph);
             let cursor = 0;
             let startNode: Text | null = null;
             let endNode: Text | null = null;
             let startOffset = 0;
             let endOffset = 0;
-            let current = walker.nextNode() as Text | null;
-            while (current) {
+            for (const current of nodes) {
                 const text = current.textContent ?? "";
-                if (startNode === null && start >= cursor && start <= cursor + text.length) {
+                if (startNode === null && start >= cursor && start < cursor + text.length) {
                     startNode = current;
                     startOffset = start - cursor;
                 }
@@ -382,7 +391,6 @@ export function applyReviewHighlights(root: HTMLElement, items: DocxReviewHighli
                     break;
                 }
                 cursor += text.length;
-                current = walker.nextNode() as Text | null;
             }
             if (!startNode || !endNode) continue;
             const range = document.createRange();

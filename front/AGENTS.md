@@ -445,9 +445,13 @@ prop (`placeholdersFromKeys`); this is screen-only DOM marking — the downloade
 file is untouched and `@media print` removes the marker background.
 Preview marks use exact OOXML paragraph locator/text matching in
 `shared/ui/docx-viewer.tsx`; if the rendered paragraph cannot be proven to be
-that source paragraph, do not draw a guessed highlight. `/api/review-docx` and
-`/api/apply-review` are streaming same-origin proxies. Amounts are explicitly
-opt-in and status badges must not imply a confidence score. In the loaded
+that source paragraph, do not draw a guessed highlight.
+`docx-preview-layout.ts` tags renderer-created tab glyphs using its installed
+element-factory contract. Coordinate helpers exclude only those layout nodes,
+including in manual selections. Preserve literal source whitespace and exact
+paragraph/code-point matching; never replace this with fuzzy text lookup.
+`/api/review-docx` and `/api/apply-review` are streaming same-origin proxies.
+Amounts are explicitly opt-in and status badges must not imply a confidence score. In the loaded
 review list, clicking anywhere on a proposal card, including its blank padding,
 selects and centers that proposal; nested actions retain their own behavior.
 Accepted proposals collapse into one expandable stack above pending
