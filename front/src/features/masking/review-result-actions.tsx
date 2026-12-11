@@ -1,10 +1,10 @@
 "use client";
 
 import { Card } from "@heroui/react";
-import { Archive, Download, Key, MailOut, Printer } from "iconoir-react";
 import { useState } from "react";
 
 import { Button } from "@/shared/ui/button";
+import { Archive, Download, Key, MailOut, Printer } from "@/shared/ui/icons";
 
 export function ReviewResultActions({
     format,

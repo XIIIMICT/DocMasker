@@ -62,7 +62,7 @@ test("text/TXT and manual YAML, busy/nested/invalid drops, mode drafts and help 
     await page.getByRole("button", { name: /Режим: Маскировка/ }).click();
     await page.getByRole("menuitemradio", { name: "Демаскировка", exact: true }).click();
     await expect(page.getByRole("tab", { name: "Word / Excel / PDF", exact: true })).toBeVisible();
-    await expect(page.getByText(/документ Word, Excel, PDF или TXT вместе с YAML/)).toBeVisible();
+    await expect(page.getByText(/документ Word, Excel, PDF или TXT вместе с YAML/i)).toBeVisible();
     const text = "[ORGANIZATION_1]";
     const key = "Организации:\n  - Учебная организация\n";
     const files = [

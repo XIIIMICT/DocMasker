@@ -1,7 +1,6 @@
 "use client";
 
 import { Tabs } from "@heroui/react";
-import { Page } from "iconoir-react";
 import { useState } from "react";
 
 import type { ProfileChoice } from "@/features/masking-profiles/model";
@@ -18,6 +17,8 @@ import {
 } from "@/features/pdf-to-docx/pdf-to-docx-workspace";
 import { Brand } from "@/shared/ui/brand";
 import { FormatIcon } from "@/shared/ui/format-icon";
+import { GameIcon } from "@/shared/ui/game-icon";
+import { Scan as Page } from "@/shared/ui/icons";
 import { PaletteChooser } from "@/shared/ui/palette-provider";
 import {
     DemaskInputPane,
@@ -95,7 +96,10 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                     <span>
                                         {w.inMaskMode ? "Word / Excel" : "Word / Excel / PDF"}
                                         {w.inMaskMode ? (
-                                            <span className="max-[40rem]:sr-only"> .docx, .xlsx</span>
+                                            <span className="max-[40rem]:sr-only">
+                                                {" "}
+                                                .docx, .xlsx
+                                            </span>
                                         ) : null}
                                     </span>
                                     <Tabs.Indicator />
@@ -119,7 +123,8 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                 {reviewActive && reviewState && reviewFile ? (
                     <div className="app-header__review-file">
                         <span className="app-header__review-file-icon" aria-hidden="true">
-                            ▤
+                            <span className="ordinary-icon">▤</span>
+                            <GameIcon name="word" />
                         </span>
                         <span className="app-header__review-file-copy">
                             <strong title={reviewFile.name}>{reviewFile.name}</strong>
@@ -134,7 +139,8 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                 {xlsxActive && xlsxFile ? (
                     <div className="app-header__review-file">
                         <span className="app-header__review-file-icon" aria-hidden="true">
-                            ▦
+                            <span className="ordinary-icon">▦</span>
+                            <GameIcon name="excel" />
                         </span>
                         <span className="app-header__review-file-copy">
                             <strong title={xlsxFile.name}>{xlsxFile.name}</strong>

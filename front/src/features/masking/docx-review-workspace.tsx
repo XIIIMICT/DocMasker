@@ -11,7 +11,6 @@ import {
     ProgressBar,
     Tabs,
 } from "@heroui/react";
-import { Download, Key, NavArrowDown, Search } from "iconoir-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { profilesEnabled, type ProfileChoice } from "@/features/masking-profiles/model";
@@ -44,6 +43,7 @@ import {
     type DocxReviewHighlight,
     type DocxReviewNavigationTarget,
 } from "@/shared/ui/docx-viewer";
+import { Download, Key, NavArrowDown, Search } from "@/shared/ui/icons";
 
 import { AppliedTypesSummary } from "./applied-types-summary";
 import { remainingMoneyCopies } from "./docx-money-review";

@@ -1,10 +1,10 @@
 "use client";
 
 import { Card, Tabs } from "@heroui/react";
-import { Page, PageEdit, Table2Columns } from "iconoir-react";
 import { useRef, useState } from "react";
 
-import { Button } from "@/shared/ui/button";
+import { Scan as Page, PageEdit, Table2Columns } from "@/shared/ui/icons";
+import { UploadDropzone } from "@/shared/ui/upload-dropzone";
 
 export type PdfDestination = "pdf" | "docx" | "xlsx";
 
@@ -134,29 +134,19 @@ export function PdfEntry({
                         </p>
                     ) : null}
                 </div>
-                <p className="text-muted text-sm">
-                    PDF без пароля · до 25 МиБ и 40 страниц · обработка локальным OCR.
-                </p>
-                <p className="text-muted text-sm">
-                    Перетащите один PDF в эту карточку или выберите его кнопкой.
-                </p>
-                {dragging ? (
-                    <div className="editor-pane__dropzone pointer-events-none" aria-hidden>
-                        Отпустите один PDF здесь
-                    </div>
-                ) : null}
+                <UploadDropzone
+                    label="Перетащите PDF сюда"
+                    description="Один PDF без пароля · до 25 МиБ и 40 страниц · локальный OCR"
+                    buttonLabel="Выбрать PDF"
+                    onChoose={() => input.current?.click()}
+                    dragging={dragging}
+                    disabled={unavailable || busy}
+                />
                 {error ? (
                     <p role="alert" className="text-danger text-sm">
                         {error}
                     </p>
                 ) : null}
-                <Button
-                    className="w-fit"
-                    isDisabled={unavailable || busy}
-                    onPress={() => input.current?.click()}
-                >
-                    Выбрать PDF
-                </Button>
                 <input
                     ref={input}
                     type="file"

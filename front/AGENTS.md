@@ -711,6 +711,13 @@ the provider initial context used by the native-disabled hydration workaround.
 
 ## Protected document transport
 
+`shared/ui/upload-dropzone.tsx` is presentation only for Office/text, common
+recovery and PDF entry/recovery. Reuse the owning picker and whole-pane drag
+handlers; never introduce a second parser or file input. Its decorative contour
+pulses only while empty and enabled, stops on focus/drag, and honors reduced
+motion. Keep file rows noninteractive: a recovery pair is replaced atomically.
+See `docs/RECOVERY_UPLOAD.md` for the shared visual states.
+
 `features/masking/recovery-upload.ts` owns shared recovery admission for picker
 and capture-phase pane drop. Never silently take files[0], reuse a prior source's
 keys, or pass arbitrary ZIPs to JSZip before bounded directory inspection.
@@ -726,6 +733,13 @@ all file/key responses uncached and Word preview output sanitized before DOM
 attachment. The server remains the authorization boundary (`docs/SECURITY.md`).
 
 ## Secret presentation
+
+`shared/ui/icons.tsx` retains the ordinary Iconoir SVG and supplies a separate
+original `game-icon.tsx` drawing, selected only by `data-secret` CSS. Use this
+adapter for interface icons; do not restyle SVGs inside document renderers.
+Retain the semantic action of each pictogram: PDF uses a flatbed scanner,
+search a magnifier, recovery a key, upload/download directional tray arrows.
+Do not substitute decorative game props for action symbols or alter brand assets.
 
 `secret-state.ts` / `secret-provider.tsx` own the independent browser-only
 presentation preference and login mascot sequence. Never put it in `Palette`

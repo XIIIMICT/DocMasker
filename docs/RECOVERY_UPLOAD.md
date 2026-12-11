@@ -52,6 +52,24 @@ late reads; `e2e/recovery-upload.smoke.spec.ts` uses actual product downloads an
 all four pair/ZIP picker/drop recovery routes for DOCX/XLSX. PDF and secret-view
 combined acceptance additionally requires the supplied PDF backend/visual snapshot.
 
+## Shared drop-zone presentation
+
+All production upload entries use `shared/ui/upload-dropzone.tsx`: an upload
+icon, centered instruction, format/limit hint, the existing keyboard-accessible
+picker button, and separate name/size rows for selected files. The layout follows
+the HeroUI Drop Zone Multiple Files pattern without adding the Pro package.
+Word/Excel/TXT masking still admits one document; common recovery admits its
+existing pair or ZIP. The same presentation covers all three PDF destinations
+and standalone PDF recovery; controlled PDF recovery does not add another input.
+
+The empty enabled zone has a slow pulsing decorative contour. Text and controls
+never pulse or move. File drag highlights the zone and source pane, with a solid
+contour and release instruction; focus, busy/disabled states and selected files
+stop the idle pulse. System reduced motion and `data-reduce-motion` disable its
+animation. Ordinary light/dark palettes use semantic tokens; secret presentation
+keeps its existing artwork and angular surfaces. Printing hides the upload UI.
+Admission, limits, atomic replacement and explicit restore actions are unchanged.
+
 ## Recovery format discoverability
 
 In demasking, the shared entry is visibly labelled `Word / Excel / PDF`.

@@ -1,7 +1,6 @@
 "use client";
 
 import { Card, Chip, Dropdown, Input, Label, ProgressBar, Spinner, Tabs } from "@heroui/react";
-import { EditPencil, NavArrowDown, Search } from "iconoir-react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -18,6 +17,7 @@ import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { unpackMaskArchive, type MaskedBundle } from "@/shared/api/mask-archive";
 import { searchXlsxText, type XlsxSearchHit } from "@/shared/api/xlsx-review";
 import { Button } from "@/shared/ui/button";
+import { EditPencil, NavArrowDown, Search } from "@/shared/ui/icons";
 
 import { AcceptedProposalsToggle } from "./accepted-proposals-toggle";
 import { AppliedTypesSummary } from "./applied-types-summary";

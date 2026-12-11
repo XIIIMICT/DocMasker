@@ -134,6 +134,12 @@ the word-based range editor, plus reset.
 
 ## 3. Commands
 
+`front/e2e/upload-dropzone.smoke.spec.ts` verifies the shared upload contour,
+file-drag highlight, nested TXT admission, reduced motion and responsive Office,
+common recovery and PDF destinations in current, corporate and secret styles.
+Run the existing Office entry and actual-download recovery suites alongside it;
+the visual component must not bypass admission or restore automatically.
+
 From the repository root (toolchain: `uv` for Python, `bun` for JS/TS,
 `rg` for search — `docs/WORKFLOW.md`):
 

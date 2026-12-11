@@ -1,7 +1,6 @@
 "use client";
 
 import { Card, Checkbox, Dropdown, Label, ProgressBar, Tabs, TextArea } from "@heroui/react";
-import { Page, Download, EditPencil, Plus } from "iconoir-react";
 import { useEffect, useRef, useState } from "react";
 
 import { profilesEnabled, type ProfileChoice } from "@/features/masking-profiles/model";
@@ -13,6 +12,7 @@ import { ReviewTypePicker } from "@/features/masking/review-type-picker";
 import { cancelJob, waitForJobCompletion, type JobAccepted } from "@/shared/api/jobs";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { Button } from "@/shared/ui/button";
+import { Scan as Page, Download, EditPencil, Plus } from "@/shared/ui/icons";
 
 import {
     drawnBox,

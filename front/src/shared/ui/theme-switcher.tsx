@@ -1,9 +1,10 @@
 "use client";
 
 import { Tabs, Tooltip } from "@heroui/react";
-import { Computer, HalfMoon, SunLight } from "iconoir-react";
 import { useTheme } from "next-themes";
 import { useEffect, useState } from "react";
+
+import { Computer, HalfMoon, SunLight } from "@/shared/ui/icons";
 
 /** Theme preferences exposed by the HeroUI theme switcher. */
 export const THEME_OPTIONS = [

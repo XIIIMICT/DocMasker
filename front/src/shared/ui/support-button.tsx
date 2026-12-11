@@ -1,8 +1,9 @@
 "use client";
 
 import { Link, Tooltip } from "@heroui/react";
-import { HeadsetHelp } from "iconoir-react";
 import { useSyncExternalStore } from "react";
+
+import { HeadsetHelp } from "@/shared/ui/icons";
 
 /**
  * The editable part of a message to the developer: the person writes what went

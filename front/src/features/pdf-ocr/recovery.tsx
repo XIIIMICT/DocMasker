@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { cancelJob, waitForJobCompletion, type JobAccepted } from "@/shared/api/jobs";
 import { Button } from "@/shared/ui/button";
+import { UploadDropzone } from "@/shared/ui/upload-dropzone";
 
 export interface PdfRecoveryProps {
     file?: File | null;
@@ -26,6 +27,7 @@ export function PdfRecovery(props: PdfRecoveryProps) {
     const keysFile = controlled ? props.keysFile : local.keysFile;
     const archive = controlled ? props.archiveFile : local.archiveFile;
     const [busy, setBusy] = useState(false);
+    const [dragging, setDragging] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [result, setResult] = useState<JobAccepted | null>(null);
     const resultBinding = useRef<
@@ -53,6 +55,7 @@ export function PdfRecovery(props: PdfRecoveryProps) {
         };
     }, [file, keysFile, archive]);
     function choose(files: File[]) {
+        setDragging(false);
         if (busy) return;
         const pdf = files.filter((f) => f.name.toLowerCase().endsWith(".pdf"));
         const yaml = files.filter((f) => /\.ya?ml$/i.test(f.name));
@@ -135,21 +138,41 @@ export function PdfRecovery(props: PdfRecoveryProps) {
                 </p>
                 {!controlled ? (
                     <div
-                        className="border-default rounded-lg border border-dashed p-4"
+                        className="pdf-recovery-upload"
                         onDragOver={(e) => {
+                            if (!Array.from(e.dataTransfer.types).includes("Files")) return;
                             e.preventDefault();
                             e.stopPropagation();
+                            setDragging(true);
+                        }}
+                        onDragLeave={(e) => {
+                            if (!e.currentTarget.contains(e.relatedTarget as Node | null))
+                                setDragging(false);
                         }}
                         onDrop={(e) => {
+                            if (
+                                !Array.from(e.dataTransfer.types).includes("Files") &&
+                                !e.dataTransfer.files.length
+                            )
+                                return;
                             e.preventDefault();
                             e.stopPropagation();
                             choose(Array.from(e.dataTransfer.files));
                         }}
                     >
-                        <Button isDisabled={busy} onPress={() => input.current?.click()}>
-                            Выбрать PDF и YAML или ZIP
-                        </Button>
-                        <p>Или перетащите оба файла вместе.</p>
+                        <UploadDropzone
+                            label="Перетащите PDF и YAML или ZIP"
+                            description="Точная пара PDF с пиксельными ключами или один ZIP-комплект"
+                            buttonLabel="Выбрать PDF и YAML или ZIP"
+                            onChoose={() => input.current?.click()}
+                            dragging={dragging}
+                            disabled={busy}
+                            files={
+                                archive
+                                    ? [archive]
+                                    : [file, keysFile].filter((f): f is File => f != null)
+                            }
+                        />
                         <input
                             ref={input}
                             hidden

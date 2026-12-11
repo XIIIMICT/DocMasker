@@ -1,7 +1,6 @@
 "use client";
 
 import { ButtonGroup, Tabs, TextArea, Tooltip } from "@heroui/react";
-import { Archive, Download, Key } from "iconoir-react";
 import { type DragEvent, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 
 import {
@@ -21,24 +20,42 @@ import { placeholdersFromKeys, valuesFromKeys } from "@/shared/api/mask";
 import { type MaskStats, statsBreakdown, totalText } from "@/shared/mask-stats";
 import { Button } from "@/shared/ui/button";
 import { DocxViewer } from "@/shared/ui/docx-viewer";
+import { GameIcon } from "@/shared/ui/game-icon";
+import { Archive, Download, Key } from "@/shared/ui/icons";
+import { UploadDropzone } from "@/shared/ui/upload-dropzone";
 
 export function DocIcon() {
     return (
-        <svg viewBox="0 0 24 24" width="44" height="44" fill="none" aria-hidden="true">
-            <path
-                d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7l-5-5z"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinejoin="round"
-            />
-            <path d="M14 2v5h5" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
-            <path
-                d="M9 13h6M9 17h6M9 9h1"
-                stroke="currentColor"
-                strokeWidth="1.6"
-                strokeLinecap="round"
-            />
-        </svg>
+        <>
+            <svg
+                className="ordinary-icon"
+                viewBox="0 0 24 24"
+                width="44"
+                height="44"
+                fill="none"
+                aria-hidden="true"
+            >
+                <path
+                    d="M14 2H7a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V7l-5-5z"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"
+                />
+                <path
+                    d="M14 2v5h5"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinejoin="round"
+                />
+                <path
+                    d="M9 13h6M9 17h6M9 9h1"
+                    stroke="currentColor"
+                    strokeWidth="1.6"
+                    strokeLinecap="round"
+                />
+            </svg>
+            <GameIcon name="word" width="44" height="44" />
+        </>
     );
 }
 
@@ -989,10 +1006,16 @@ export function MaskInputPane({
                     {inFileMode && selectedFile ? selectedFile.name : "Данные для маскировки"}
                 </span>
             </div>
-            <p className="recovery-upload-summary">
-                Перетащите один Word (.docx), Excel (.xlsx) или TXT прямо в поле ввода либо выберите
-                файл кнопкой ниже.
-            </p>
+            <UploadDropzone
+                label="Перетащите документ сюда"
+                description="Один Word (.docx), Excel (.xlsx) или TXT · до 25 МиБ"
+                buttonLabel="Выбрать файл"
+                onChoose={onFileActionPress}
+                dragging={dragging}
+                disabled={busy || inFileMode}
+                idle={!input}
+                files={selectedFile ? [selectedFile] : []}
+            />
             {inFileMode && selectedFile?.name.toLowerCase().endsWith(".xlsx") ? (
                 <DocPreviewShell
                     title={selectedFile.name}
@@ -1050,27 +1073,22 @@ export function MaskInputPane({
                     disabled={busy || inFileMode}
                 />
             )}
-            {dragging ? (
-                <div className="editor-pane__dropzone" aria-hidden="true">
-                    {busy
-                        ? "Дождитесь завершения операции или отмените задание."
-                        : "Отпустите Word (.docx), Excel (.xlsx) или TXT"}
-                </div>
-            ) : null}
             <div className="editor-pane__actions">
                 <ButtonGroup fullWidth className="mask-input__actions">
-                    <Button
-                        variant={activeJob ? "danger" : inFileMode ? "danger" : "tertiary"}
-                        isDisabled={busy && !activeJob}
-                        onPress={onFileActionPress}
-                        fullWidth
-                    >
-                        {activeJob
-                            ? "Отменить задание"
-                            : inFileMode
-                              ? "Удалить файл"
-                              : "Выбрать файл"}
-                    </Button>
+                    {activeJob || inFileMode ? (
+                        <Button
+                            variant={activeJob ? "danger" : inFileMode ? "danger" : "tertiary"}
+                            isDisabled={busy && !activeJob}
+                            onPress={onFileActionPress}
+                            fullWidth
+                        >
+                            {activeJob
+                                ? "Отменить задание"
+                                : inFileMode
+                                  ? "Удалить файл"
+                                  : "Выбрать файл"}
+                        </Button>
+                    ) : null}
                     <Button
                         variant="primary"
                         onPress={onMask}
@@ -1182,39 +1200,37 @@ export function DemaskInputPane({
                     <div className="editor-pane__keys-error">Некорректный формат.</div>
                 ) : null}
             </div>
-            <div className="recovery-upload-summary" role="status" aria-live="polite">
-                <p>
-                    Перетащите документ Word, Excel, PDF или TXT вместе с YAML либо один
-                    ZIP-комплект в эту панель, в том числе поверх текста и просмотра.
-                </p>
-                {selectedFile ? (
+            <div className="recovery-upload-summary">
+                <UploadDropzone
+                    label="Перетащите документ и YAML или ZIP"
+                    description="Документ Word, Excel, PDF или TXT вместе с YAML либо один ZIP-комплект"
+                    buttonLabel="Документ и YAML или ZIP-комплект"
+                    onChoose={onDataFilePress}
+                    dragging={dragging}
+                    disabled={busy || selectingFiles}
+                    idle={!input && !demaskKeys}
+                    files={
+                        recoveryArchive
+                            ? [recoveryArchive]
+                            : [selectedFile, recoveryKeysFile].filter(
+                                  (file): file is File => file !== null,
+                              )
+                    }
+                />
+                <div className="recovery-upload-status" role="status" aria-live="polite">
+                    {!recoveryKeysFile && demaskKeys ? <p>Ключи введены вручную.</p> : null}
                     <p>
-                        Документ: <strong>{selectedFile.name}</strong>
+                        {selectingFiles
+                            ? "Проверяем комплект…"
+                            : selectedFile && !demaskKeys
+                              ? recoveryIsPdf
+                                  ? "Добавьте совместимые пиксельные ключи. Необратимый PDF без таких ключей восстановить нельзя."
+                                  : "Добавьте YAML этого документа; прежние ключи не используются."
+                              : !selectedFile && !input && demaskKeys
+                                ? "Добавьте документ к выбранному YAML."
+                                : "Восстановление начнётся только по отдельному нажатию кнопки."}
                     </p>
-                ) : null}
-                {recoveryKeysFile ? (
-                    <p>
-                        Ключи: <strong>{recoveryKeysFile.name}</strong>
-                    </p>
-                ) : demaskKeys ? (
-                    <p>Ключи введены вручную.</p>
-                ) : null}
-                {recoveryArchive ? (
-                    <p>
-                        ZIP: <strong>{recoveryArchive.name}</strong>
-                    </p>
-                ) : null}
-                <p>
-                    {selectingFiles
-                        ? "Проверяем комплект…"
-                        : selectedFile && !demaskKeys
-                          ? recoveryIsPdf
-                              ? "Добавьте совместимые пиксельные ключи. Необратимый PDF без таких ключей восстановить нельзя."
-                              : "Добавьте YAML этого документа; прежние ключи не используются."
-                          : !selectedFile && !input && demaskKeys
-                            ? "Добавьте документ к выбранному YAML."
-                            : "Восстановление начнётся только по отдельному нажатию кнопки."}
-                </p>
+                </div>
             </div>
             {inputTab === "keys" ? (
                 <div className="keys-editor">
@@ -1253,23 +1269,13 @@ export function DemaskInputPane({
                     disabled={busy || inFileMode}
                 />
             )}
-            {dragging ? (
-                <div className="editor-pane__dropzone" aria-hidden="true">
-                    {busy
-                        ? "Дождитесь завершения операции или отмените задание."
-                        : "Отпустите документ и YAML вместе или ZIP-комплект"}
-                </div>
-            ) : null}
             <div className="editor-pane__actions">
                 <ButtonGroup fullWidth className="demask-input__actions">
-                    <Button
-                        variant={activeJob ? "danger" : "tertiary"}
-                        isDisabled={busy && !activeJob}
-                        onPress={onDataFilePress}
-                        fullWidth
-                    >
-                        {activeJob ? "Отменить задание" : "Документ и YAML или ZIP-комплект"}
-                    </Button>
+                    {activeJob ? (
+                        <Button variant="danger" onPress={onDataFilePress} fullWidth>
+                            Отменить задание
+                        </Button>
+                    ) : null}
                     <Button
                         variant="tertiary"
                         isDisabled={busy}

@@ -61,7 +61,7 @@ PDF → Word/Excel восстанавливает исправленный ра�
   after hydration secret presentation promotes legacy aria-disabled props to
   native disabled just like the accepted corporate presentation.
 - `secret.css`: scoped override loaded after existing styles; supplies angular
-  HeroUI surfaces, original format symbols, yellow actions and pink/cyan detail.
+  HeroUI surfaces, original format symbols, yellow actions and pink/gold detail.
   The existing format Tabs become the menu; their event handlers/uploader stay
   unchanged. Condensed font applies to selected UI headings, not document text.
   Scrolling entry panels use content-sized grid rows to prevent overlapping
@@ -92,10 +92,29 @@ unchanged.
 
 Oswald variable font is served locally, licensed SIL OFL 1.1; source and license
 are next to the font under `public/secret/`. No font CDN, tracker or network art
-dependency. Existing Iconoir actions remain; `FormatIcon` supplies original
-angular document/table/scan symbols on the existing format controls.
+dependency. Existing action handlers remain; `icons.tsx` retains ordinary Iconoir
+drawings and pairs them with original comic silhouettes from `game-icon.tsx`.
+CSS selects only one presentation before paint. The new pack uses dark ink,
+offset pink depth, cream paper, gold hardware and violet glass. Original corporate
+green does not color secret action icons. The original brand mark remains a
+brand asset, separate from the action icon pack.
+
+The format menu, upload, document placeholder, profile, search, editing,
+downloads/keys/ZIP, print/mail, help and appearance controls share this pack.
+Functional pictograms keep their meaning: scanning has a flatbed scanner with
+an illuminated glass, search a magnifier, upload/download directional arrows
+and trays, recovery a key, ZIP an archive with a zipper, print a printer and
+mail an envelope. Office shows a document and table, not a briefcase or money.
+There is no accessory strip or money/weapon substitution for an action.
+The existing dog poster and its bytes are unchanged. Ordinary presentation
+keeps its previous icons. No document coordinates, canvas or exported bytes are styled.
 
 ## Verification
+
+`e2e/secret-icons.smoke.spec.ts` verifies semantic upload/scanner drawings,
+absence of inherited green in the visible icon artwork, CSS-only presentation
+switching and draft preservation. Ordinary icons and the original brand return
+on exit; source/document SVGs never share the icon classes.
 
 Unit cases: strict storage admission and blocked bootstrap, first-six/seventh,
 sequence reset/pause/clock reversal, ordinary preference separation, native

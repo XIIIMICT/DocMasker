@@ -1,6 +1,15 @@
 "use client";
 
 import { Card, Chip, Table, Tabs } from "@heroui/react";
+import type { ReactNode } from "react";
+
+import guide from "@/shared/help/guide.ru.json";
+import {
+    publicReleases,
+    releaseHistory,
+    type ReleaseChanges,
+    type ReleaseHistoryData,
+} from "@/shared/help/release-history";
 import {
     Book,
     Search,
@@ -23,16 +32,7 @@ import {
     Mail,
     Link,
     Settings,
-} from "iconoir-react";
-import type { ReactNode } from "react";
-
-import guide from "@/shared/help/guide.ru.json";
-import {
-    publicReleases,
-    releaseHistory,
-    type ReleaseChanges,
-    type ReleaseHistoryData,
-} from "@/shared/help/release-history";
+} from "@/shared/ui/icons";
 
 const SECTION_ICONS: Record<string, typeof Book> = {
     choose: Settings,
