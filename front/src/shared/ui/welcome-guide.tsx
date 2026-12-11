@@ -6,7 +6,7 @@ import { useEffect, useRef, useState } from "react";
 import { Button } from "@/shared/ui/button";
 import { Book, EditPencil, Search, StatsReport, Clock, ArrowLeft } from "@/shared/ui/icons";
 
-import { HelpCenter } from "./help-center";
+import { HelpCenter, type HelpTab } from "./help-center";
 
 /** Decorative artwork only; all controls and surfaces use HeroUI primitives. */
 function StepIllustration({ step }: { step: 1 | 2 | 3 }) {
@@ -248,7 +248,7 @@ const FEATURES = [
 export function WelcomeGuide() {
     const [open, setOpen] = useState(true);
     const [details, setDetails] = useState(false);
-    const [helpTab, setHelpTab] = useState<"capabilities" | "history">("history");
+    const [helpTab, setHelpTab] = useState<HelpTab>("history");
     const detailsRoot = useRef<HTMLDivElement>(null);
     const whatsNewButton = useRef<HTMLButtonElement>(null);
     const returningToIntro = useRef(false);

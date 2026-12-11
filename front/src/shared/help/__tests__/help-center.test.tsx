@@ -3,8 +3,10 @@ import { afterEach, expect, test } from "bun:test";
 import { cleanup, render } from "@testing-library/react";
 
 import { CapabilitiesGuide, ReleaseHistoryView } from "@/shared/ui/help-center";
+import { SecurityGuide } from "@/shared/ui/security-guide";
 
 import type { ReleaseHistoryData } from "../release-history";
+import security from "../security.ru.json";
 
 afterEach(cleanup);
 test("renders an inserted synthetic release first and hides internal-only cards", () => {
@@ -76,4 +78,22 @@ test("draft content is never rendered in public history", () => {
     );
     expect(view.container.textContent).not.toContain("Unreleased detail");
     expect(view.container.textContent).not.toContain("Private draft");
+});
+
+test("security page preserves all authored blocks and visible protection limits", () => {
+    const view = render(<SecurityGuide />);
+    expect(view.container.querySelectorAll("h4")).toHaveLength(11);
+    const blocks = [...security.introduction, ...security.sections.flatMap((item) => item.blocks)];
+    for (const block of blocks) {
+        expect(["paragraph", "list", "ordered"]).toContain(block.kind);
+        const texts = "text" in block ? [block.text] : block.items;
+        for (const text of texts) {
+            if (text === undefined) throw new Error("Missing security paragraph");
+            expect(view.container.textContent).toContain(text.replaceAll("**", ""));
+        }
+    }
+    expect(view.container.textContent).toContain("Шифрование самого YAML не реализовано.");
+    expect(view.container.textContent).toContain("открытом тестовом режиме");
+    expect(view.container.textContent).toContain("не полная изоляция файловой системы и сети");
+    expect(view.container.querySelectorAll("script, iframe, a, img")).toHaveLength(0);
 });

@@ -596,6 +596,9 @@ Keep the quick-start modal/header trigger in `welcome-guide.tsx`. Its details
 switch inside that same modal via `help-center.tsx`, never a nested modal or
 workflow reset. Canonical operator content and release data are separate JSON
 files under `shared/help/`; maintenance/schema/audit live in `docs/HELP_CONTENT.md`.
+The «ИБ» tab renders the dated security inventory from `security.ru.json`. Keep
+implemented measures, observed deployment settings and unresolved limits distinct;
+update it with verified security changes and never publish private configuration.
 Published history requires real version/date; local unconfirmed work stays in
 `draft`. Keep internal-only release exceptions explicit. Preserve keyboard,
 Escape and focus restoration across view changes and dismissal. Use small

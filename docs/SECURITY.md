@@ -7,6 +7,11 @@ Operational deployment, TLS, backups and log retention remain operator duties.
 The completed local iteration and separately scoped VPS/corporate follow-ups are
 recorded in [next steps](SECURITY_NEXT_STEPS.ru.md).
 
+The public operator inventory is available under **Инструкция → Что нового → ИБ**,
+from `front/src/shared/help/security.ru.json`. Update its dated evidence and open
+limits with verified security changes; see [help maintenance](HELP_CONTENT.md).
+It does not replace this technical boundary or establish certification.
+
 ## Authentication and document authority
 
 The existing Telegram OIDC/widget approval flow is retained. There is no local

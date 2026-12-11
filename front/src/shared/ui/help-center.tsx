@@ -3,6 +3,10 @@
 import { Card, Chip, Table, Tabs } from "@heroui/react";
 import type { ReactNode } from "react";
 
+import { SecurityGuide } from "./security-guide";
+
+export type HelpTab = "capabilities" | "history" | "security";
+
 import guide from "@/shared/help/guide.ru.json";
 import {
     publicReleases,
@@ -401,30 +405,46 @@ export function HelpCenter({
     tab,
     onTabChange,
 }: {
-    tab: "capabilities" | "history";
-    onTabChange: (value: "capabilities" | "history") => void;
+    tab: HelpTab;
+    onTabChange: (value: HelpTab) => void;
 }) {
     return (
         <Tabs
             selectedKey={tab}
             onSelectionChange={(key) => {
-                if (key === "capabilities" || key === "history") onTabChange(key);
+                if (key === "capabilities" || key === "history" || key === "security")
+                    onTabChange(key);
             }}
             className="min-w-0"
         >
             <Tabs.ListContainer className="max-w-full">
-                <Tabs.List aria-label="Разделы справки">
+                <Tabs.List aria-label="Разделы справки" className="w-full">
                     <Tabs.Tab
                         id="capabilities"
-                        className="min-w-0 gap-2 text-center whitespace-normal"
+                        aria-label="Что умеет Каштанка"
+                        className="min-w-0 flex-1 basis-0 gap-1 px-2 text-center whitespace-normal min-[30rem]:gap-2 min-[30rem]:px-3"
                     >
                         <Book className="size-4 shrink-0" aria-hidden="true" />
-                        Что умеет Каштанка
+                        <span className="min-[30rem]:hidden">Функции</span>
+                        <span className="hidden min-[30rem]:inline">Что умеет Каштанка</span>
                         <Tabs.Indicator />
                     </Tabs.Tab>
-                    <Tabs.Tab id="history" className="min-w-0 gap-2 text-center whitespace-normal">
+                    <Tabs.Tab
+                        aria-label="История релизов"
+                        id="history"
+                        className="min-w-0 flex-1 basis-0 gap-1 px-2 text-center whitespace-normal min-[30rem]:gap-2 min-[30rem]:px-3"
+                    >
                         <Clock className="size-4 shrink-0" aria-hidden="true" />
-                        История релизов
+                        <span className="min-[30rem]:hidden">Релизы</span>
+                        <span className="hidden min-[30rem]:inline">История релизов</span>
+                        <Tabs.Indicator />
+                    </Tabs.Tab>
+                    <Tabs.Tab
+                        id="security"
+                        className="min-w-0 flex-1 basis-0 gap-1 px-2 text-center whitespace-normal min-[30rem]:gap-2 min-[30rem]:px-3"
+                    >
+                        <InfoCircle className="size-4 shrink-0" aria-hidden="true" />
+                        ИБ
                         <Tabs.Indicator />
                     </Tabs.Tab>
                 </Tabs.List>
@@ -434,6 +454,9 @@ export function HelpCenter({
             </Tabs.Panel>
             <Tabs.Panel id="history" className="min-w-0 pt-4">
                 <ReleaseHistoryView />
+            </Tabs.Panel>
+            <Tabs.Panel id="security" className="min-w-0 pt-4">
+                <SecurityGuide />
             </Tabs.Panel>
         </Tabs>
     );

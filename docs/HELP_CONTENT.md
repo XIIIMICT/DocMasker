@@ -3,7 +3,8 @@
 The existing header **Инструкция** trigger and its three quick-start cards stay
 in `front/src/shared/ui/welcome-guide.tsx`. **Что нового** switches the same
 modal to the **История релизов** tab; **Что умеет Каштанка** is the current
-operator manual, not a changelog. **Назад к инструкции** returns to the cards.
+operator manual, not a changelog. **ИБ** opens a separate security page in the same modal.
+**Назад к инструкции** returns to the cards.
 Closing or navigating help changes only local help state, never document,
 review decisions, previews or source sessions. Keyboard focus moves to the
 selected help tab, returns to the quick-start button on Back, and returns to
@@ -14,6 +15,10 @@ the header opener after dismissal, including Escape and initial auto-open.
 - `front/src/shared/help/guide.ru.json`: formats, ten currently configured types,
   synthetic source → reason → operator examples, false-positive counterexamples,
   steps, dictionary proposals, downloads/email, dependency limits and recovery.
+- `front/src/shared/help/security.ru.json`: dated public security inventory, complete
+  implemented measures, verification scope and unresolved deployment limits.
+  `shared/ui/security-guide.tsx` renders text/lists with safe inline emphasis,
+  never raw HTML or remote resources.
 - `front/src/shared/help/releases.ru.json`: one authored structured history with
   a separate optional draft. No database, admin interface or publication service.
 - `front/src/shared/help/release-history.ts`: data types, validation and public
@@ -74,3 +79,19 @@ without editing the component. Run with `E2E_HELP_CONTENT_FIXTURE=1` **only on a
 isolated local watched frontend**, not against production or a shared build.
 The test restores the exact original bytes in `finally` and verifies restoration.
 Synthetic fixture versions must never remain in the history submitted for release.
+
+## Security inventory maintenance
+
+The owner-approved employee brief is published verbatim as structured text in
+`security.ru.json`; the initial snapshot is dated 2026-12-11. It is the single
+operator-facing content source. Technical boundaries remain in `docs/SECURITY.md`.
+Update this page when security requirements are implemented or the deployment
+changes: record the verification date, distinguish code/tests from observed live
+settings, retain open risks and evidence limits. Never promote planned controls
+to implemented controls or assert certification. Do not copy secrets, document
+values or private infrastructure configuration into this public page. A normal
+frontend release publishes updates; no separate server database is needed.
+
+`e2e/security-help.smoke.spec.ts` covers all three appearances at 1440/390 px,
+keyboard navigation, modal scrolling/closing and draft preservation. The unit
+suite checks that every authored paragraph/list item and key limitations render.
