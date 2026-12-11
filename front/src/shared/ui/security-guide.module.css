@@ -40,6 +40,23 @@
     height: auto;
 }
 
+.secretLogo {
+    display: none;
+}
+
+:global(html[data-secret="on"]) .ordinaryLogo {
+    display: none;
+}
+
+:global(html[data-secret="on"]) .secretLogo {
+    display: block;
+}
+
+:global(html[data-secret="on"]) .logo {
+    border-color: #e85aab66;
+    background: #1b0c2b;
+}
+
 .heroText {
     min-width: 0;
 }

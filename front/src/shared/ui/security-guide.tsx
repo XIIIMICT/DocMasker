@@ -55,7 +55,14 @@ export function SecurityGuide() {
                         alt="Росхим — информационная безопасность"
                         width={1254}
                         height={1254}
-                        className={styles.logoImage}
+                        className={`${styles.logoImage} ${styles.ordinaryLogo}`}
+                    />
+                    <img
+                        src="/roschim-security-secret.png"
+                        alt="Росхим — информационная безопасность"
+                        width={1254}
+                        height={1254}
+                        className={`${styles.logoImage} ${styles.secretLogo}`}
                     />
                 </div>
                 <div className={styles.heroText}>

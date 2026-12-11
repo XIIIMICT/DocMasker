@@ -46,6 +46,10 @@ for (const appearance of ["default", "corporate", "secret"])
             const article = dialog.getByRole("article", { name: "Информационная безопасность" });
             const logo = article.getByRole("img", { name: "Росхим — информационная безопасность" });
             await expect(logo).toBeVisible();
+            await expect(logo).toHaveAttribute(
+                "src",
+                appearance === "secret" ? "/roschim-security-secret.png" : "/roschim-security.png",
+            );
             await expect
                 .poll(() =>
                     logo.evaluate(

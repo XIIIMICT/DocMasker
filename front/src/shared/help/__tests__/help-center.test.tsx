@@ -97,6 +97,6 @@ test("security page preserves all authored blocks and visible protection limits"
     expect(view.container.textContent).toContain("не полная изоляция файловой системы и сети");
     expect(view.container.querySelectorAll("script, iframe, a")).toHaveLength(0);
     expect(
-        view.getByRole("img", { name: "Росхим — информационная безопасность" }).getAttribute("src"),
-    ).toBe("/roschim-security.png");
+        [...view.container.querySelectorAll("img")].map((image) => image.getAttribute("src")),
+    ).toEqual(["/roschim-security.png", "/roschim-security-secret.png"]);
 });

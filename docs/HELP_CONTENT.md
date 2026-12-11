@@ -102,8 +102,12 @@ suite checks that every authored paragraph/list item and key limitations render.
 The owner-supplied Roschim security logo is served locally from
 `front/public/roschim-security.png`, byte-for-byte unchanged (SHA-256
 `2b5b99daa02bed63f7cfa7ea2ed44a36ec914cd6c83f4ad19e508fb93297f418`).
-The security guide CSS module gives it a light backing in every theme, while
-surrounding surfaces use the active palette. Preserve original colors/proportions;
+The security guide CSS module gives it a light backing in ordinary appearances.
+Secret appearance uses the separately supplied `roschim-security-secret.png`
+on a dark backing (SHA-256
+`851ec8f5839595875f08a2893d3c3a7c8ea377e6d35201d73c438e6a4a7891d6`).
+The root `data-secret` selects the two exact local images before paint, without
+workflow state. Surrounding surfaces use the active palette. Preserve original colors/proportions;
 no filters, recoloring or game-icon substitution. Only this help page uses it.
 The header, numbered reading cards and distinct caution/open-item treatment
 change presentation; the authored inventory and its evidence limits stay intact.
