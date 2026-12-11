@@ -1,0 +1,171 @@
+.document {
+    display: flex;
+    max-width: 64rem;
+    min-width: 0;
+    flex-direction: column;
+    gap: 1.25rem;
+    margin-inline: auto;
+    color: var(--foreground);
+    font-size: 0.875rem;
+    line-height: 1.7;
+    overflow-wrap: anywhere;
+}
+
+.hero {
+    display: grid;
+    grid-template-columns: 10rem minmax(0, 1fr);
+    align-items: center;
+    gap: 1.75rem;
+    padding: 1.75rem;
+    border: 1px solid var(--border);
+    border-radius: 1.25rem;
+    background: linear-gradient(
+        120deg,
+        color-mix(in oklch, var(--accent) 7%, var(--surface)),
+        var(--surface)
+    );
+}
+
+/* Preserve the owner's exact brand colors on a consistent light backing. */
+.logo {
+    padding: 0.75rem;
+    border: 1px solid #e3e9ee;
+    border-radius: 1rem;
+    background: #fff;
+}
+
+.logoImage {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+.heroText {
+    min-width: 0;
+}
+
+.eyebrow {
+    margin-bottom: 0.65rem;
+    color: var(--accent);
+    font-size: 0.7rem;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+}
+
+.heading {
+    max-width: 30ch;
+    font-size: clamp(1.25rem, 1rem + 1vw, 1.9rem);
+    font-weight: 750;
+    line-height: 1.25;
+    letter-spacing: -0.02em;
+}
+
+.date {
+    margin-top: 0.85rem;
+    color: var(--muted);
+    font-size: 0.8rem;
+}
+
+.scope {
+    padding-inline: 0.5rem;
+    color: var(--muted);
+}
+
+.notice {
+    padding: 1.1rem 1.25rem;
+    border: 1px solid color-mix(in oklch, #bd862e 55%, var(--border));
+    border-inline-start: 4px solid #bd862e;
+    border-radius: 0.75rem;
+    background: color-mix(in oklch, #bd862e 7%, var(--surface));
+}
+
+.card {
+    padding: 1.4rem 1.5rem;
+    border: 1px solid var(--border);
+    border-radius: 1rem;
+    background: var(--surface);
+}
+
+.sectionHeading {
+    display: flex;
+    align-items: center;
+    gap: 0.85rem;
+    margin-bottom: 1rem;
+    font-size: 1.05rem;
+    font-weight: 650;
+    line-height: 1.4;
+}
+
+.number {
+    display: grid;
+    width: 2rem;
+    height: 2rem;
+    flex-shrink: 0;
+    place-items: center;
+    border-radius: 0.6rem;
+    background: color-mix(in oklch, var(--accent) 10%, var(--surface));
+    color: var(--accent);
+    font-size: 0.8rem;
+    font-weight: 750;
+    font-variant-numeric: tabular-nums;
+}
+
+.body {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+
+.body li + li {
+    margin-top: 0.65rem;
+}
+
+.body li::marker {
+    color: var(--accent);
+}
+
+.pending {
+    border-color: color-mix(in oklch, #bd862e 55%, var(--border));
+}
+
+.pending .number {
+    background: #bd862e;
+    color: #141414;
+}
+
+@media (width < 40rem) {
+    .hero {
+        grid-template-columns: 5.5rem minmax(0, 1fr);
+        gap: 1rem;
+        padding: 1rem;
+    }
+
+    .logo {
+        padding: 0.35rem;
+        border-radius: 0.65rem;
+    }
+
+    .heading {
+        font-size: 1.05rem;
+    }
+
+    .eyebrow {
+        font-size: 0.6rem;
+        letter-spacing: 0.04em;
+    }
+
+    .card {
+        padding: 1rem;
+    }
+
+    .sectionHeading {
+        align-items: flex-start;
+        gap: 0.65rem;
+        font-size: 0.95rem;
+    }
+
+    .notice {
+        padding: 0.9rem 1rem;
+    }
+}

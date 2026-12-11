@@ -2,6 +2,8 @@ import type { ReactNode } from "react";
 
 import security from "@/shared/help/security.ru.json";
 
+import styles from "./security-guide.module.css";
+
 type Block = { kind: string; text?: string; items?: string[] };
 
 /** Authored text only: never evaluate Markdown, HTML or external resources. */
@@ -45,20 +47,48 @@ function Blocks({ blocks }: { blocks: Block[] }) {
 
 export function SecurityGuide() {
     return (
-        <article
-            aria-label="Информационная безопасность"
-            className="text-foreground mx-auto flex max-w-4xl min-w-0 flex-col gap-6 text-sm leading-relaxed [overflow-wrap:anywhere]"
-        >
-            <header className="flex flex-col gap-3">
-                <h3 className="text-lg font-semibold">{security.title}</h3>
-                <Blocks blocks={security.introduction} />
+        <article aria-label="Информационная безопасность" className={styles.document}>
+            <header className={styles.hero}>
+                <div className={styles.logo}>
+                    <img
+                        src="/roschim-security.png"
+                        alt="Росхим — информационная безопасность"
+                        width={1254}
+                        height={1254}
+                        className={styles.logoImage}
+                    />
+                </div>
+                <div className={styles.heroText}>
+                    <p className={styles.eyebrow}>Каштанка · Документация</p>
+                    <h3 className={styles.heading}>{security.title}</h3>
+                    <div className={styles.date}>
+                        <Blocks blocks={security.introduction.slice(0, 1)} />
+                    </div>
+                </div>
             </header>
-            {security.sections.map((section) => (
-                <section key={section.id} aria-labelledby={section.id} className="space-y-3">
-                    <h4 id={section.id} className="text-base font-semibold">
-                        {section.title}
+            <div className={styles.scope}>
+                <Blocks blocks={security.introduction.slice(1, 2)} />
+            </div>
+            <div className={styles.notice}>
+                <Blocks blocks={security.introduction.slice(2)} />
+            </div>
+            {security.sections.map((section, index) => (
+                <section
+                    key={section.id}
+                    aria-labelledby={section.id}
+                    className={`${styles.card} ${index === security.sections.length - 1 ? styles.pending : ""}`}
+                >
+                    <h4 id={section.id} className={styles.sectionHeading}>
+                        <span className={styles.number} aria-hidden="true">
+                            {index === security.sections.length - 1
+                                ? "!"
+                                : String(index + 1).padStart(2, "0")}
+                        </span>
+                        <span>{section.title.replace(/^\d+\.\s/, "")}</span>
                     </h4>
-                    <Blocks blocks={section.blocks} />
+                    <div className={styles.body}>
+                        <Blocks blocks={section.blocks} />
+                    </div>
                 </section>
             ))}
         </article>

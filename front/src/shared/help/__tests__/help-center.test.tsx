@@ -95,5 +95,8 @@ test("security page preserves all authored blocks and visible protection limits"
     expect(view.container.textContent).toContain("Шифрование самого YAML не реализовано.");
     expect(view.container.textContent).toContain("открытом тестовом режиме");
     expect(view.container.textContent).toContain("не полная изоляция файловой системы и сети");
-    expect(view.container.querySelectorAll("script, iframe, a, img")).toHaveLength(0);
+    expect(view.container.querySelectorAll("script, iframe, a")).toHaveLength(0);
+    expect(
+        view.getByRole("img", { name: "Росхим — информационная безопасность" }).getAttribute("src"),
+    ).toBe("/roschim-security.png");
 });

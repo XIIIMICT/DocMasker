@@ -762,3 +762,9 @@ Unified Office uses the combined FormatIcon office symbol. Keep drop overlays
 noninteractive and shared with parent admission; recovery status and real
 download links retain their semantics. Narrow secret PDF step 3 puts delivery
 controls before its native canvas with CSS only.
+
+
+The security help page keeps its owner-supplied Roschim logo unchanged, on a
+light backing across light/dark/game appearances. Scoped reading styles live in
+`shared/ui/security-guide.module.css`; preserve all authored inventory text and
+visible limitations when changing presentation. See `docs/HELP_CONTENT.md`.

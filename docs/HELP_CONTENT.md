@@ -95,3 +95,15 @@ frontend release publishes updates; no separate server database is needed.
 `e2e/security-help.smoke.spec.ts` covers all three appearances at 1440/390 px,
 keyboard navigation, modal scrolling/closing and draft preservation. The unit
 suite checks that every authored paragraph/list item and key limitations render.
+
+
+### Security page artwork
+
+The owner-supplied Roschim security logo is served locally from
+`front/public/roschim-security.png`, byte-for-byte unchanged (SHA-256
+`2b5b99daa02bed63f7cfa7ea2ed44a36ec914cd6c83f4ad19e508fb93297f418`).
+The security guide CSS module gives it a light backing in every theme, while
+surrounding surfaces use the active palette. Preserve original colors/proportions;
+no filters, recoloring or game-icon substitution. Only this help page uses it.
+The header, numbered reading cards and distinct caution/open-item treatment
+change presentation; the authored inventory and its evidence limits stay intact.
