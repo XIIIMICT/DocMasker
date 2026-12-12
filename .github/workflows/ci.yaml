@@ -76,6 +76,8 @@ jobs:
       - run: uv run --no-sync ty check
       - name: Migrate empty database
         run: DATABASE_URL="$TEST_DATABASE_URL" uv run --no-sync alembic upgrade head
+      - name: Create a private job spool for host tests
+        run: echo "JOBS_DIR=$(mktemp -d "$RUNNER_TEMP/jobs.XXXXXXXX")" >> "$GITHUB_ENV"
       - name: Masking + PostgreSQL integration tests
         run: uv run --no-sync pytest -q --cov=src --cov-branch --cov-fail-under=80 --cov-report=term --cov-report=xml:coverage.xml --junitxml=test-results.xml --durations=10
       - uses: actions/upload-artifact@v7
