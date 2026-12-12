@@ -775,7 +775,6 @@ noninteractive and shared with parent admission; recovery status and real
 download links retain their semantics. Narrow secret PDF step 3 puts delivery
 controls before its native canvas with CSS only.
 
-
 The security help page keeps both owner-supplied Roschim logos unchanged: the
 ordinary logo on a light backing, the separate neon logo on dark in game mode.
 Root data-secret CSS selects the image without remounting the workflow. Scoped reading styles live in

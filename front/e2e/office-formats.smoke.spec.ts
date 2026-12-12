@@ -26,10 +26,9 @@ test("unsupported RTF field is refused with a fixed reason and no downloadable p
     });
     await page.getByRole("button", { name: "Начать анализ", exact: true }).click();
     const workspace = page.getByRole("region", { name: "Серверное подтверждение Office" });
-    await expect(workspace.getByRole("alert")).toContainText(
-        "RTF содержит поля",
-        { timeout: 45000 },
-    );
+    await expect(workspace.getByRole("alert")).toContainText("RTF содержит поля", {
+        timeout: 45000,
+    });
     await expect(
         workspace.getByRole("button", { name: "Скачать документ", exact: true }),
     ).toHaveCount(0);

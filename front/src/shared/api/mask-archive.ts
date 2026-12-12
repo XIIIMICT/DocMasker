@@ -55,9 +55,7 @@ export function maskBundleFromEntries(
     entries: Map<string, Blob>,
     manifest: ResultManifest,
 ): MaskedBundle {
-    const resultEntry = [...entries].find(([name]) =>
-        /\.(docx|xlsx)$/i.test(name),
-    );
+    const resultEntry = [...entries].find(([name]) => /\.(docx|xlsx)$/i.test(name));
     const keysEntry = [...entries].find(([name]) => name.toLowerCase().endsWith(".yaml"));
     if (!resultEntry || !keysEntry) throw new Error("Не удалось получить результат задания.");
     return {

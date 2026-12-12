@@ -160,7 +160,8 @@ office_reviews: Table = sa.Table(
 )
 
 office_batches: Table = sa.Table(
-    "office_batches", metadata,
+    "office_batches",
+    metadata,
     sa.Column("id", sa.Uuid(), primary_key=True),
     sa.Column("owner_id", sa.Text(), nullable=False),
     sa.Column("job_id", sa.Uuid()),
