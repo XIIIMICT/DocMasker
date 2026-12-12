@@ -14,6 +14,17 @@ code path at test time; it is not a substitute for a live stress drill.
 
 ## 1. Component-to-test map
 
+The unreleased Office stages add `test_original_recovery.py`,
+`test_office_confirmation_repository.py`, `test_office_authority.py`,
+`test_office_{batch,docx,rtf,xlsx,settings,engine,boundaries,transport,supervisor}.py`.
+Authority tests use actual PostgreSQL and HTTP sessions with synthetic adapters;
+transport tests use an actual Unix socket peer, supervisor tests instrument a
+synthetic process family. Neither substitutes for native Linux enforcement.
+`office-confirmation`, `office-batch` and `office-formats` Playwright smoke specs
+require `E2E_OFFICE_STAGES=true` and explicit synthetic fixture paths. Keep actual
+download/Excel/native-conversion evidence separate from unit results. Contract:
+[Office stages](OFFICE_STAGES.md).
+
 ### Backend (`back/tests/`, pytest, deterministic/offline unless noted)
 
 | Component | Tests |

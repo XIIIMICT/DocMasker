@@ -149,6 +149,7 @@ export function XlsxPreviewPane({
     loading,
     loadError,
     interactive,
+    sourceOnly = false,
     selectionDetails,
     navigationToken = 0,
 }: {
@@ -177,6 +178,7 @@ export function XlsxPreviewPane({
     loading: boolean;
     loadError: string | null;
     interactive: boolean;
+    sourceOnly?: boolean;
     selectionDetails?: ReactNode;
     navigationToken?: number;
 }) {
@@ -474,20 +476,24 @@ export function XlsxPreviewPane({
                         <Tabs.Tab id="original" className="min-w-max whitespace-nowrap">
                             Оригинал с пометками <Tabs.Indicator />
                         </Tabs.Tab>
-                        <Tabs.Tab
-                            id="result"
-                            isDisabled={!interactive}
-                            className="min-w-max whitespace-nowrap"
-                        >
-                            Итоговый XLSX <Tabs.Indicator />
-                        </Tabs.Tab>
-                        <Tabs.Tab
-                            id="keys"
-                            isDisabled={!interactive}
-                            className="min-w-max whitespace-nowrap"
-                        >
-                            Ключи демаскировки <Tabs.Indicator />
-                        </Tabs.Tab>
+                        {!sourceOnly && (
+                            <Tabs.Tab
+                                id="result"
+                                isDisabled={!interactive}
+                                className="min-w-max whitespace-nowrap"
+                            >
+                                Итоговый XLSX <Tabs.Indicator />
+                            </Tabs.Tab>
+                        )}
+                        {!sourceOnly && (
+                            <Tabs.Tab
+                                id="keys"
+                                isDisabled={!interactive}
+                                className="min-w-max whitespace-nowrap"
+                            >
+                                Ключи демаскировки <Tabs.Indicator />
+                            </Tabs.Tab>
+                        )}
                     </Tabs.List>
                 </Tabs.ListContainer>
                 <Tabs.Panel
@@ -618,12 +624,12 @@ export function XlsxPreviewPane({
                                 }}
                                 onPointerUp={() => {
                                     draggingRef.current = false;
-                                    if (!original || !interactive || busy) return;
+                                    if (!original || busy) return;
                                     const viewer = viewerRef.current;
                                     const selection = viewer?.selectionState;
                                     const area = selection ? activeArea(selection) : null;
                                     const sheetName = viewer?.sheetNames[viewer.sheetIndex];
-                                    if (sheetName && area?.kind === "cells")
+                                    if (interactive && sheetName && area?.kind === "cells")
                                         setSelectedAxis({
                                             sheet: sheetName,
                                             axis: "range",

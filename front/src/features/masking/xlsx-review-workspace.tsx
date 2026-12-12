@@ -2198,7 +2198,7 @@ export function XlsxReviewWorkspace({
                                         if (download)
                                             downloadBlob(
                                                 download.archive,
-                                                file.name.replace(/\.xlsx$/i, " (комплект).zip"),
+                                                file.name.replace(/\.xls[xm]$/i, " (комплект).zip"),
                                             );
                                     }}
                                     onPrint={printResult}

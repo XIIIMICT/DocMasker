@@ -273,6 +273,11 @@ class JobRepository:
             raise JobNotFoundError(job_id)
         return _row_to_job(row)
 
+    @property
+    def engine(self) -> Engine:
+        """Share the existing pool with related metadata repositories."""
+        return self._engine
+
     def claim(self, *, lease_seconds: float, concurrency: int) -> Job | None:
         """Atomically claim one job (legacy shape, for API/contract tests)."""
         pair = self.claim_with_owner(lease_seconds=lease_seconds, concurrency=concurrency)
@@ -295,7 +300,25 @@ class JobRepository:
         """
         worker = worker_id or str(uuid.uuid4())
         with self._session() as session, session.begin():
+            # Serialize the brief admission decision across worker processes.
+            # Office jobs may queue, but only one native Office job may run.
+            session.execute(select(func.pg_advisory_xact_lock(72418503)))
             now = self._db_now(session)
+            # A worker may die after cancellation was requested. Expired
+            # cancellation leases cannot publish or hold admission forever.
+            # Native scratch still follows its independent bounded deadline.
+            session.execute(
+                update(jobs)
+                .where(jobs.c.status == "cancelling", jobs.c.lease_until <= now)
+                .values(
+                    status="cancelled",
+                    phase="cancelled",
+                    lease_token=None,
+                    lease_until=None,
+                    finished_at=now,
+                    updated_at=now,
+                )
+            )
             # Lease recovery: a crashed worker's running row returns to queued
             # (or fails when attempts are exhausted). No separate SELECT+UPDATE.
             stale = session.execute(
@@ -335,11 +358,18 @@ class JobRepository:
             ).scalar_one()
             if running >= concurrency:
                 return None
+            office_kinds = ("office_review", "office_confirm", "restore_original", "office_batch")
+            office_running = session.execute(
+                select(func.count())
+                .select_from(jobs)
+                .where(jobs.c.kind.in_(office_kinds), jobs.c.status.in_(("running", "cancelling")))
+            ).scalar_one()
             row = session.execute(
                 select(jobs.c.id)
                 .where(
                     jobs.c.status == "queued",
                     (jobs.c.next_attempt_at.is_(None)) | (jobs.c.next_attempt_at <= now),
+                    ~jobs.c.kind.in_(office_kinds) if office_running else jobs.c.kind.is_not(None),
                 )
                 .order_by(jobs.c.created_at)
                 .with_for_update(skip_locked=True)

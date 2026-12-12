@@ -143,6 +143,12 @@ owned by `docs/OCR_TEXT_REVIEW.md`.
 
 ## Local security audit integration
 
+The optional `infra/compose.office.yaml` overlay adds a no-network Linux
+parser service and separate key initialization volumes. Do not mount application
+credentials or master keys into `office-runner`. Flags remain off by default;
+initialization and migrations are explicit. Stage acceptance, key backup and
+OS prerequisites are specified in `docs/OFFICE_STAGES.md`.
+
 Migration 0007 and shared bridge/provider configuration are required before
 serving documents. CI temporary entry uses explicit synthetic-only credentials;
 never reuse them in deployment. Docker contexts exclude dotenv secrets. Migration,

@@ -205,3 +205,27 @@ Source sessions and cached review metadata are owner scoped. Keep exact source
 text and offset rules unchanged when hardening transport or sanitizing previews.
 Validation rejects active HTML parts; canonical access/retention rules live in
 `docs/SECURITY.md`. Never log private configuration values on validation failure.
+
+## RTF pilot admission
+
+`rtf_input.py` keeps contextual fail-closed admission and an independent bounded
+field scanner. Preserve the raising validation wrapper; a result API must never
+turn ignored failures into conversion. Policy and verification contract:
+`docs/RTF_POLICY.md`.
+
+### Word RTF defaults
+
+Keep the bounded whole-group checks in `rtf_input._default_end` before conversion.
+Never skip arbitrary starred destinations. Preserve token boundaries and the raw
+original for recovery. See `docs/RTF_POLICY.md` and `back/tests/test_word_rtf.py`.
+
+Stage 1 extracts static properties only inside the confined child. Never expose
+names or values to the converter or logs. Keep the independent datastore check
+and Unicode projection checks in place. The extension protocols grant no admission.
+Run `tests/test_rtf_stage1.py` and the real Office runner/browser round trip.
+
+Stage 1 admits only the pinned theme/map digests, exact font PANOSE, empty
+datastore envelopes, paired Unicode projections and bounded static properties.
+Keep active content blocked. The property and alternative grammars are anchored
+at the current offset and capped at 32 KiB. Preserve possessive quantifiers and
+disjoint delimiters when editing these patterns.

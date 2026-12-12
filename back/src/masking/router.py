@@ -3,6 +3,7 @@
 import base64
 import json
 import re
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
 from urllib.parse import quote
@@ -27,6 +28,7 @@ from src.masking.config import SCHEMA_VERSION, get_config
 from src.uploads import UploadTooLargeError, cleanup, stage_upload
 
 from .archives import mask_archive, mask_xlsx_archive, restore_archive, restore_xlsx_archive
+from .batch_archive import BatchArchiveError, BatchLimits, inspect_batch
 from .core_metadata import CoreMetadataError
 from .docx_service import (
     CoverageReport,
@@ -60,6 +62,7 @@ from .schemas import (
 )
 from .service import mask_document, mask_stats, unmask_document
 from .variant_keys import VariantKeysError
+from .xlsm_input import ExcelInputError, normalize_xlsm_to_xlsx
 from .xlsx_manual_money import ManualMoneySelection, ManualMoneySelectionError
 from .xlsx_money_export import MoneyExportReview, XlsxMoneyDecisionError
 from .xlsx_money_package import MoneyRecoveryError, MoneySafetyError
@@ -111,18 +114,66 @@ _XLSX_CONTENT_TYPE = "application/vnd.openxmlformats-officedocument.spreadsheetm
 _XLSX_ASSIGNMENTS = TypeAdapter(list[XlsxReviewAssignment])
 
 
+@router.post("/review-batch/inspect")
+async def inspect_review_batch(file: Annotated[UploadFile, File(description="Batch ZIP")]) -> Response:
+    """List a staged ZIP without opening any embedded document."""
+    if not get_settings().office_batch_preview_enabled:
+        raise HTTPException(status_code=404, detail="Проверка ZIP-пакетов выключена.")
+    if not (file.filename or "").lower().endswith(".zip"):
+        raise HTTPException(status_code=415, detail="Ожидается ZIP с файлами DOCX и RTF.")
+    limits = BatchLimits()
+    try:
+        staged = await stage_upload(file, limits=replace(upload_limits(), max_upload_bytes=limits.archive_bytes))
+    except UploadTooLargeError as error:
+        raise HTTPException(status_code=413, detail=str(error)) from error
+    try:
+        entries = await run_blocking(inspect_batch, staged.path, limits)
+    except BatchArchiveError as error:
+        code = str(error)
+        too_large = code in {
+            "batch_archive_too_large",
+            "batch_expanded_too_large",
+            "batch_member_too_large",
+            "batch_entry_count",
+        }
+        detail = (
+            "Пакет превышает лимит размера или числа файлов."
+            if too_large
+            else "Не удалось принять ZIP. Проверьте формат и содержимое."
+        )
+        raise HTTPException(status_code=413 if too_large else 422, detail=detail) from None
+    except ExecutorBusyError as error:
+        raise _busy() from error
+    finally:
+        await run_blocking(cleanup, staged)
+    return JSONResponse(
+        {"entries": [{"id": e.index, "name": e.display_name, "size": e.size, "kind": e.kind} for e in entries]},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
+def _normalize_staged_xlsm(path: Path, size_limit: int) -> None:
+    normalized = normalize_xlsm_to_xlsx(path.read_bytes(), size_limit)
+    path.write_bytes(normalized)
+
+
 @router.post("/review-session")
-async def create_review_session(file: Annotated[UploadFile, File(description="DOCX or XLSX file")]) -> dict[str, str]:
+async def create_review_session(file: Annotated[UploadFile, File(description="DOCX or Excel file")]) -> dict[str, str]:
     """Store a validated review source once in the private TTL spool."""
     name = (file.filename or "").lower()
-    extension = "docx" if name.endswith(".docx") else "xlsx" if name.endswith(".xlsx") else ""
+    importing_xlsm = name.endswith(".xlsm") and get_settings().xlsm_review_import_enabled
+    extension = "docx" if name.endswith(".docx") else "xlsx" if name.endswith(".xlsx") or importing_xlsm else ""
     if not extension:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             detail="Поддерживаются только файлы .docx и .xlsx.",
         )
+    limits = upload_limits()
+    if importing_xlsm:
+        # Keep the pilot smaller than the general Office endpoint.
+        limits = replace(limits, max_upload_bytes=min(limits.max_upload_bytes, 8 * 1024 * 1024))
     try:
-        staged = await stage_upload(file)
+        staged = await stage_upload(file, limits=limits)
     except UploadTooLargeError as error:
         raise HTTPException(status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail=str(error)) from error
     try:
@@ -130,15 +181,14 @@ async def create_review_session(file: Annotated[UploadFile, File(description="DO
             if extension == "docx":
                 await run_blocking(validate_docx_package_path, staged.path, upload_limits())
             else:
-                await run_blocking(
-                    validate_xlsx_path,
-                    staged.path,
-                    get_settings().max_upload_mb * 1024 * 1024,
-                )
+                limit = limits.max_upload_bytes
+                if importing_xlsm:
+                    await run_blocking(_normalize_staged_xlsm, staged.path, limit)
+                await run_blocking(validate_xlsx_path, staged.path, limit)
             store = review_session_store()
             await run_blocking(store.cleanup_expired)
             session_id = await run_blocking(store.create, staged.path, extension)
-        except (DocxValidationError, ReviewSessionError) as error:
+        except (DocxValidationError, ReviewSessionError, ExcelInputError) as error:
             code = (
                 error.http_status if isinstance(error, DocxValidationError) else status.HTTP_422_UNPROCESSABLE_CONTENT
             )

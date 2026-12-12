@@ -822,3 +822,19 @@ current access for save actions without a second login. Private bridge routes
 `POST /api/auth/sessions` and `/api/auth/sessions/revoke` register/revoke the JWT
 jti; they are not browser document endpoints. Migration and legacy behavior:
 [Security](SECURITY.md). Existing masking/key payloads are unchanged.
+
+## Default-off confirmed Office stages
+
+`/api/office/features` reports enabled stages and the temporary-entry synthetic
+data warning. Owner-checked `/documents` accepts one admitted source and selected
+types; `GET /documents/{id}` returns its revision and private review;
+`PATCH /documents/{id}` saves complete decisions with revision CAS.
+`POST /documents/{id}/confirm` creates the checked artifact; `/source`, `/result`,
+`/keys` and `/archive` download only current authorized artifacts. `/retry`
+resubmits a failed review; DELETE revokes and starts cleanup.
+
+`/batches`, `/batches/{id}/start`, `/batches/{id}/result` use the same owner/queue
+boundary. `/restore-original` accepts one masked result and one exact-original
+capsule and returns an existing durable job with `original.<source-format>`.
+All stages are unavailable by default; see [Office stages](OFFICE_STAGES.md)
+for the canonical retention, crypto, error/refusal and format contract.

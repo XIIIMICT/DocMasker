@@ -15,6 +15,7 @@ from .errors import install_error_handlers
 from .jobs.dependencies import job_repository, result_cache
 from .masking.config import MaskingConfigError, get_config
 from .masking.executor import run_blocking, warm_cpu_executor
+from .office.body_limits import OfficeBodyLimits
 
 settings = get_settings()
 LOGGER = logging.getLogger("docmasker.application")
@@ -42,6 +43,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
 
 
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
+app.add_middleware(OfficeBodyLimits)
 app.add_middleware(
     CORSMiddleware,
     allow_origins=settings.backend_cors_origins or [],

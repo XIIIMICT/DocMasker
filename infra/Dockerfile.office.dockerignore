@@ -1,0 +1,12 @@
+**
+!back/
+!back/pyproject.toml
+!back/uv.lock
+!back/src/
+!back/src/**
+!back/config/
+!back/config/masking/
+!back/config/masking/**
+back/config/masking/exceptions.yaml
+!infra/
+!infra/Dockerfile.office

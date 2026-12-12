@@ -22,6 +22,9 @@ contracts live in `docs/` — link, do not duplicate:
 - Every mutation (`heartbeat`, phase, `succeed`, `fail`, `acknowledge_cancel`) is guarded by `worker_id + lease_token + lease_until > now` and checked by affected-row count, so a stale worker cannot transition or publish anything.
 - Independent `Heartbeat` thread renews the lease at `lease_seconds / 3` (floor 0.1 s), separate from the blocking masking thread. A transient DB error in the heartbeat is logged by exception **type** and retried; it does not kill the thread or mark ownership lost. `run()` polls via `_claim_safe()` / `_sweep_safe()`: a transient PostgreSQL outage (e.g. a database restart) yields an empty poll with bounded backoff instead of killing the worker (`test_jobs_worker.py::test_worker_poll_survives_transient_db_error`, `::test_heartbeat_survives_transient_db_error`). In-flight jobs are still recovered by lease expiry/fencing. `SIGTERM` stops new claims but keeps heartbeating in-flight jobs while they drain; forced termination is recovered by lease expiry with bounded attempts.
 - `request_cancel` makes a `queued` job terminal immediately; a running job is only marked `cancelling` and the worker acknowledges at cooperative checkpoints (between windows) — never pretend a Python thread was killed. Cancelled jobs never publish a result.
+- Claim reaps an expired `cancelling` lease to fenced `cancelled`, so a worker
+  crash during cancellation cannot permanently block Office admission. This
+  revokes publication; native scratch has its own bounded cleanup deadline.
 - `worker.py::classify`: deterministic input/format/config errors (`invalid_input`, `invalid_keys`, `invalid_package`, …) are non-retryable; transient `dependency_unavailable`, `artifact_io`, `worker_lost`, `internal_error` get bounded retry with exponential backoff (`next_attempt_at`, `attempt < max_attempts`). Unexpected internal errors get at most one retry.
 
 ## TTL / GC

@@ -3,10 +3,13 @@
 import json
 import os
 from functools import lru_cache
+from pathlib import Path
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
+
+from src.office.recovery import ServerKeys
 
 
 class Settings(BaseSettings):
@@ -27,6 +30,20 @@ class Settings(BaseSettings):
     # Resource limits for the file/text endpoints. The Next proxy may enforce
     # the same values for early 413s, but the backend is the real boundary.
     max_upload_mb: int = Field(default=25, validation_alias="UPLOAD_MAX_MB")
+    office_batch_preview_enabled: bool = Field(default=False, validation_alias="OFFICE_BATCH_PREVIEW")
+    xlsm_review_import_enabled: bool = Field(default=False, validation_alias="XLSM_REVIEW_IMPORT")
+    office_confirmation_enabled: bool = Field(default=False, validation_alias="OFFICE_CONFIRMATION")
+    original_recovery_enabled: bool = Field(default=False, validation_alias="ORIGINAL_RECOVERY")
+    office_batch_enabled: bool = Field(default=False, validation_alias="OFFICE_BATCH")
+    rtf_import_enabled: bool = Field(default=False, validation_alias="RTF_IMPORT")
+    xlsm_import_enabled: bool = Field(default=False, validation_alias="XLSM_IMPORT")
+    original_recovery_key_file: str | None = Field(default=None, validation_alias="ORIGINAL_RECOVERY_KEY_FILE")
+    original_recovery_backup_file: str | None = Field(default=None, validation_alias="ORIGINAL_RECOVERY_BACKUP_FILE")
+    office_runner_socket: str | None = Field(default=None, validation_alias="OFFICE_RUNNER_SOCKET")
+    office_job_seconds: int = Field(default=120, ge=10, le=300, validation_alias="OFFICE_JOB_SECONDS")
+    office_job_memory_mb: int = Field(default=1024, ge=256, le=2048, validation_alias="OFFICE_JOB_MEMORY_MB")
+    office_job_cpu_seconds: int = Field(default=60, ge=5, le=120, validation_alias="OFFICE_JOB_CPU_SECONDS")
+    office_job_disk_mb: int = Field(default=256, ge=100, le=512, validation_alias="OFFICE_JOB_DISK_MB")
     max_text_chars: int = Field(default=200_000, validation_alias="MAX_TEXT_CHARS")
     max_keys_chars: int = Field(default=1_000_000, validation_alias="MAX_KEYS_CHARS")
     # --- Durable jobs (ADR-0002 / PostgreSQL substrate ADR-0003) -----------
@@ -120,6 +137,32 @@ class Settings(BaseSettings):
             )
             raise ValueError(msg)
         return value
+
+    @model_validator(mode="after")
+    def _validate_office_features(self) -> Settings:
+        if any((self.office_batch_enabled, self.rtf_import_enabled, self.xlsm_import_enabled)) and not (
+            self.office_confirmation_enabled and self.original_recovery_enabled
+        ):
+            message = "Новые форматы требуют серверного подтверждения и восстановления оригинала."
+            raise ValueError(message)
+        if self.original_recovery_enabled and not self.office_confirmation_enabled:
+            message = "Восстановление оригинала требует серверного подтверждения."
+            raise ValueError(message)
+        if self.office_confirmation_enabled and not self.office_runner_socket:
+            message = "Для подтверждения нужен изолированный обработчик Office."
+            raise ValueError(message)
+        if self.original_recovery_enabled:
+            if not self.original_recovery_key_file or not self.original_recovery_backup_file:
+                message = "Нужны серверный ключ восстановления и его резервная копия."
+                raise ValueError(message)
+            primary = Path(self.original_recovery_key_file)
+            backup = Path(self.original_recovery_backup_file)
+            jobs = Path(self.jobs_dir).resolve()
+            if any(path.resolve().is_relative_to(jobs) for path in (primary, backup)):
+                message = "Серверные ключи нельзя хранить в каталоге временных заданий."
+                raise ValueError(message)
+            ServerKeys.load(primary, backup)
+        return self
 
     @model_validator(mode="after")
     def _validate_infrastructure(self) -> Settings:

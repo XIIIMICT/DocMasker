@@ -714,6 +714,16 @@ the provider initial context used by the native-disabled hydration workaround.
 
 ## Protected document transport
 
+The default-off Office stages reuse the ordinary picker, profile and document
+renderers; `features/office/` presents server-owned revisions and confirmations.
+Its entry discovery cards show only server-enabled features and reuse the same
+picker and format/mode handlers. Keep the RTF pilot limitation visible. RTF
+refusal messages use fixed codes and direct users to save Word exports as DOCX.
+Never equate a proposal decision with confirmation or regenerate downloads in
+the browser. Printing must fetch the authorized confirmed result into an isolated
+print frame; never print the source review page. Preserve legacy value-only recovery and distinguish exact-original
+capsules from PDF pixel keys. See `docs/OFFICE_STAGES.md` for the stage contract.
+
 `shared/ui/upload-dropzone.tsx` is presentation only for Office/text, common
 recovery and PDF entry/recovery. Reuse the owning picker and whole-pane drag
 handlers; never introduce a second parser or file input. Its decorative contour

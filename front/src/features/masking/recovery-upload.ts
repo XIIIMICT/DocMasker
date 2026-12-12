@@ -10,9 +10,14 @@ export const RECOVERY_LIMITS = {
     officeKeys: 1024 ** 2,
     pdf: 128 * 1024 ** 2,
     pdfKeys: 16 * 1024 ** 2,
+    originalKeys: 40 * 1024 ** 2,
 } as const;
 export type RecoveryFormat = "office" | "pdf" | "text";
-export type RecoveryKeys = { keys: string; keysFile: File; keysFormat: "office" | "pdf" };
+export type RecoveryKeys = {
+    keys: string;
+    keysFile: File;
+    keysFormat: "office" | "pdf" | "original";
+};
 export type RecoveryDocument = { file: File; format: RecoveryFormat };
 export type RecoveryAdmission =
     | ({ kind: "complete"; archive: File | null } & RecoveryDocument & RecoveryKeys)
@@ -33,9 +38,20 @@ function documentFormat(name: string): RecoveryFormat | null {
 }
 
 /** Inspect only the bounded envelope; the PDF server owns pixel-patch validation. */
-export function recoveryKeysFormat(keys: string): "office" | "pdf" {
+export function recoveryKeysFormat(keys: string): "office" | "pdf" | "original" {
     try {
         const value = JSON.parse(keys);
+        if (value?.header?.format === "kashtanka-original-recovery") {
+            if (
+                value.header.version !== 1 ||
+                value.header.cipher !== "aes-256-gcm" ||
+                !["docx", "xlsx", "rtf", "xlsm", "pdf"].includes(value.header.kind) ||
+                !/^[a-f0-9]{64}$/.test(value.header.result_sha256) ||
+                typeof value.ciphertext !== "string"
+            )
+                throw new Error("Неподдерживаемые ключи точного оригинала.");
+            return "original";
+        }
         if (value?.format === "kashtanka-pdf-pixel-patches") {
             if (
                 value.version !== 1 ||
@@ -48,7 +64,11 @@ export function recoveryKeysFormat(keys: string): "office" | "pdf" {
             return "pdf";
         }
     } catch (error) {
-        if (error instanceof Error && error.message === "Неподдерживаемые пиксельные ключи PDF.")
+        if (
+            error instanceof Error &&
+            (error.message === "Неподдерживаемые пиксельные ключи PDF." ||
+                error.message === "Неподдерживаемые ключи точного оригинала.")
+        )
             throw error;
     }
     const error = validateKeysYaml(keys);
@@ -57,13 +77,15 @@ export function recoveryKeysFormat(keys: string): "office" | "pdf" {
 }
 
 async function readKeys(file: File): Promise<RecoveryKeys> {
-    if (!file.size || file.size > RECOVERY_LIMITS.pdfKeys) {
+    if (!file.size || file.size > RECOVERY_LIMITS.originalKeys) {
         throw new Error("YAML пуст или превышает допустимый размер: Office — 1 МиБ, PDF — 16 МиБ.");
     }
     const keys = await file.text().catch(() => {
         throw new Error("Не удалось прочитать YAML.");
     });
     const keysFormat = recoveryKeysFormat(keys);
+    if (keysFormat === "pdf" && file.size > RECOVERY_LIMITS.pdfKeys)
+        throw new Error("YAML пиксельного PDF больше 16 МиБ.");
     if (keysFormat === "office" && file.size > RECOVERY_LIMITS.officeKeys) {
         throw new Error("YAML для Word, Excel или текста должен быть не больше 1 МиБ.");
     }
@@ -93,6 +115,11 @@ async function readDocument(file: File): Promise<RecoveryDocument> {
 }
 
 export function matchRecoveryPair(document: RecoveryDocument, keys: RecoveryKeys): void {
+    if (keys.keysFormat === "original") {
+        if (document.format === "text" || document.file.size > RECOVERY_LIMITS.office)
+            throw new Error("Ключ точного оригинала требует соответствующий документ до 25 МиБ.");
+        return;
+    }
     if ((document.format === "pdf") !== (keys.keysFormat === "pdf")) {
         throw new Error(
             "Для этого PDF нужны совместимые пиксельные ключи; ключи Word/Excel не восстанавливают исходный скан.",
@@ -170,7 +197,7 @@ function inspectDirectory(bytes: Uint8Array): Member[] {
         if (!documentFormat(name) && !/\.ya?ml$/i.test(name) && name !== "manifest.json")
             throw unsafeArchive();
         if (name === "manifest.json" && length > RECOVERY_LIMITS.officeKeys) throw invalidArchive();
-        if (/\.ya?ml$/i.test(name) && length > RECOVERY_LIMITS.pdfKeys) throw invalidArchive();
+        if (/\.ya?ml$/i.test(name) && length > RECOVERY_LIMITS.originalKeys) throw invalidArchive();
         expanded += length;
         if (
             expanded > RECOVERY_LIMITS.expanded ||
