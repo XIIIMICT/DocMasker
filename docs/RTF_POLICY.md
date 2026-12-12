@@ -175,9 +175,10 @@ an eight-second timeout per picture in the private job workspace. Any failure
 aborts conversion. Recognized words are ephemeral and capped at 32768
 characters per picture. Neither recognized text nor pixels enter LibreOffice,
 logs, review proposals or exported DOCX. Each picture is unconditionally
-replaced with [RTF_IMAGE_N], including when OCR finds nothing. This sacrifices
-visual fidelity and selective acceptance to prevent missed identifiers from
-leaking. Exact recovery uses the unchanged encrypted original capsule.
+replaced with [RTF_IMAGE_N], including when OCR finds nothing. Selective blur and region-based redaction are not implemented.
+The entire image is removed to prevent disclosure of any pixels, including
+identifiers missed by OCR. CI builds the Office image on Linux x86_64 and
+checks both language packs using synthetic RGB in a networkless container. Exact recovery uses the unchanged encrypted original capsule.
 OLE, macros, dynamic fields and binary streams remain permanently blocked.
 See back/tests/test_rtf_stage3.py.
 
