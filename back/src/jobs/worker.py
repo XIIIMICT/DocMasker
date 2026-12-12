@@ -63,6 +63,7 @@ RETRYABLE_CODES = frozenset(
         "artifact_io",
         "worker_lost",
         "internal_error",
+        "native_unavailable",
     }
 )
 NON_RETRYABLE_CODES = frozenset(
@@ -222,6 +223,13 @@ class Worker:
                 ttl_seconds=self._settings.jobs_ttl_seconds,
                 claim=claim,
             )
+            if job.kind in {"office_review", "office_confirm", "office_batch"}:
+                try:
+                    from src.office.service import completed
+
+                    completed(job_id)
+                except Exception:  # noqa: BLE001 - GC/read reconciliation retries publication safely
+                    LOGGER.warning("office publication pending reconciliation")
             # Populate the cache only after the fenced succeeded transition
             # was accepted (§4.5); a stale/cancelled job never caches.
             if cache_key:
@@ -257,6 +265,10 @@ class Worker:
 
     def sweep(self) -> None:
         """Remove eligible terminal rows and their artifacts (§3.9, GC)."""
+        if self._settings.office_confirmation_enabled:
+            from src.office.service import sweep as sweep_office
+
+            sweep_office()
         self._repo.expire_queued(queue_wait_seconds=self._settings.jobs_ttl_seconds)
         self._repo.mark_terminal_retention(retention_seconds=self._settings.jobs_ttl_seconds)
         expired = self._repo.expired_jobs(time.time())

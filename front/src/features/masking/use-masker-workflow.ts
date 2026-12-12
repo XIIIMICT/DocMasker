@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type DragEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 
 import type { ProfileChoice } from "@/features/masking-profiles/model";
 import {
@@ -241,8 +241,36 @@ export function useMaskerWorkflow() {
             [jobMode]: { ...current[jobMode], activeJob: accepted, busy: true },
         }));
         const controller = new AbortController();
+        pollingController.current = controller;
+        const resumeEpoch = restoreEpoch.current;
+        const stillCurrent = () =>
+            !controller.signal.aborted &&
+            (jobMode !== "unmask" || resumeEpoch === restoreEpoch.current);
         void waitForJob(accepted, controller.signal)
             .then(async (result) => {
+                if (!stillCurrent()) return;
+                const original = [...result.entries].find(([name]) =>
+                    /^original\.(docx|xlsx|rtf|xlsm|pdf)$/.test(name),
+                );
+                if (jobMode === "unmask" && original) {
+                    setStateByMode((current) => ({
+                        ...current,
+                        [jobMode]: {
+                            ...current[jobMode],
+                            activeJob: null,
+                            busy: false,
+                            restoredFile: { blob: original[1], name: original[0] },
+                            recoveryFormat: "office",
+                            error: null,
+                        },
+                    }));
+                    try {
+                        window.sessionStorage.removeItem(ACTIVE_JOB_KEY);
+                    } catch {
+                        /* private mode */
+                    }
+                    return;
+                }
                 // File jobs return a ZIP without result.json; resume can only
                 // repopulate text results — clear the active job and let the
                 // user download from the result URL if they need the file.
@@ -270,6 +298,7 @@ export function useMaskerWorkflow() {
                     stats?: MaskResponse["stats"];
                     kind?: string;
                 };
+                if (!stillCurrent()) return;
                 setStateByMode((current) => {
                     const slice = { ...current[jobMode], activeJob: null, busy: false };
                     if (jobMode === "mask" && payload.stats !== undefined) {
@@ -297,6 +326,7 @@ export function useMaskerWorkflow() {
                 }
             })
             .catch((error: unknown) => {
+                if (!stillCurrent()) return;
                 setStateByMode((current) => ({
                     ...current,
                     [jobMode]: {
@@ -326,19 +356,22 @@ export function useMaskerWorkflow() {
     // Demasking needs both an input (text or DOCX) and valid keys. The keys are
     // validated on the client so an invalid file never reaches the backend; the
     // editor is marked invalid while non-empty and malformed.
-    const keysError =
-        demaskKeys.trim().length > 0
-            ? (() => {
-                  try {
-                      recoveryKeysFormat(demaskKeys);
-                      return null;
-                  } catch (error) {
-                      return error instanceof Error
-                          ? error.message
-                          : "Некорректные ключи восстановления.";
-                  }
-              })()
-            : null;
+    const keysError = useMemo(
+        () =>
+            demaskKeys.trim().length > 0
+                ? (() => {
+                      try {
+                          recoveryKeysFormat(demaskKeys);
+                          return null;
+                      } catch (error) {
+                          return error instanceof Error
+                              ? error.message
+                              : "Некорректные ключи восстановления.";
+                      }
+                  })()
+                : null,
+        [demaskKeys],
+    );
     const keysInvalid = keysError !== null;
     const hasDemaskKeys = demaskKeys.trim().length > 0 && !keysInvalid;
     const unmaskEnabled =
@@ -362,7 +395,7 @@ export function useMaskerWorkflow() {
     // (never a document preview) while one is shown.
     const showResultPreview = inFileMode && maskedFile !== null && error === null;
     // The demasking result is a document when a `.docx` was demasked.
-    const showRestoredPreview = inFileMode && restoredFile !== null && error === null;
+    const showRestoredPreview = restoredFile !== null && error === null;
     // A run happened and masked nothing: the result pane explains it and the
     // keys tab / downloads stay disabled.
     const maskedNothing = error === null && stats !== null && stats.total === 0;
@@ -371,8 +404,7 @@ export function useMaskerWorkflow() {
         error === null && !maskedNothing && (inFileMode ? maskedFile !== null : result.length > 0);
     const canDownloadKeys = error === null && keys.length > 0;
     // The demasking result can be downloaded once a run produced one.
-    const canDownloadRestored =
-        error === null && (inFileMode ? restoredFile !== null : restored.length > 0);
+    const canDownloadRestored = error === null && (restoredFile !== null || restored.length > 0);
 
     useSyncedScroll(inputTextRef, resultTextRef, !inFileMode && resultTab === "result");
     useSyncedScroll(sourceDocRef, maskedDocRef, showResultPreview && resultTab === "result");
@@ -577,6 +609,8 @@ export function useMaskerWorkflow() {
                 } else next.selectedFile = admitted.file;
             }
             if (admitted.kind !== "document") {
+                if (admitted.keysFormat === "original" && admitted.kind === "complete")
+                    next.recoveryFormat = "office";
                 next.demaskKeys = admitted.keys;
                 next.recoveryKeysFile = admitted.keysFile;
                 if (admitted.kind === "complete") next.recoveryArchive = admitted.archive;
@@ -625,16 +659,18 @@ export function useMaskerWorkflow() {
     function onDemaskKeysChange(value: string) {
         restoreEpoch.current += 1;
         let recoveryKeysFile: File | null = null;
-        if (state.recoveryFormat === "pdf") {
-            try {
-                if (recoveryKeysFormat(value) === "pdf")
-                    recoveryKeysFile = new File([value], "keys.yaml", { type: "application/yaml" });
-            } catch {
-                /* Invalid drafts remain editable. */
-            }
+        let recoveryFormat = state.recoveryFormat;
+        try {
+            const format = recoveryKeysFormat(value);
+            if (format === "original") recoveryFormat = "office";
+            if (format === "pdf" && state.recoveryFormat === "pdf")
+                recoveryKeysFile = new File([value], "keys.yaml", { type: "application/yaml" });
+        } catch {
+            /* Invalid drafts remain editable. */
         }
         update({
             demaskKeys: value,
+            recoveryFormat,
             recoveryKeysFile,
             recoveryArchive: null,
             restored: "",
@@ -1644,6 +1680,35 @@ export function useMaskerWorkflow() {
         restoreUpdate({ busy: true });
         try {
             if (inFileMode) {
+                if (recoveryKeysFormat(demaskKeys) === "original") {
+                    const form = new FormData();
+                    form.append("file", selectedFile!);
+                    form.append(
+                        "keys",
+                        new Blob([demaskKeys], { type: "application/yaml" }),
+                        "keys.yaml",
+                    );
+                    const response = await fetch("/api/office/restore-original", {
+                        method: "POST",
+                        body: form,
+                    });
+                    if (!response.ok) throw new Error(await readErrorDetail(response));
+                    const accepted = await trackAccepted(response);
+                    const controller = new AbortController();
+                    pollingController.current = controller;
+                    const result = await waitForJob(accepted, controller.signal);
+                    const original = [...result.entries].find(([name]) =>
+                        /^original\.(docx|xlsx|rtf|xlsm|pdf)$/.test(name),
+                    );
+                    if (!original) throw new Error("Сервер не вернул точный оригинал.");
+                    restoreUpdate({
+                        restoredFile: { blob: original[1], name: original[0] },
+                        demaskUnused: [],
+                        error: null,
+                    });
+                    endJob();
+                    return;
+                }
                 const response = await requestFileUnmask();
                 if (!response.ok) {
                     throw new Error(await readErrorDetail(response));

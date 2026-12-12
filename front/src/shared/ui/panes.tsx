@@ -14,7 +14,13 @@ import {
     type MaskedEntity,
     type TextRange,
 } from "@/features/masking/corrections";
-import { type DocxResult, type MaskedFileResult } from "@/features/masking/types";
+import { recoveryKeysFormat } from "@/features/masking/recovery-upload";
+import {
+    type DocxResult,
+    type MaskedFileResult,
+    RTF_IMPORT,
+    XLSM_IMPORT,
+} from "@/features/masking/types";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { placeholdersFromKeys, valuesFromKeys } from "@/shared/api/mask";
 import { type MaskStats, statsBreakdown, totalText } from "@/shared/mask-stats";
@@ -892,10 +898,10 @@ export function UnmaskResultPane({
                     readOnly
                     rows={12}
                 />
-            ) : restoredFile?.name.toLowerCase().endsWith(".xlsx") ? (
+            ) : restoredFile && !restoredFile.name.toLowerCase().endsWith(".docx") ? (
                 <DocPreviewShell
                     title={restoredFile.name}
-                    subtitle="Книга Excel восстановлена. Скачайте файл для просмотра в табличном редакторе."
+                    subtitle="Оригинал восстановлен. Скачайте файл; макросы и активное содержимое здесь не запускаются."
                 />
             ) : restoredFile ? (
                 <DocxViewer
@@ -1008,7 +1014,7 @@ export function MaskInputPane({
             </div>
             <UploadDropzone
                 label="Перетащите документ сюда"
-                description="Один Word (.docx), Excel (.xlsx) или TXT · до 25 МиБ"
+                description={`Один Word (.docx), Excel (.xlsx) или TXT · до 25 МиБ${RTF_IMPORT ? ". RTF: на выходе DOCX" : ""}${XLSM_IMPORT ? ". XLSM: на выходе XLSX без VBA" : ""}`}
                 buttonLabel="Выбрать файл"
                 onChoose={onFileActionPress}
                 dragging={dragging}
@@ -1159,6 +1165,19 @@ export function DemaskInputPane({
     onUnmask: () => void;
 }) {
     const { dragging, onDrop, onDragOver, ...dragHandlers } = drag;
+    const recoveryNotice = useMemo(() => {
+        if (!demaskKeys || keysInvalid) return null;
+        try {
+            const format = recoveryKeysFormat(demaskKeys);
+            return format === "original"
+                ? "Ключ содержит зашифрованную копию. Будет возвращён точный исходный файл; правки маскированного документа в него не переносятся."
+                : format === "pdf"
+                  ? "Пиксельный YAML возвращает подготовленный растр, а не исходный PDF байт в байт."
+                  : "Прежний YAML восстанавливает значения. Это не точный оригинал байт в байт.";
+        } catch {
+            return null;
+        }
+    }, [demaskKeys, keysInvalid]);
     return (
         <div
             className={`editor-pane${dragging ? " editor-pane--dragging" : ""}`}
@@ -1218,6 +1237,7 @@ export function DemaskInputPane({
                     }
                 />
                 <div className="recovery-upload-status" role="status" aria-live="polite">
+                    {recoveryNotice ? <p>{recoveryNotice}</p> : null}
                     {!recoveryKeysFile && demaskKeys ? <p>Ключи введены вручную.</p> : null}
                     <p>
                         {selectingFiles

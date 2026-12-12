@@ -30,6 +30,7 @@ test("shared Office entry preserves text drafts across PDF and modes, including 
         "aria-selected",
         "true",
     );
+    await page.getByRole("tab", { name: /PDF · скан/ }).focus();
     await page.keyboard.press("ArrowLeft");
     await expect(office).toHaveAttribute("aria-selected", "true");
     await expect(

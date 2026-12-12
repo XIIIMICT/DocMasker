@@ -109,6 +109,12 @@ in `docs/PDF_OCR_MVP.md`.
 
 ## Document authority
 
+The default-off `src/office/` stages add server revision authority and portable
+exact-original capsules through the existing queue. Keep native parsing in the
+credential-free Linux helper, never in the API or key-bearing worker. Canonical
+flags, support/refusal matrix, absolute retention and key recovery contract:
+`docs/OFFICE_STAGES.md`.
+
 All HTTP document routes inherit `auth/access.py::document_access`; workers use
 trusted internal context. Preserve ContextVar propagation through both executors
 and owner checks on artifact access. Migration and security contract:

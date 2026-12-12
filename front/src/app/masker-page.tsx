@@ -2,12 +2,18 @@
 
 import { Tabs } from "@heroui/react";
 import { useState } from "react";
+import { flushSync } from "react-dom";
 
 import type { ProfileChoice } from "@/features/masking-profiles/model";
+import { BatchPreview } from "@/features/masking/batch-preview";
 import { DocxReviewWorkspace } from "@/features/masking/docx-review-workspace";
 import { ACCEPTED_EXTENSIONS, DOCX_MIME, fileKind, XLSX_MIME } from "@/features/masking/types";
 import { useMaskerWorkflow } from "@/features/masking/use-masker-workflow";
 import { XlsxReviewWorkspace } from "@/features/masking/xlsx-review-workspace";
+import { BatchWorkspace } from "@/features/office/batch-workspace";
+import { ConfirmedDocument } from "@/features/office/confirmed-document";
+import { NewOfficeFeatures } from "@/features/office/new-features";
+import { useOfficeFeatures } from "@/features/office/use-features";
 import { PdfEntry, type PdfDestination } from "@/features/pdf-ocr/entry";
 import { PdfRecovery } from "@/features/pdf-ocr/recovery";
 import { PdfWorkspace } from "@/features/pdf-ocr/workspace";
@@ -32,10 +38,19 @@ import { SupportButton } from "@/shared/ui/support-button";
 import { ThemeSwitcher } from "@/shared/ui/theme-switcher";
 import { WelcomeGuide } from "@/shared/ui/welcome-guide";
 
+const OFFICE_BATCH_PREVIEW = process.env.NEXT_PUBLIC_OFFICE_BATCH_PREVIEW === "true";
+
+function ConfirmedSource({ file, onBack }: { file: File; onBack: () => void }) {
+    const [bound, setBound] = useState({ file, epoch: 0 });
+    if (bound.file !== file) setBound({ file, epoch: bound.epoch + 1 });
+    return <ConfirmedDocument key={bound.epoch} file={file} onBack={onBack} />;
+}
+
 export function MaskerPage({ supportMail }: { supportMail: string }) {
     const secret = useSecret();
     const w = useMaskerWorkflow();
-    const [documentFormat, setDocumentFormat] = useState<"office" | "pdf">("office");
+    const officeFeatures = useOfficeFeatures();
+    const [documentFormat, setDocumentFormat] = useState<"office" | "pdf" | "batch">("office");
     const [pdfDestination, setPdfDestination] = useState<PdfDestination>("pdf");
     const [pdfFile, setPdfFile] = useState<File | null>(null);
     const [importedProfile, setImportedProfile] = useState<{
@@ -46,7 +61,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
         null,
     );
     const shownFormat = w.inMaskMode ? documentFormat : "office";
-    function chooseDocumentFormat(next: "office" | "pdf") {
+    function chooseDocumentFormat(next: "office" | "pdf" | "batch") {
         setDocumentFormat(next);
         if (w.fileInputRef.current) w.fileInputRef.current.value = "";
     }
@@ -62,16 +77,36 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
     }
     const reviewState = w.inMaskMode ? w.docxReview : null;
     const reviewFile = reviewState ? w.selectedFile : null;
-    const reviewActive = shownFormat === "office" && reviewState !== null && reviewFile !== null;
-    const xlsxFile = w.maskingFile && fileKind(w.maskingFile) === "xlsx" ? w.maskingFile : null;
+    const confirmedFile =
+        officeFeatures.confirmation &&
+        officeFeatures.original_recovery &&
+        w.maskingFile &&
+        pdfImport?.file !== w.maskingFile &&
+        ["docx", "xlsx"].includes(fileKind(w.maskingFile) ?? "")
+            ? w.maskingFile
+            : null;
+    const confirmedActive = Boolean(confirmedFile && w.inMaskMode && shownFormat === "office");
+    const reviewActive =
+        !confirmedFile && shownFormat === "office" && reviewState !== null && reviewFile !== null;
+    const xlsxFile =
+        !confirmedFile && w.maskingFile && fileKind(w.maskingFile) === "xlsx"
+            ? w.maskingFile
+            : null;
     const xlsxActive = w.inMaskMode && shownFormat === "office" && xlsxFile !== null;
     const pdfActive = w.inMaskMode && shownFormat === "pdf" && pdfFile !== null;
     const pdfShown = w.inMaskMode && shownFormat === "pdf";
-    const inReview = reviewActive || xlsxActive || pdfActive;
+    const batchShown = w.inMaskMode && shownFormat === "batch";
+    const inReview = reviewActive || xlsxActive || pdfActive || confirmedActive;
 
     return (
         <div className={`app-shell${!inReview ? " app-shell--entry" : ""}`}>
             <SecretSnow />
+            {officeFeatures.confirmation && officeFeatures.synthetic_only && !inReview && (
+                <p className="text-warning px-4 py-2 text-sm" role="note">
+                    Публичный пилот: загружайте только синтетические документы, без реальных
+                    персональных данных и секретов.
+                </p>
+            )}
             <header
                 className={`app-header shrink-0 ${inReview ? "app-header--review" : "app-header--upload"}${xlsxActive ? " app-header--xlsx" : ""}${pdfActive ? " app-header--pdf" : ""}`}
             >
@@ -83,7 +118,12 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                         orientation={secret.active ? "vertical" : "horizontal"}
                         selectedKey={shownFormat}
                         onSelectionChange={(key) => {
-                            if (key === "office" || key === "pdf") chooseDocumentFormat(key);
+                            if (
+                                key === "office" ||
+                                key === "pdf" ||
+                                (key === "batch" && (OFFICE_BATCH_PREVIEW || officeFeatures.batch))
+                            )
+                                chooseDocumentFormat(key);
                         }}
                     >
                         <Tabs.ListContainer>
@@ -116,6 +156,15 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                         <Tabs.Indicator />
                                     </Tabs.Tab>
                                 ) : null}
+                                {w.inMaskMode && (OFFICE_BATCH_PREVIEW || officeFeatures.batch) ? (
+                                    <Tabs.Tab
+                                        id="batch"
+                                        className="gap-2 whitespace-nowrap max-[40rem]:px-2.5"
+                                    >
+                                        ZIP · Пакет
+                                        <Tabs.Indicator />
+                                    </Tabs.Tab>
+                                ) : null}
                             </Tabs.List>
                         </Tabs.ListContainer>
                     </Tabs>
@@ -144,7 +193,11 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                         </span>
                         <span className="app-header__review-file-copy">
                             <strong title={xlsxFile.name}>{xlsxFile.name}</strong>
-                            <span>Рецензирование книги Excel</span>
+                            <span>
+                                {xlsxFile.name.toLowerCase().endsWith(".xlsm")
+                                    ? "Импорт XLSM · результат XLSX без макросов"
+                                    : "Рецензирование книги Excel"}
+                            </span>
                         </span>
                     </div>
                 ) : null}
@@ -182,6 +235,24 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
             ) : null}
 
             <main className={`masker-body${inReview ? " masker-body--review" : ""}`}>
+                {!inReview && !w.selectedFile && shownFormat === "office" && (
+                    <NewOfficeFeatures
+                        features={officeFeatures}
+                        masking={w.inMaskMode}
+                        busy={w.busy || w.selectingFiles || w.activeJob !== null}
+                        onChoose={(kind) => {
+                            if (kind === "batch") {
+                                chooseDocumentFormat("batch");
+                                return;
+                            }
+                            flushSync(() => {
+                                w.onModeChange(kind === "recovery" ? "unmask" : "mask");
+                                chooseDocumentFormat("office");
+                            });
+                            w.fileInputRef.current?.click();
+                        }}
+                    />
+                )}
                 {xlsxFile ? (
                     <div className={xlsxActive ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"}>
                         <XlsxReviewWorkspace
@@ -304,7 +375,23 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                         onChooseAnotherFile={chooseAnotherFile}
                     />
                 ) : null}
-                <div className={pdfShown || xlsxActive || reviewActive ? "hidden" : "contents"}>
+                {confirmedFile ? (
+                    <div
+                        className={
+                            confirmedActive ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"
+                        }
+                    >
+                        <ConfirmedSource file={confirmedFile} onBack={chooseAnotherFile} />
+                    </div>
+                ) : null}
+                {batchShown ? officeFeatures.batch ? <BatchWorkspace /> : <BatchPreview /> : null}
+                <div
+                    className={
+                        pdfShown || batchShown || xlsxActive || reviewActive || confirmedActive
+                            ? "hidden"
+                            : "contents"
+                    }
+                >
                     <div className="editor-grid">
                         {w.inMaskMode ? (
                             inReview ? null : (

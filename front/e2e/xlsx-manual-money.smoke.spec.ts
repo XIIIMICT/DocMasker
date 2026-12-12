@@ -35,9 +35,14 @@ test("manual Excel amounts: numeric cell and exact text stay pending, export and
         mimeType: "application/octet-stream",
         buffer: await zip.generateAsync({ type: "nodebuffer" }),
     });
-    await page.getByRole("button", { name: "Снять всё", exact: true }).click();
+    await page.getByRole("button", { name: "Снять выбор", exact: true }).click();
     await page.getByText("Суммы", { exact: true }).click();
-    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page
+        .getByRole("button", {
+            name: "Начать анализ",
+            exact: true,
+        })
+        .click();
     const first = page.getByLabel("Сумма Примеры!B2", { exact: true });
     await first.getByRole("button").first().click();
     await expect(page.locator(".xlsx-review__silurus-viewer")).toHaveAttribute(
@@ -46,8 +51,7 @@ test("manual Excel amounts: numeric cell and exact text stay pending, export and
     );
     const activeCell = page.locator('[data-review-cell="B2"][data-review-active="true"]');
     await expect(activeCell).toBeVisible();
-    const rect = (await activeCell.boundingBox())!;
-    await page.mouse.click(rect.x + rect.width / 2, rect.y + rect.height / 2);
+    await activeCell.click({ force: true });
     const viewport = page.getByRole("region", { name: /^Spreadsheet viewport/ });
     for (let i = 0; i < 5; i++) await viewport.press("ArrowRight");
     await page.getByRole("button", { name: /— назначить тип/ }).click();
@@ -120,18 +124,20 @@ test("manual Excel amounts: numeric cell and exact text stay pending, export and
     await page.getByRole("button", { name: /Режим: Маскировка/ }).click();
     await page.getByRole("menuitemradio", { name: "Демаскировка" }).click();
     await page.getByRole("tab", { name: /Excel/ }).click();
-    await page.setInputFiles('input[type="file"][accept*=".xlsx"]', {
-        name: "masked.xlsx",
-        mimeType: "application/octet-stream",
-        buffer: await readFile((await saved.path())!),
-    });
-    await page.setInputFiles('input[type="file"][accept*=".yaml"]', {
-        name: "keys.yaml",
-        mimeType: "application/x-yaml",
-        buffer: await readFile((await keys.path())!),
-    });
+    await page.setInputFiles('input[type="file"][accept*=".xlsx"]', [
+        {
+            name: "masked.xlsx",
+            mimeType: "application/octet-stream",
+            buffer: await readFile((await saved.path())!),
+        },
+        {
+            name: "keys.yaml",
+            mimeType: "application/x-yaml",
+            buffer: await readFile((await keys.path())!),
+        },
+    ]);
     await page.getByRole("button", { name: "Восстановить данные" }).click();
-    await expect(page.getByText("Книга Excel восстановлена.")).toBeVisible();
+    await expect(page.getByText(/Оригинал восстановлен\. Скачайте файл/)).toBeVisible();
     const restoredDownload = page.waitForEvent("download");
     await page.getByRole("button", { name: "Скачать файл", exact: true }).click();
     const restored = await restoredDownload;

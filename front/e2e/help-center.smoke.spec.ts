@@ -29,7 +29,12 @@ for (const kind of ["docx", "xlsx"] as const)
                 new URL(`./fixtures/review-attributes.${kind}`, import.meta.url),
             ),
         });
-        await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+        await page
+            .getByRole("button", {
+                name: "Начать анализ",
+                exact: true,
+            })
+            .click();
         const active = page.locator(
             kind === "docx" ? ".review-card.is-selected" : ".xlsx-review__proposal.is-selected",
         );

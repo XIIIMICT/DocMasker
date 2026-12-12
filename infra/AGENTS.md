@@ -127,7 +127,9 @@ owned by `docs/OCR_TEXT_REVIEW.md`.
   branch coverage), `front` (typecheck/lint/format/unit + 65% line-coverage
   gate via `front/scripts/check-coverage.mjs`), `production` (needs
   config+back+front, builds prod images, boots back+worker+front, asserts the
-  smoke test list, runs Playwright `smoke`), `required` (aggregate gate).
+  smoke test list, runs Playwright `smoke` and `xlsx-review`), `required` (aggregate gate).
+- CI enables the palette switch. The host Playwright step supplies the synthetic
+  PDF path per `docs/TESTING.md`. No application volume is needed for it.
 - Branch protection / required check `CI required` is configured in **GitHub
   repository settings** — the repo cannot enable it; keep the checklist in
   `TODO.md`, never claim it is active.
@@ -142,6 +144,12 @@ owned by `docs/OCR_TEXT_REVIEW.md`.
   specified in `docs/PDF_OCR_MVP.md`.
 
 ## Local security audit integration
+
+The optional `infra/compose.office.yaml` overlay adds a no-network Linux
+parser service and separate key initialization volumes. Do not mount application
+credentials or master keys into `office-runner`. Flags remain off by default;
+initialization and migrations are explicit. Stage acceptance, key backup and
+OS prerequisites are specified in `docs/OFFICE_STAGES.md`.
 
 Migration 0007 and shared bridge/provider configuration are required before
 serving documents. CI temporary entry uses explicit synthetic-only credentials;

@@ -30,7 +30,11 @@ for (const viewport of [
                 await page.getByRole("tab", { name: "Excel + YAML", exact: true }).click();
             const bytes =
                 kind === "pdf"
-                    ? await readFile(process.env.PDF_OCR_ATTRIBUTES_FILE!)
+                    ? await readFile(
+                          process.env.PDF_PROFILE_FIXTURE ||
+                              process.env.PDF_OCR_ATTRIBUTES_FILE ||
+                              new URL("./fixtures/profile.pdf", import.meta.url),
+                      )
                     : await readFile(
                           new URL(`./fixtures/review-attributes.${kind}`, import.meta.url),
                       );

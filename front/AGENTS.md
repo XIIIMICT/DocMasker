@@ -401,8 +401,10 @@ Notes:
   `git status`/`git diff` afterwards and restore foreign files.
 - Unit tests live in `__tests__/` next to the code and run via `bunfig.toml`
   with happy-dom (`src/test-setup.ts`).
-- The Playwright `smoke` project (`playwright.config.ts`, 21 tests in 3 files)
-  targets a running stack; `local.playwright.config.ts` is a local-only helper
+- The Playwright `smoke` and `xlsx-review` projects target a running stack.
+  Use the profile screen and atomic document/YAML picker in both projects.
+  See `docs/TESTING.md` for the synthetic PDF and CI environment.
+  The `local.playwright.config.ts` is a local-only helper
   (not committed). Probe files (`*-probe*`, `probe/`) are excluded from
   discovery and Git. CI lists the spec files explicitly so a renamed
   `rerender-smoke.spec.ts` cannot silently drop out of the suite.
@@ -714,6 +716,16 @@ the provider initial context used by the native-disabled hydration workaround.
 
 ## Protected document transport
 
+The default-off Office stages reuse the ordinary picker, profile and document
+renderers; `features/office/` presents server-owned revisions and confirmations.
+Its entry discovery cards show only server-enabled features and reuse the same
+picker and format/mode handlers. Keep the RTF pilot limitation visible. RTF
+refusal messages use fixed codes and direct users to save Word exports as DOCX.
+Never equate a proposal decision with confirmation or regenerate downloads in
+the browser. Printing must fetch the authorized confirmed result into an isolated
+print frame; never print the source review page. Preserve legacy value-only recovery and distinguish exact-original
+capsules from PDF pixel keys. See `docs/OFFICE_STAGES.md` for the stage contract.
+
 `shared/ui/upload-dropzone.tsx` is presentation only for Office/text, common
 recovery and PDF entry/recovery. Reuse the owning picker and whole-pane drag
 handlers; never introduce a second parser or file input. Its decorative contour
@@ -762,7 +774,6 @@ Unified Office uses the combined FormatIcon office symbol. Keep drop overlays
 noninteractive and shared with parent admission; recovery status and real
 download links retain their semantics. Narrow secret PDF step 3 puts delivery
 controls before its native canvas with CSS only.
-
 
 The security help page keeps both owner-supplied Roschim logos unchanged: the
 ordinary logo on a light backing, the separate neon logo on dark in game mode.

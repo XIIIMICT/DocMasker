@@ -93,6 +93,7 @@ services:
       BACKEND_INTERNAL_URL: http://back:8001
       AUTH_ACCESS_MODE: temporary
       AUTH_APP_ORIGIN: http://127.0.0.1:15001
+      CORPORATE_PALETTE_TEST: "true"
       AUTH_BRIDGE_SECRET: ci-only-bridge-secret-never-use-in-deployment
       AUTH_SESSION_SECRET: ci-only-session-signing-secret-never-use-in-deployment
     ports: ["127.0.0.1:15001:5001"]

@@ -1,34 +1,38 @@
-import { fileURLToPath } from "node:url";
-
 import { expect, test } from "@playwright/test";
 
-const SAMPLE_DOCX = fileURLToPath(new URL("./fixtures/sample.docx", import.meta.url));
+import { attachMaskedPair } from "./masked-pair";
 
-test("editing keys does not re-render the restored preview", async ({ page }) => {
+test("editing keys invalidates the restored preview until explicit recovery", async ({
+    page,
+    context,
+}) => {
+    if (process.env.AUTH_ACCESS_MODE === "temporary") {
+        const login = await context.request.post("/api/auth/temporary", {
+            headers: { Origin: process.env.AUTH_APP_ORIGIN! },
+            maxRedirects: 0,
+        });
+        expect(login.status()).toBe(303);
+    }
     await page.goto("/");
-    await page.getByRole("button", { name: /Режим:/ }).hover();
+    await page.getByRole("button", { name: "Закрыть инструкцию" }).click();
+    await page.getByRole("button", { name: /Режим:/ }).click();
     await page.getByRole("menuitemradio", { name: "Демаскировка", exact: true }).click();
-    await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
-    await page.getByRole("tab", { name: "Ключи демаскировки" }).click();
-    await page
-        .getByRole("textbox", { name: "Ключи демаскировки" })
-        .fill("Физлица:\n  - Иван Петров\nНомера телефонов:\n  - '+7 900 123-45-67'");
-    await page.getByRole("button", { name: "Демаскировать" }).click();
-
+    await attachMaskedPair(page);
+    await page.getByRole("button", { name: "Восстановить данные" }).click();
     // The restored preview highlights the two restored values.
     const surface = page.locator(".docx-viewer__surface").last();
     await expect(surface.locator("mark.docx-marker")).toHaveCount(2, { timeout: 30000 });
     const before = await surface.locator("p").first().innerText();
 
-    // Editing the keys must NOT re-render the preview: the marks stay the same
-    // two and the paragraph text is unchanged.
     await page.getByRole("tab", { name: "Ключи демаскировки" }).click();
     await page
         .getByRole("textbox", { name: "Ключи демаскировки" })
         .fill(
             "Физлица:\n  - Иван Петров\nНомера телефонов:\n  - '+7 900 123-45-67'\nОрганизации:\n  - ООО «Тест»",
         );
-    await page.waitForTimeout(500);
+    await expect(surface).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Скачать файл" })).toBeDisabled();
+    await page.getByRole("button", { name: "Восстановить данные" }).click();
     await expect(surface.locator("mark.docx-marker")).toHaveCount(2);
     expect(await surface.locator("p").first().innerText()).toBe(before);
 });

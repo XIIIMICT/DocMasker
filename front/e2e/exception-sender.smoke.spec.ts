@@ -19,7 +19,12 @@ test.beforeEach(async ({ context, page }) => {
         mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         buffer: await readFile(new URL("./fixtures/review-attributes.docx", import.meta.url)),
     });
-    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page
+        .getByRole("button", {
+            name: "Начать анализ",
+            exact: true,
+        })
+        .click();
     await expect(page.getByRole("tab", { name: "Ключи демаскировки", exact: true })).toBeEnabled();
     await page.locator(".review-card--organization .review-card__select").click();
     await page.getByRole("button", { name: "Предложить в словарь", exact: true }).click();

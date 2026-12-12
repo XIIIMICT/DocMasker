@@ -88,6 +88,10 @@ def execute(
             raise JobExecutionError("artifact_io", retryable=True) from error
 
     kind = safe_read("kind").decode("utf-8")
+    if kind in ("office_review", "office_confirm", "restore_original", "office_batch"):
+        from src.office.jobs import execute as execute_office
+
+        return execute_office(store, job_id, progress=progress, checkpoint=check)
     if kind in ("apply_pdf", "restore_pdf"):
         from src.pdf_ocr.recovery_jobs import execute as execute_pdf_recovery
 

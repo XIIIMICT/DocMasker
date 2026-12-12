@@ -165,6 +165,8 @@ async def job_result(job_id: str) -> Response:
         raise ApiError("job_not_found", "Задание не найдено.", status.HTTP_404_NOT_FOUND) from error
     if job.status != "succeeded" or job.result_key is None:
         raise ApiError("result_not_ready", "Результат ещё не готов.", status.HTTP_409_CONFLICT)
+    if job.kind in {"office_review", "office_confirm", "office_batch"}:
+        raise ApiError("office_confirmation_required", "Используйте выдачу подтверждённого документа.", 409)
     store = artifact_store()
     path = store.path_for(job_id, "result")
     exists = await run_blocking(path.is_file)

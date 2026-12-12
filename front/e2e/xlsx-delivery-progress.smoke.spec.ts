@@ -27,7 +27,12 @@ test("Excel money is opt-in and delivery shows progress until the result is read
     });
     await expect(page.getByRole("checkbox", { name: "Суммы", exact: true })).not.toBeChecked();
     const analysis = page.waitForRequest((request) => request.url().endsWith("/api/review-xlsx"));
-    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page
+        .getByRole("button", {
+            name: "Начать анализ",
+            exact: true,
+        })
+        .click();
     const payload = (await analysis).postData()!;
     expect(payload).toMatch(/name="include_amounts"\r?\n\r?\nfalse/);
     await expect(page.getByRole("button", { name: "Принять все оставшиеся" })).toBeEnabled();

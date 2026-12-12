@@ -360,3 +360,20 @@ cookies. Legacy unowned artifacts fail closed and expire; never guess ownership.
 Validate ingress `no-store`, callback query-log suppression, TLS, private DB/spool
 permissions, backup retention and parser isolation in the actual deployment.
 The local audit did not contact or change production. See `SECURITY.md`.
+
+## Optional Office stage isolation (not rollout authorization)
+
+Use the explicitly selected `infra/compose.office.yaml` overlay only after
+separate stage acceptance. Build `office-runner`, initialize its two private
+key volumes with the one-shot `office-key-init` service, retain an independent
+offline backup, and explicitly apply migrations 0009/0010 before enabling any
+flag. Never regenerate keys on startup. The parser mounts only its scratch
+volume; key-bearing API/workers mount key volumes read-only. The ordinary
+Compose profiles keep all new flags off. Public format picker flags are build
+arguments; changing them requires rebuilding the frontend.
+
+Verify Linux Landlock ABI >= 6 and the container's actual filesystem, seccomp,
+UID, volume permissions and resource limits on the intended host before
+enablement. The local Docker acceptance is not evidence about a production
+kernel or its backup policy. Canonical flags, key recovery and support matrix:
+[Office stages](OFFICE_STAGES.md).

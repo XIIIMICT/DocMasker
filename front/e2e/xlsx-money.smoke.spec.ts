@@ -43,7 +43,12 @@ test("XLSX money: delayed analysis, exact navigation, independent decisions and 
     });
     try {
         await page.getByText("Суммы", { exact: true }).click();
-        await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+        await page
+            .getByRole("button", {
+                name: "Начать анализ",
+                exact: true,
+            })
+            .click();
         await expect(
             page.getByRole("status").filter({ hasText: "Готовим анализ сумм…" }),
         ).toBeVisible();
@@ -141,22 +146,37 @@ test("XLSX money decisions are cleared by opt-out, reanalysis and a new source",
     page,
 }) => {
     await page.getByText("Суммы", { exact: true }).click();
-    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page
+        .getByRole("button", {
+            name: "Начать анализ",
+            exact: true,
+        })
+        .click();
     await page.getByRole("button", { name: "Поиск сумм", exact: true }).click();
     const first = page.getByLabel("Сумма Смета!B2", { exact: true });
     await first.getByRole("button", { name: "Подтвердить", exact: true }).click();
     await expect(first).toContainText("Подтверждена");
-    await page.getByRole("tab", { name: "Шаг 1", exact: true }).click();
+    await page.getByRole("button", { name: "Изменить профиль", exact: true }).click();
     await page.getByText("Суммы", { exact: true }).click();
     await expect(page.getByRole("checkbox", { name: "Суммы", exact: true })).not.toBeChecked();
     const result = page.waitForRequest((request) => request.url().endsWith("/api/review-xlsx"));
-    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page
+        .getByRole("button", {
+            name: "Повторить анализ",
+            exact: true,
+        })
+        .click();
     expect((await result).postData()).toMatch(/name="include_amounts"\r?\n\r?\nfalse/);
     await expect(page.getByRole("button", { name: "Принять все оставшиеся" })).toBeVisible();
     await expect(page.getByRole("button", { name: "Поиск сумм", exact: true })).toHaveCount(0);
-    await page.getByRole("tab", { name: "Шаг 1", exact: true }).click();
+    await page.getByRole("button", { name: "Изменить профиль", exact: true }).click();
     await page.getByText("Суммы", { exact: true }).click();
-    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page
+        .getByRole("button", {
+            name: "Повторить анализ",
+            exact: true,
+        })
+        .click();
     await page.getByRole("button", { name: "Поиск сумм", exact: true }).click();
     await expect(first).toContainText("На проверке");
     await page.getByRole("button", { name: "Выбрать другой файл", exact: true }).click();

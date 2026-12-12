@@ -1,0 +1,348 @@
+"""Real PostgreSQL/HTTP authority with synthetic adapters; OS isolation is tested separately."""
+
+import io
+import json
+import logging
+import tempfile
+import uuid
+import zipfile
+from pathlib import Path
+
+import pytest
+from httpx2 import ASGITransport, AsyncClient
+from sqlalchemy import func, text, update
+from test_office_docx import supported_docx
+from test_security_access import security_env, session  # noqa: F401 - shared real-auth fixture
+
+from src.jobs import dependencies as job_deps
+from src.jobs.repository import IllegalTransitionError
+from src.jobs.schema import jobs as job_rows
+from src.jobs.schema import office_reviews
+from src.jobs.worker import Worker
+from src.main import app
+from src.office import batches, dependencies, jobs, router, service
+from src.office.batch import extract
+from src.office.docx import OfficeContentError, confirm, normalize_docx, review
+from src.office.isolated import OfficeNativeError
+from src.office.recovery import initialize_keys
+
+pytestmark = pytest.mark.real_security
+
+
+@pytest.fixture
+def office_env(security_env, monkeypatch, tmp_path):  # noqa: F811 - imported pytest fixture
+    primary, backup = tmp_path / "primary.json", tmp_path / "backup.json"
+    initialize_keys(primary, backup)
+    settings = security_env.model_copy(
+        update={
+            "office_confirmation_enabled": True,
+            "original_recovery_enabled": True,
+            "office_batch_enabled": True,
+            "office_runner_socket": str(tmp_path / "runner.sock"),
+            "original_recovery_key_file": str(primary),
+            "original_recovery_backup_file": str(backup),
+        }
+    )
+    for module in (dependencies, jobs, router, service, batches):
+        monkeypatch.setattr(module, "get_settings", lambda: settings)
+    dependencies.office_repository.cache_clear()
+    dependencies.office_store.cache_clear()
+    repository = dependencies.office_repository()
+    with repository.engine.begin() as conn:
+        conn.execute(text("TRUNCATE office_reviews, office_batches"))
+
+    def synthetic_adapter(source, request, *, checkpoint) -> dict:
+        checkpoint()
+        if request["action"] == "batch":
+            with tempfile.TemporaryDirectory() as name:
+                path = Path(name)
+                (path / "input").write_bytes(source)
+                extract(path / "input", path, rtf_enabled=False)
+                return {item.name: item.read_bytes() for item in path.iterdir() if item.name != "input"}
+        normalized = normalize_docx(source)
+        if request["action"] == "review":
+            payload = review(normalized, request["selected_types"]) | {"kind": "docx"}
+            return {"source.docx": normalized, "review.json": json.dumps(payload).encode()}
+        try:
+            result, keys, binding = confirm(
+                normalized,
+                request["decisions"],
+                request["selected_types"],
+                allow_no_matches=request.get("allow_no_matches") is True,
+            )
+        except OfficeContentError as error:
+            raise OfficeNativeError(str(error)) from None
+        return {
+            "source.docx": normalized,
+            "masked.docx": result,
+            "mapping.yaml": keys.encode(),
+            "binding.json": json.dumps(binding).encode(),
+        }
+
+    monkeypatch.setattr(jobs, "run", synthetic_adapter)
+    yield settings
+    with repository.engine.begin() as conn:
+        conn.execute(text("TRUNCATE office_reviews, office_batches"))
+    dependencies.office_repository.cache_clear()
+    dependencies.office_store.cache_clear()
+
+
+def drain(settings):
+    repo, store = job_deps.job_repository(), job_deps.artifact_store()
+    worker = Worker(settings, repo, store)
+    try:
+        for _ in range(10):
+            pair = repo.claim_with_owner(lease_seconds=30, concurrency=2)
+            if pair is None:
+                return
+            worker.run_one(pair[0].id, pair[1])
+        pytest.fail("Synthetic queue did not drain")
+    finally:
+        worker._pool.shutdown(wait=True)
+
+
+async def upload(client, owner, settings, source=None):
+    response = await client.post(
+        "/api/office/documents",
+        files={"file": ("synthetic-private.docx", source or supported_docx())},
+        data={"selected_types": '["person"]'},
+        headers=owner,
+    )
+    assert response.status_code == 202
+    identifier = response.json()["id"]
+    drain(settings)
+    ready = await client.get(f"/api/office/documents/{identifier}", headers=owner)
+    assert ready.json()["state"] == "ready", ready.json().get("error_code")
+    return ready.json()
+
+
+async def accept_and_confirm(client, owner, settings, document):
+    decisions = [dict(item, accepted=True) for item in document["review"]["proposals"]]
+    path = f"/api/office/documents/{document['id']}"
+    edited = await client.patch(path, json={"revision": document["revision"], "decisions": decisions}, headers=owner)
+    assert edited.status_code == 200
+    response = await client.post(path + "/confirm", json={"revision": edited.json()["revision"]}, headers=owner)
+    assert response.status_code == 202
+    drain(settings)
+    confirmed = await client.get(path, headers=owner)
+    assert confirmed.json()["state"] == "confirmed", confirmed.json().get("error_code")
+    return confirmed.json(), response.json()["job_id"]
+
+
+async def test_two_owners_revocation_capsule_after_delete_and_safe_logs(office_env, caplog):
+    caplog.set_level(logging.INFO)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        a, b = await session(client, "office-a"), await session(client, "office-b")
+        source = supported_docx()
+        document = await upload(client, a, office_env, source)
+        path = f"/api/office/documents/{document['id']}"
+        for suffix in ("", "/source", "/result", "/keys", "/archive"):
+            assert (await client.get(path + suffix, headers=b)).status_code == 404
+        for suffix in ("/result", "/keys", "/archive"):
+            assert (await client.get(path + suffix, headers=a)).status_code == 409
+        assert (await client.patch(path, json={"revision": 1, "decisions": []}, headers=b)).status_code == 404
+        confirmed, job_id = await accept_and_confirm(client, a, office_env, document)
+        assert (await client.get(f"/api/jobs/{job_id}/result", headers=a)).status_code == 409
+        masked = await client.get(path + "/result", headers=a)
+        keys = await client.get(path + "/keys", headers=a)
+        for response in (masked, keys, await client.get(path + "/archive", headers=a)):
+            assert response.status_code == 200
+            assert response.headers["cache-control"] == "no-store"
+        old_revision = confirmed["revision"]
+        edited = await client.patch(path, json={"revision": old_revision, "decisions": []}, headers=a)
+        assert edited.status_code == 200
+        assert (
+            await client.patch(path, json={"revision": old_revision, "decisions": []}, headers=a)
+        ).status_code == 409
+        assert (await client.get(path + "/result", headers=a)).status_code == 409
+        assert (await client.delete(path, headers=a)).json() == {"deleted": True, "deletion_pending": False}
+        assert (await client.get(path + "/source", headers=a)).status_code == 404
+        restored = await client.post(
+            "/api/office/restore-original",
+            files={"file": ("other.docx", masked.content), "keys": ("different.yaml", keys.content)},
+            headers=a,
+        )
+        assert restored.status_code == 202
+        drain(office_env)
+        job_id = restored.json()["job_id"]
+        downloaded = await client.get(f"/api/jobs/{job_id}/result", headers=a)
+        with zipfile.ZipFile(io.BytesIO(downloaded.content)) as archive:
+            assert archive.read("original.docx") == source
+        assert (await client.get(f"/api/jobs/{job_id}/result", headers=b)).status_code == 404
+    assert "Иван Петров" not in caplog.text
+    assert "synthetic-private.docx" not in caplog.text
+    assert keys.content.decode() not in caplog.text
+
+
+async def test_no_matches_explicit_confirmation_and_ttl(office_env):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        owner = await session(client, "no-matches")
+        document = await upload(client, owner, office_env, supported_docx("Контрольный текст."))
+        path = f"/api/office/documents/{document['id']}"
+        assert not document["review"]["proposals"]
+        assert (await client.post(path + "/confirm", json={"revision": 1}, headers=owner)).status_code == 202
+        drain(office_env)
+        assert (await client.get(path, headers=owner)).json()["state"] == "error"
+        edited = await client.patch(path, json={"revision": 1, "decisions": []}, headers=owner)
+        assert edited.status_code == 200
+        response = await client.post(path + "/confirm", json={"revision": 2, "allow_no_matches": True}, headers=owner)
+        assert response.status_code == 202
+        drain(office_env)
+        assert (await client.get(path, headers=owner)).json()["state"] == "confirmed"
+        with dependencies.office_repository().engine.begin() as conn:
+            conn.execute(update(office_reviews).values(expires_at=func.clock_timestamp() - text("interval '1 second'")))
+        assert (await client.get(path + "/keys", headers=owner)).status_code == 404
+        service.sweep()
+        assert not dependencies.office_store().directory(document["id"]).exists()
+
+
+async def test_batch_reload_dedup_selection_and_delete(office_env):
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w") as archive:
+        archive.writestr("one.docx", supported_docx())
+        archive.writestr("two.docx", supported_docx("Договор. Пётр Сидоров."))
+        archive.writestr("bad.docx", b"broken")
+        archive.writestr(".DS_Store", b"metadata")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        a, b = await session(client, "batch-a"), await session(client, "batch-b")
+        uploaded = await client.post(
+            "/api/office/batches",
+            files={"file": ("private.zip", output.getvalue())},
+            data={"selected_types": '["person"]'},
+            headers=a,
+        )
+        assert uploaded.status_code == 202
+        path = f"/api/office/batches/{uploaded.json()['id']}"
+        drain(office_env)
+        state = (await client.get(path, headers=a)).json()
+        assert len(state["entries"]) == 4
+        child = state["entries"][0]["document_id"]
+        assert (await client.get(path, headers=b)).status_code == 404
+        assert (await client.get(path + "/result", headers=a)).status_code == 409
+        assert (await client.post(path + "/start", json={"documents": [child, child]}, headers=a)).status_code == 409
+        for _ in range(2):
+            assert (await client.post(path + "/start", json={"documents": [child]}, headers=a)).status_code == 202
+        drain(office_env)
+        document = (await client.get(f"/api/office/documents/{child}", headers=a)).json()
+        await accept_and_confirm(client, a, office_env, document)
+        result = await client.get(path + "/result", headers=a)
+        assert result.status_code == 200
+        with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
+            assert archive.namelist() == ["document-001.docx"]
+            assert not archive.comment
+        assert len((await client.get("/api/office/batches", headers=a)).json()["batches"]) == 1
+        assert (await client.delete(path, headers=a)).status_code == 200
+        assert (await client.get(path, headers=a)).status_code == 404
+        assert (await client.get(f"/api/office/documents/{child}", headers=a)).status_code == 404
+
+
+@pytest.mark.parametrize("endpoint", ["documents", "batches", "restore-original"])
+async def test_duplicate_and_extra_multipart_fields_refused(office_env, endpoint):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        owner = await session(client, "multipart-owner")
+        for fields in [
+            [("file", ("a.docx", b"a")), ("file", ("b.docx", b"b"))],
+            [("file", ("a.docx", b"a")), ("unexpected", (None, "PRIVATE_CANARY"))],
+        ]:
+            response = await client.post(f"/api/office/{endpoint}", files=fields, headers=owner)
+            assert response.status_code == 422
+            assert response.json()["code"] == "invalid_multipart"
+            assert "PRIVATE_CANARY" not in response.text
+
+
+@pytest.mark.parametrize("damaged", [b"{}", b"not a key", b'{"header":{"format":"foreign"}}'])
+async def test_bad_key_publishes_no_partial_original(office_env, damaged):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        owner = await session(client, "bad-key-owner")
+        response = await client.post(
+            "/api/office/restore-original",
+            files={"file": ("masked.docx", b"synthetic"), "keys": ("key.yaml", damaged)},
+            headers=owner,
+        )
+        assert response.status_code == 202
+        drain(office_env)
+        identifier = response.json()["job_id"]
+        job = (await client.get(f"/api/jobs/{identifier}", headers=owner)).json()
+        assert job["status"] == "failed"
+        assert job["error_code"] == "invalid_keys"
+        assert (await client.get(f"/api/jobs/{identifier}/result", headers=owner)).status_code != 200
+        assert not job_deps.artifact_store().path_for(identifier, "result").exists()
+
+
+async def test_delete_waits_for_active_claim_then_sweep_cleans(office_env):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        owner = await session(client, "cancel-owner")
+        response = await client.post(
+            "/api/office/documents", files={"file": ("synthetic.docx", supported_docx())}, headers=owner
+        )
+        identifier = response.json()["id"]
+        pair = job_deps.job_repository().claim_with_owner(lease_seconds=30, concurrency=2)
+        assert pair is not None
+        job, claim = pair
+        deleted = await client.delete(f"/api/office/documents/{identifier}", headers=owner)
+        assert deleted.json() == {"deleted": False, "deletion_pending": True}
+        assert (await client.get(f"/api/office/documents/{identifier}", headers=owner)).status_code == 404
+        assert job_deps.job_repository().get(job.id).status == "cancelling"
+        assert dependencies.office_store().directory(identifier).exists()
+        worker = Worker(office_env, job_deps.job_repository(), job_deps.artifact_store())
+        try:
+            worker.run_one(job.id, claim)
+        finally:
+            worker._pool.shutdown(wait=True)
+        service.sweep()
+        assert job_deps.job_repository().get(job.id).status == "cancelled"
+        assert not dependencies.office_store().directory(identifier).exists()
+
+
+async def test_office_claim_is_serial_but_does_not_block_ordinary_jobs(office_env):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        owner = await session(client, "serial-owner")
+        for _ in range(2):
+            assert (
+                await client.post(
+                    "/api/office/documents", files={"file": ("synthetic.docx", supported_docx())}, headers=owner
+                )
+            ).status_code == 202
+        repo = job_deps.job_repository()
+        first = repo.claim_with_owner(lease_seconds=30, concurrency=3)
+        assert first is not None
+        assert repo.claim_with_owner(lease_seconds=30, concurrency=3) is None
+        normal = await client.post("/api/jobs", data={"kind": "mask_text", "text": "Учебный текст"}, headers=owner)
+        assert normal.status_code == 202
+        second = repo.claim_with_owner(lease_seconds=30, concurrency=3)
+        assert second is not None
+        assert second[0].kind == "mask_text"
+        repo.request_cancel(first[0].id)
+        assert repo.claim_with_owner(lease_seconds=30, concurrency=3) is None
+        repo.acknowledge_cancel(first[0].id, first[1])
+        third = repo.claim_with_owner(lease_seconds=30, concurrency=3)
+        assert third is not None
+        assert third[0].kind == "office_review"
+
+
+async def test_worker_lost_during_cancel_does_not_deadlock_office_lane(office_env):
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        owner = await session(client, "cancel-lost-worker")
+        for _ in range(2):
+            assert (
+                await client.post(
+                    "/api/office/documents", files={"file": ("synthetic.docx", supported_docx())}, headers=owner
+                )
+            ).status_code == 202
+        repo = job_deps.job_repository()
+        old = repo.claim_with_owner(lease_seconds=30, concurrency=2)
+        assert old is not None
+        repo.request_cancel(old[0].id)
+        assert repo.claim_with_owner(lease_seconds=30, concurrency=2) is None
+        with repo.engine.begin() as conn:
+            conn.execute(
+                update(job_rows)
+                .where(job_rows.c.id == uuid.UUID(old[0].id))
+                .values(lease_until=func.clock_timestamp() - text("interval '1 second'"))
+            )
+        current = repo.claim_with_owner(lease_seconds=30, concurrency=2)
+        assert current is not None
+        assert current[0].id != old[0].id
+        assert repo.get(old[0].id).status == "cancelled"
+        with pytest.raises(IllegalTransitionError, match="live owned lease"):
+            repo.succeed(old[0].id, "result", ttl_seconds=3600, claim=old[1])

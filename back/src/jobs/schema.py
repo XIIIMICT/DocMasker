@@ -35,6 +35,10 @@ KINDS = (
     "review_pdf_docx",
     "apply_pdf",
     "restore_pdf",
+    "office_review",
+    "office_confirm",
+    "restore_original",
+    "office_batch",
 )
 
 #: Allowed transitions (brief §3.2). Enforced centrally by the repository;
@@ -120,4 +124,49 @@ auth_sessions: Table = sa.Table(
     sa.CheckConstraint("role IN ('operator','admin')", name="ck_auth_sessions_role"),
     sa.Index("ix_auth_sessions_expiry", "expires_at"),
     sa.Index("ix_auth_sessions_created", "created_at"),
+)
+
+# Exact-original reviews contain only hashes, opaque IDs and state. Decisions,
+# filenames, source text and encrypted recovery capsules live in private files.
+office_reviews: Table = sa.Table(
+    "office_reviews",
+    metadata,
+    sa.Column("id", sa.Uuid(), primary_key=True),
+    sa.Column("owner_id", sa.Text(), nullable=False),
+    sa.Column("kind", sa.Text(), nullable=False),
+    sa.Column("state", sa.Text(), nullable=False, server_default="found"),
+    sa.Column("revision", sa.Integer(), nullable=False, server_default="1"),
+    sa.Column("source_sha256", sa.Text(), nullable=False),
+    sa.Column("normalized_sha256", sa.Text()),
+    sa.Column("decisions_sha256", sa.Text()),
+    sa.Column("engine_version", sa.Text()),
+    sa.Column("converter_version", sa.Text()),
+    sa.Column("operation_token", sa.Uuid()),
+    sa.Column("review_job_id", sa.Uuid()),
+    sa.Column("confirm_job_id", sa.Uuid()),
+    sa.Column("confirmed_revision", sa.Integer()),
+    sa.Column("result_sha256", sa.Text()),
+    sa.Column("error_code", sa.Text()),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("deleted_at", sa.DateTime(timezone=True)),
+    sa.CheckConstraint("kind IN ('docx','xlsx','rtf','xlsm','pdf')", name="ck_office_review_kind"),
+    sa.CheckConstraint(
+        "state IN ('found','queued','processing','read','ready','confirmed','error','skipped','cancelled')",
+        name="ck_office_review_state",
+    ),
+    sa.Index("ix_office_reviews_owner", "owner_id"),
+    sa.Index("ix_office_reviews_expiry", "expires_at"),
+)
+
+office_batches: Table = sa.Table(
+    "office_batches",
+    metadata,
+    sa.Column("id", sa.Uuid(), primary_key=True),
+    sa.Column("owner_id", sa.Text(), nullable=False),
+    sa.Column("job_id", sa.Uuid()),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
+    sa.Column("deleted_at", sa.DateTime(timezone=True)),
+    sa.Index("ix_office_batches_owner", "owner_id"),
 )

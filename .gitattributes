@@ -8,5 +8,6 @@
 *.jpeg binary
 *.jpg binary
 *.png binary
+front/e2e/fixtures/*.pdf binary
 *.ico binary
 *.woff2 binary

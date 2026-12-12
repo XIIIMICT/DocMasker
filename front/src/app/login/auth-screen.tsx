@@ -4,7 +4,11 @@ import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
 
 function moscowIsDaylight(date: Date): boolean {
-    const day = Math.floor((Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) - Date.UTC(date.getFullYear(), 0, 0)) / 86400000);
+    const day = Math.floor(
+        (Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) -
+            Date.UTC(date.getFullYear(), 0, 0)) /
+            86400000,
+    );
     const seasonal = Math.sin(((day - 80) / 365) * Math.PI * 2);
     const sunrise = 7 - seasonal * 2.2;
     const sunset = 17 + seasonal * 2.2;
@@ -22,5 +26,9 @@ export function AuthScreen({ children }: { children: ReactNode }) {
         return () => window.clearInterval(timer);
     }, []);
 
-    return <main className={`auth-screen ${daylight ? "auth-screen--day" : "auth-screen--night"}`}>{children}</main>;
+    return (
+        <main className={`auth-screen ${daylight ? "auth-screen--day" : "auth-screen--night"}`}>
+            {children}
+        </main>
+    );
 }

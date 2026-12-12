@@ -1,0 +1,101 @@
+# Optional, explicitly selected overlay. All application flags remain off.
+# docker compose -f compose.yaml -f infra/compose.office.yaml ...
+x-office-env: &office-env
+  OFFICE_CONFIRMATION: ${OFFICE_CONFIRMATION:-false}
+  ORIGINAL_RECOVERY: ${ORIGINAL_RECOVERY:-false}
+  OFFICE_BATCH: ${OFFICE_BATCH:-false}
+  RTF_IMPORT: ${RTF_IMPORT:-false}
+  XLSM_IMPORT: ${XLSM_IMPORT:-false}
+  OFFICE_RUNNER_SOCKET: /office-work/runner.sock
+  ORIGINAL_RECOVERY_KEY_FILE: /office-keys/master.json
+  ORIGINAL_RECOVERY_BACKUP_FILE: /office-backup/master.json
+  OFFICE_JOB_SECONDS: ${OFFICE_JOB_SECONDS:-120}
+  OFFICE_JOB_MEMORY_MB: ${OFFICE_JOB_MEMORY_MB:-1024}
+  OFFICE_JOB_CPU_SECONDS: ${OFFICE_JOB_CPU_SECONDS:-60}
+  OFFICE_JOB_DISK_MB: ${OFFICE_JOB_DISK_MB:-256}
+
+x-key-mounts: &key-mounts
+  - office-work:/office-work
+  - office-keys:/office-keys:ro
+  - office-backup:/office-backup:ro
+
+services:
+  front:
+    build:
+      args:
+        NEXT_PUBLIC_RTF_IMPORT: ${NEXT_PUBLIC_RTF_IMPORT:-false}
+        NEXT_PUBLIC_XLSM_IMPORT: ${NEXT_PUBLIC_XLSM_IMPORT:-false}
+  front-dev:
+    environment:
+      NEXT_PUBLIC_RTF_IMPORT: ${NEXT_PUBLIC_RTF_IMPORT:-false}
+      NEXT_PUBLIC_XLSM_IMPORT: ${NEXT_PUBLIC_XLSM_IMPORT:-false}
+  office-runner:
+    profiles: [prod, dev, office-init]
+    build:
+      context: .
+      dockerfile: infra/Dockerfile.office
+    image: kashtanka-office-runner:local
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 1536m
+    cpus: 2
+    restart: unless-stopped
+    volumes:
+      - office-work:/office-work
+    healthcheck:
+      test: [CMD, /app/.venv/bin/python, -c, "import pathlib,stat; assert stat.S_ISSOCK(pathlib.Path('/office-work/runner.sock').stat().st_mode)"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+
+  office-key-init:
+    profiles: [office-init]
+    image: kashtanka-office-runner:local
+    network_mode: none
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 16
+    mem_limit: 256m
+    entrypoint: [/app/.venv/bin/python, -m, src.office.key_admin]
+    command: [--primary, /office-keys/master.json, --backup, /office-backup/master.json]
+    volumes:
+      - office-keys:/office-keys
+      - office-backup:/office-backup
+
+  back:
+    user: "100:101"
+    environment: *office-env
+    volumes: *key-mounts
+    depends_on:
+      office-runner:
+        condition: service_healthy
+  worker:
+    user: "100:101"
+    environment: *office-env
+    volumes: *key-mounts
+    depends_on:
+      office-runner:
+        condition: service_healthy
+  back-dev:
+    user: "100:101"
+    environment: *office-env
+    volumes: *key-mounts
+    depends_on:
+      office-runner:
+        condition: service_healthy
+  worker-dev:
+    user: "100:101"
+    environment: *office-env
+    volumes: *key-mounts
+    depends_on:
+      office-runner:
+        condition: service_healthy
+
+volumes:
+  office-work:
+  office-keys:
+  office-backup:
