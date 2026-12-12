@@ -47,7 +47,7 @@ RTF-пути не вызывает старый обработчик. Отзыв
 `masking/rtf_input.py` classifies groups in context. A group starting with ordinary
 formatting inherits its text destination; it is not automatically an unknown
 destination. Scalar settings and destination controls remain distinct. Only the closed Stage 2 layer grammar below
-may consume protected text. Unknown starred destinations, all fields, images,
+may consume protected text. Unknown starred destinations, all fields, unsupported media,
 binary/object payloads and unrecognized revision or hidden controls are refused.
 The Word theme and font compatibility exceptions are bounded, whole-group matches in
 `_default_end`. At document depth only, two reviewed theme archives and one
@@ -159,9 +159,28 @@ layers. Ordinary documents without complex controls retain the simple path.
 
 ### Stage 3 boundary
 
-Only the decoded RGB protocol for a future local OCR adapter is reserved.
-Images stay blocked. OLE, macros, dynamic fields and binary streams remain
-permanently blocked and must never be passed to OCR.
+The body accepts a closed subset of hex \pict groups, optionally inside
+{\*\shppict ...}. Only 8-bit noninterlaced grayscale/RGB PNG (IHDR, IDAT,
+IEND with CRC and bounded scanline expansion) and single-scan baseline
+grayscale/RGB JPEG with optional plain JFIF are supported. Alpha, EXIF,
+progressive scans, alternate nonshppict, arbitrary nested groups and binary
+streams are refused. Bounds are four images, 2 MiB compressed per image,
+4096 per side, 4 million pixels each and 8 million pixels per document.
+RTF display dimensions do not control allocation.
+
+The isolated Office child finishes admission, independent field scanning and
+inventory before any decoder or OCR call. RasterOCR receives only RGB bytes
+and dimensions. The local PDF Tesseract helper runs with rus+eng, PSM 6 and
+an eight-second timeout per picture in the private job workspace. Any failure
+aborts conversion. Recognized words are ephemeral and capped at 32768
+characters per picture. Neither recognized text nor pixels enter LibreOffice,
+logs, review proposals or exported DOCX. Each picture is unconditionally
+replaced with [RTF_IMAGE_N], including when OCR finds nothing. Selective blur and region-based redaction are not implemented.
+The entire image is removed to prevent disclosure of any pixels, including
+identifiers missed by OCR. CI builds the Office image on Linux x86_64 and
+checks both language packs using synthetic RGB in a networkless container. Exact recovery uses the unchanged encrypted original capsule.
+OLE, macros, dynamic fields and binary streams remain permanently blocked.
+See back/tests/test_rtf_stage3.py.
 
 Known footnote separator destinations are inventoried separately. Only recognized
 formatting and anchoring controls are admitted, without text or unexpected groups.

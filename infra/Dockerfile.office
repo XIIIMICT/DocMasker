@@ -26,6 +26,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0t64
     && /opt/libreoffice26.8/program/soffice.bin --version
 
 FROM office-converter AS office-base
+RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus tesseract-ocr-eng && rm -rf /var/lib/apt/lists/*
 COPY back/src/ ./src/
 COPY back/config/masking/ ./config/masking/
 RUN mkdir -p /office-work /app/jobs /office-keys /office-backup && chown 100:101 /office-work /app/jobs /office-keys /office-backup

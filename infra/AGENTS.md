@@ -155,3 +155,8 @@ Migration 0007 and shared bridge/provider configuration are required before
 serving documents. CI temporary entry uses explicit synthetic-only credentials;
 never reuse them in deployment. Docker contexts exclude dotenv secrets. Migration,
 retention and remaining sandbox/TLS risks are canonical in `docs/SECURITY.md`.
+
+The Office image needs local rus+eng Tesseract for Stage 3 inline RTF
+rasters. Keep the amd64 Office image and bilingual OCR check required in CI.
+Test with the no-network, read-only Office runner and a private
+job workspace. Never enable a host OCR fallback. See docs/RTF_POLICY.md.

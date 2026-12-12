@@ -1,4 +1,4 @@
-"""RTF structural types, bounded private layers and deferred OCR boundary."""
+"""RTF structural types, bounded private layers and RGB-only OCR boundary."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from typing import Literal, Protocol
 
 from src.masking.rtf_metadata import scalar
 
-# No OLE or linked-object adapter exists, including for the future OCR phase.
+# No OLE or linked-object adapter exists, including during OCR.
 PERMANENTLY_BLOCKED = frozenset(
     {
         "object",
@@ -55,7 +55,7 @@ class TextLayer:
 
 class RasterOCR(Protocol):
     """
-    Future adapter to the local PDF OCR worker after bounded raster decoding.
+    Adapter to the local PDF OCR module after bounded raster decoding.
 
     No file paths, URLs, embedded streams or OLE objects may cross this boundary.
     """

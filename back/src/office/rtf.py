@@ -18,7 +18,6 @@ from src.masking.rtf_input import (
     RtfInputLimits,
     _word,
     prepare_document,
-    prepared_rtf,
     scan_rtf_for_external_fields,
     validate_rtf_input,
 )
@@ -539,7 +538,15 @@ def convert(data: bytes, workspace: Path) -> bytes:
     if not CONVERTER.is_file():
         fail("converter_unavailable")
     input_path, output_path = workspace / "source.rtf", workspace / "converted"
-    input_path.write_bytes(prepared_rtf(data))
+    document = prepare_document(data, RtfInputLimits())
+    if document.pictures:
+        from src.office.rtf_raster import LocalOCR, inspect_pictures  # noqa: PLC0415 - load native libraries only for raster jobs
+
+        try:
+            inspect_pictures(document.pictures, LocalOCR())
+        except Exception:  # noqa: BLE001 - normalize codec and OCR failures
+            fail()
+    input_path.write_bytes(document.data)
     output_path.mkdir(mode=0o700)
     profile = workspace / "converter-profile"
     profile.mkdir(mode=0o700)

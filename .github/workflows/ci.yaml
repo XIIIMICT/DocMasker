@@ -123,6 +123,35 @@ jobs:
           path: front/coverage
           retention-days: 7
 
+  office:
+    name: Office image and local OCR (x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - name: Build Office runner
+        run: docker build --platform linux/amd64 -f infra/Dockerfile.office -t dm-office:ci .
+      - name: Recognize synthetic RGB with both local language packs
+        run: |
+          docker run --rm -i --network none --read-only --cap-drop ALL \
+            --security-opt no-new-privileges --pids-limit 64 --memory 1536m --cpus 2 \
+            --tmpfs /office-work:rw,noexec,nosuid,nodev,size=64m,uid=100,gid=101,mode=0700 \
+            -e TMPDIR=/office-work --entrypoint /app/.venv/bin/python dm-office:ci - <<'PY'
+          import os, platform, subprocess
+          from PIL import Image, ImageDraw, ImageFont
+          from src.office.rtf_raster import LocalOCR
+
+          assert platform.machine() == "x86_64" and os.getuid() != 0
+          languages = subprocess.check_output(["tesseract", "--list-langs"], text=True)
+          assert {"rus", "eng"} <= set(languages.splitlines())
+          font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 52)
+          for phrase in ("Иван Петров", "Document Review"):
+              image = Image.new("RGB", (850, 120), "white")
+              ImageDraw.Draw(image).text((24, 20), phrase, fill="black", font=font)
+              layers = LocalOCR().recognize(rgb=image.tobytes(), width=image.width, height=image.height)
+              assert " ".join(layer.text for layer in layers) == phrase
+          PY
+
   production:
     name: Production images and browser smoke
     needs: [config, back, front]
@@ -210,7 +239,7 @@ jobs:
   required:
     name: CI required
     if: always()
-    needs: [config, back, front, production]
+    needs: [config, back, front, office, production]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:

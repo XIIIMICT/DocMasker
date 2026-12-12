@@ -15,6 +15,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
+from src.masking import rtf_picture
 from src.masking.rtf_extensions import DEFERRED_MEDIA, DEFERRED_TEXT, NEST, PERMANENTLY_BLOCKED, private_layer
 from src.masking.rtf_metadata import Property, empty_datastore, read_properties
 
@@ -608,6 +609,7 @@ def validate_rtf_input(data: bytes, limits: RtfInputLimits = RtfInputLimits()) -
 class PreparedDocument:
     data: bytes = field(repr=False)
     properties: tuple[Property, ...] = field(repr=False)
+    pictures: tuple[rtf_picture.Picture, ...] = field(default=(), repr=False)
 
 
 def prepared_rtf(data: bytes, limits: RtfInputLimits = RtfInputLimits()) -> bytes:
@@ -631,6 +633,7 @@ def prepare_document(data: bytes, limits: RtfInputLimits = RtfInputLimits()) -> 
     properties: tuple[Property, ...] = ()
     codec = "cp1252"
     tracking = False
+    pictures: list[rtf_picture.Picture] = []
     layer_count = 0
     groups = [_Group(0, "body")]
     index, tokens = 1, 1
@@ -643,6 +646,22 @@ def prepare_document(data: bytes, limits: RtfInputLimits = RtfInputLimits()) -> 
         if group.destination == "body" and (
             token == 123 or (not group.fallback and data.startswith((rb"\v", rb"\webhidden"), index))
         ):
+            if data.startswith((rtf_picture.PREFIX, rtf_picture.WRAPPER), index):
+                if (
+                    len(pictures) >= 4
+                    or len(groups) + 1 + data.startswith(rtf_picture.WRAPPER, index) > limits.max_depth
+                ):
+                    raise _too_large()
+                try:
+                    picture, end = rtf_picture.extract(data, index)
+                except ValueError:
+                    raise _unsupported() from None
+                pictures.append(picture)
+                output.extend(data[copied:index])
+                output.extend(f"{{[RTF_IMAGE_{len(pictures)}]}}".encode("ascii"))
+                group.fallback = 0
+                copied = index = end
+                continue
             try:
                 layer = private_layer(data, index, codec, group.uc, tracking)
             except ValueError:
@@ -728,7 +747,7 @@ def prepare_document(data: bytes, limits: RtfInputLimits = RtfInputLimits()) -> 
             if not groups:
                 if data[index:].strip(_WHITESPACE):
                     raise _malformed()
-                return PreparedDocument(bytes(output) + data[copied:] if copied else data, properties)
+                return PreparedDocument(bytes(output) + data[copied:] if copied else data, properties, tuple(pictures))
             continue
         if token != ord("\\"):
             if token < 32 and token not in _WHITESPACE:

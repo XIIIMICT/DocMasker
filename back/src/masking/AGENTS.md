@@ -235,3 +235,8 @@ insertions and deletions. Do not copy their values to logs, preview or review
 proposals. Reject ambiguous ranges. Compare both table geometry and cell text
 in `office/rtf_tables.py`. Preserve the exact encrypted original, and test the
 intermediate DOCX as well as export and recovery. See `docs/RTF_POLICY.md`.
+
+RTF inline rasters use the closed Stage 3 grammar in rtf_picture.py.
+Never decode in admission. Only the isolated Office child may run RGB OCR
+after the whole document passes both barriers. Keep the opaque projection
+independent of recognition confidence. See docs/RTF_POLICY.md.
