@@ -16,7 +16,9 @@ Unknown, opaque and active content is refused without partial output.
 | Проверенный минимальный экспорт LibreOffice, текстовый экспорт Apple | Да; это не гарантия совместимости со всеми версиями редактора |
 | Две проверенные темы Word, одна проверенная схема цветов и пустой `datastore` | Да, только при точном соответствии описанному ниже профилю |
 | Другие темы, непустой `datastore`, картинки/OLE/binary | Нет, фиксированный отказ без частичного результата |
-| Поля, ревизии, скрытый текст, несогласованные альтернативы и связанные свойства | Нет; сохраните поддерживаемую копию в DOCX |
+| Объединения по горизонтали или вертикали, вложенная таблица второго уровня | Да, для проверяемой прямоугольной сетки в основном тексте |
+| Скрытый текст, вставки, удаления и комментарии | Простые группы заменяются метками целиком до конвертации. Остальные получают отказ |
+| Поля, непривязанные диапазоны, несогласованные альтернативы и связанные свойства | Нет. Сохраните поддерживаемую копию в DOCX |
 | Произвольный обычный Word-RTF | Не гарантируется: Word часто добавляет неподдерживаемые служебные группы |
 
 Проверенный Microsoft Word для macOS 16.112.1 при обычном сохранении в RTF
@@ -44,9 +46,9 @@ RTF-пути не вызывает старый обработчик. Отзыв
 
 `masking/rtf_input.py` classifies groups in context. A group starting with ordinary
 formatting inherits its text destination; it is not automatically an unknown
-destination. Scalar settings and destination controls remain distinct. Recognized
-revision settings do not authorize actual revisions. Unknown starred destinations,
-all fields, images, binary/object payloads, revisions and hidden content are refused.
+destination. Scalar settings and destination controls remain distinct. Only the closed Stage 2 layer grammar below
+may consume protected text. Unknown starred destinations, all fields, images,
+binary/object payloads and unrecognized revision or hidden controls are refused.
 The Word theme and font compatibility exceptions are bounded, whole-group matches in
 `_default_end`. At document depth only, two reviewed theme archives and one
 color mapping are identified by SHA-256 of decoded hex. An empty datastore or a proven empty XML envelope
@@ -123,18 +125,48 @@ children, text, namespaces, declarations, entities or external references.
 Anything else is treated as potentially private and refused before conversion.
 OLE-flattened stores are never opened. Tests are in `test_rtf_stage1.py`.
 
-### Deferred extensions
+### Stage 2 structural and private layers
 
-`rtf_extensions.py` reserves coordinates and spans for nested tables, separate
-text layers for revisions, hidden runs and annotations, and a decoded RGB-only
-protocol for a future local PDF OCR adapter. These types grant no admission.
-Keep OLE permanently blocked. Never hand raw object streams to the OCR adapter.
+The existing conversion still runs once. Source and converted tables are
+checked independently using `CellSpan` coordinates and `TextLayer` content.
+The complex grid profile supports one top-level body table with stable
+increasing cell boundaries, 128 columns, 1024 rows and up to 4096 outer
+layers. Ordinary documents without complex controls retain the simple path.
 
+- Horizontal `clmgf/clmrg` maps to DOCX gridSpan. Vertical `clvmgf/clvmrg`
+  maps to vMerge with matching widths. Continuations must be empty. Dangling
+  starts, mixed merge controls on one cell, shifted boundaries and silent
+  flattening of a grid refuse the document.
+- An unmerged parent row may contain a rectangular second-level table in
+  each cell. The supported grammar uses `itap2`, `nestcell` and a starred
+  `nesttableprops` containing trowd, itap2, positive cell boundaries and
+  nestrow. Child rows are bound to their parent coordinates and preceding
+  text. The child layer budget is 4096 including prefix records. Merges in
+  child tables and deeper nesting are unsupported.
+- A plain `{\v ...}` or `{\webhidden ...}` group, a matched inline on/off pair
+  and a plain starred `{\*\annotation ...}` in body text are replaced with a
+  fixed type and ordinal. After a single root `revisions` switch, explicit
+  `revised` and `deleted` groups may carry numeric revauth then revdttm.
+  Both insertion and deletion are fully masked. No user decision is needed
+  to remove these values. The exported DOCX is not an accept/reject view.
+- Protected runs use the scalar grammar with bounded Unicode and hex
+  escapes, at most 32 KiB per run and 2048 runs per document. Nested
+  controls, author tables, complex comment ranges, mstart/mstop, unpaired
+  toggles and standalone revision attribution fail closed. Only safe labels
+  enter conversion. Original markup and private values remain recoverable
+  through the authenticated encrypted original in the existing key format.
+  See `back/tests/test_rtf_stage2.py`. Static user property rules are unchanged.
+
+### Stage 3 boundary
+
+Only the decoded RGB protocol for a future local OCR adapter is reserved.
+Images stay blocked. OLE, macros, dynamic fields and binary streams remain
+permanently blocked and must never be passed to OCR.
 
 Known footnote separator destinations are inventoried separately. Only recognized
 formatting and anchoring controls are admitted, without text or unexpected groups.
 An anchor outside its separator destination is refused. Actual footnotes/endnotes
-and merged/nested/header tables are not newly admitted by this contract.
+and tables in headers or footers remain outside this contract.
 
 ## Independent conversion verification
 

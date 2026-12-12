@@ -51,7 +51,7 @@ _PROPERTY = re.compile(
 _CHAR = re.compile(rb"\\u(-?\d{1,5}) ?[?_]|\\'([a-fA-F0-9]{2})|([^\\]++)")
 
 
-def _scalar(raw: bytes, codec: str, uc: int) -> str:
+def scalar(raw: bytes, codec: str, uc: int) -> str:
     pos = 0
     units = bytearray()
     while pos < len(raw):
@@ -83,9 +83,9 @@ def read_properties(raw: bytes, codec: str, uc: int) -> tuple[Property, ...]:
         item = _PROPERTY.match(body)
         if not item or len(props) >= 64:
             raise ValueError
-        name = _scalar(item[1], codec, uc)
+        name = scalar(item[1], codec, uc)
         kind = int(item[2])
-        value = _scalar(item[3], codec, uc)
+        value = scalar(item[3], codec, uc)
         if not name.strip() or name.casefold() in names:
             raise ValueError
         if kind == 3 and (not re.fullmatch(r"-?[0-9]{1,10}", value) or not -(2**31) <= int(value) < 2**31):

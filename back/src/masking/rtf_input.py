@@ -15,7 +15,7 @@ import re
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-from src.masking.rtf_extensions import DEFERRED_MEDIA, DEFERRED_TEXT, PERMANENTLY_BLOCKED
+from src.masking.rtf_extensions import DEFERRED_MEDIA, DEFERRED_TEXT, NEST, PERMANENTLY_BLOCKED, private_layer
 from src.masking.rtf_metadata import Property, empty_datastore, read_properties
 
 if TYPE_CHECKING:
@@ -630,6 +630,8 @@ def prepare_document(data: bytes, limits: RtfInputLimits = RtfInputLimits()) -> 
     seen_defaults: set[bytes] = set()
     properties: tuple[Property, ...] = ()
     codec = "cp1252"
+    tracking = False
+    layer_count = 0
     groups = [_Group(0, "body")]
     index, tokens = 1, 1
     while index < len(data):
@@ -638,10 +640,34 @@ def prepare_document(data: bytes, limits: RtfInputLimits = RtfInputLimits()) -> 
         tokens += 1
         if tokens > limits.max_tokens:
             raise _too_large()
+        if group.destination == "body" and (
+            token == 123 or (not group.fallback and data.startswith((rb"\v", rb"\webhidden"), index))
+        ):
+            try:
+                layer = private_layer(data, index, codec, group.uc, tracking)
+            except ValueError:
+                raise _unsupported() from None
+            if layer:
+                private, end = layer
+                layer_count += 1
+                tokens += end - index
+                if tokens > limits.max_tokens or layer_count > 2048 or len(groups) + 1 > limits.max_depth:
+                    raise _too_large()
+                output.extend(data[copied:index])
+                output.extend(f"{{[RTF_{private.kind.upper()}_{layer_count}]}}".encode("ascii"))
+                group.fallback = 0
+                copied = index = end
+                continue
         if token == ord("{"):
             if group.destination in _EMPTY_ONLY:
                 _refuse(group, "", index, len(groups), "rtf_settings_text")
             group.fallback = 0
+            if group.destination == "body" and (nested := NEST.match(data, index, index + 4096)):
+                tokens += nested.end() - index
+                if tokens > limits.max_tokens or len(groups) + 1 > limits.max_depth:
+                    raise _too_large()
+                index = nested.end()
+                continue
             if data.startswith(rb"{\*\userprops", index):
                 if len(groups) != 1 or b"userprops" in seen_defaults:
                     raise _unsupported()
@@ -756,6 +782,15 @@ def prepare_document(data: bytes, limits: RtfInputLimits = RtfInputLimits()) -> 
             raise _malformed()
         if word in _OPAQUE:
             _refuse(group, word, start, len(groups), "rtf_opaque_payload")
+        if word == "revisions" and not starred and len(groups) == 1 and number in (None, 1) and not tracking:
+            tracking = True
+            output.extend(data[copied:start])
+            output.extend(b"{}")
+            copied = index
+            continue
+        if word == "nestcell" and not starred and group.destination == "body" and number is None:
+            group.first = False
+            continue
         if word in _ACTIVE:
             _refuse(group, word, start, len(groups), "rtf_active_content")
         if (

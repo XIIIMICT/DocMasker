@@ -100,7 +100,7 @@ replace them or change irreversible PDF's default.
 | DOCX body, tables, headers/footers, visible inventoried XML | Existing detector/rewrite, visible proposals and source ranges | Unprocessed content, custom XML/properties, images/objects, fields and external relations refused |
 | Core author / last modified by | Reversible neutral labels and exact original capsule | Empty/missing values are not invented |
 | DOCX comments/revisions/other properties | Existing sanitization is retained, accepted values independently checked in XML containers/attributes | A part that cannot be inventoried/reviewed is refused |
-| RTF | Single section; cp1251, cp1252, UTF-8 and Unicode; paragraphs, simple tables/lists, explicit header/footer variants, admitted info fields | Fields/INCLUDEPICTURE, pictures, objects, revisions, hidden or unknown substantive controls, multiple sections refused before conversion |
+| RTF | Single section; cp1251, cp1252, UTF-8 and Unicode; paragraphs, lists, simple tables and verified Stage 2 grids, header/footer variants, supported metadata and masked private layers | Fields/INCLUDEPICTURE, pictures, objects, ambiguous private layers and multiple sections refused |
 | RTF conversion | Independent source inventory compared to the same DOCX used in preview, detection and confirmation | Text, table-row/cell, list or header/footer mismatch refuses the entire file |
 | XLSM VBA | Inventory before opening; remove VBA part, content type and relationship; output XLSX | Never execute VBA; exact original capsule retains original bytes |
 | XLSX/XLSM values/styles/widths/hidden sheets | Preserve raw unaffected OPC parts; edit only selected cells and metadata | Unreviewable or unsupported content refuses the entire workbook |

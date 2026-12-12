@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import NoReturn
 
 from src.masking.ooxml.package import _secure_parse, etree
+from src.masking.rtf_extensions import NEST, TextLayer
 from src.masking.rtf_input import (
     RtfInputLimits,
     _word,
@@ -24,6 +25,7 @@ from src.masking.rtf_input import (
 from src.office.docx import OfficeContentError, normalize_docx, scan_docx_for_external_links, strict_inventory
 from src.office.libreoffice import ConverterError
 from src.office.libreoffice import convert as convert_with_kit
+from src.office.rtf_tables import MERGE, Grid, docx_grid
 
 CONVERTER = Path("/opt/libreoffice26.8/program/soffice.bin")
 VERSION = "libreoffice-26_8_2_2"
@@ -107,6 +109,7 @@ class Inventory:
     table_rows: list[int]
     list_paragraphs: int
     variants: dict[str, str]
+    grid: tuple[TextLayer, ...] = ()
     separators: dict[str, int] = field(default_factory=dict)
     body_blocks: tuple[tuple[str, tuple[str, ...]], ...] = ()
     variant_paragraphs: dict[str, tuple[str, ...]] = field(default_factory=dict)
@@ -127,6 +130,15 @@ def inventory(data: bytes) -> Inventory:
     list_active = False
     pending = bytearray()
     variant_parts: dict[str, str] = {}
+    grid = Grid() if re.search(rb"\\(?:clm[gr]|clvm[gr]|nestcell|nesttableprops)", data) else None
+    flags: list[str] = []
+    pending_merge = ""
+    inner_values: list[str] = []
+    inner_prefix = ""
+    in_nested = False
+    inner_rows = 0
+    nested_cells: list[str] = []
+    baseline: list[int] = []
     separators: Counter[str] = Counter()
     body_blocks: list[tuple[str, tuple[str, ...]]] = []
     paragraph_text: list[str] = []
@@ -285,8 +297,40 @@ def inventory(data: bytes) -> Inventory:
                 if key in variant_parts:
                     fail()
                 variant_parts[key] = state.part
-            elif word in {"clmgf", "clmrg", "clvmgf", "clvmrg"}:
-                fail()
+            elif word in MERGE:
+                if not grid or not row_active or pending_merge or row_cells or number is not None:
+                    fail()
+                pending_merge = word
+            elif word == "itap" and number not in (0, 1):
+                if not grid or number != 2 or not row_active:
+                    fail()
+                if not in_nested:
+                    if any(flags) or (inner_rows and canonical("".join(cell_text))):
+                        fail()
+                    in_nested = True
+                    if not inner_rows:
+                        inner_prefix = "".join(cell_text)
+                    cell_text.clear()
+            elif word == "nestcell":
+                if not in_nested or len(inner_values) >= 128:
+                    fail()
+                inner_values.append(canonical("".join(cell_text)))
+                cell_text.clear()
+                emit("\t", capture=False)
+            elif word == "nesttableprops":
+                nested = NEST.match(data, index - len(rb"{\*\nesttableprops"))
+                if not grid or not nested or not in_nested or canonical("".join(cell_text)):
+                    fail()
+                coords = [int(x) for x in re.findall(rb"\\cellx([0-9]+)", nested[1])]
+                if len(coords) != len(inner_values) or coords != sorted(set(coords)) or not coords[0]:
+                    fail()
+                grid.nested(len(row_cells), canonical(inner_prefix) if not inner_rows else "", inner_values, inner_rows)
+                nested_cells.extend(inner_values)
+                cell_text.clear()
+                inner_values.clear()
+                inner_rows += 1
+                in_nested = False
+                index = nested.end() - 1
             elif word == "trowd" or (word == "intbl" and not row_active and number != 0):
                 if state.part != "body":
                     fail()
@@ -295,6 +339,7 @@ def inventory(data: bytes) -> Inventory:
                         fail()
                     repeated = []
                     continue
+                flags.clear()
                 boundaries.clear()
                 finish_paragraph()
                 row_active = True
@@ -307,11 +352,19 @@ def inventory(data: bytes) -> Inventory:
                 if repeated is not None:
                     repeated.append(number)
                 else:
+                    if grid and (number <= 0 or (boundaries and number <= boundaries[-1])):
+                        fail()
+                    flags.append(pending_merge)
+                    pending_merge = ""
                     boundaries.append(number)
                     cells += 1
             elif word == "cell":
-                if not row_active or repeated is not None:
+                if not row_active or repeated is not None or in_nested or pending_merge:
                     fail()
+                if inner_rows:
+                    cell_text[:0] = [inner_prefix, " ", " ".join(nested_cells), " "]
+                    nested_cells.clear()
+                    inner_rows = 0
                 row_cells.append(canonical("".join(cell_text)))
                 cell_text.clear()
                 emit("\t", capture=False)
@@ -323,8 +376,15 @@ def inventory(data: bytes) -> Inventory:
                     repeated = None
                 if not row_active or not cells or len(row_cells) != cells or canonical("".join(cell_text)):
                     fail()
-                rows.append(cells)
-                body_blocks.append(("row", tuple(row_cells)))
+                if pending_merge or in_nested or inner_rows:
+                    fail()
+                if grid:
+                    if baseline and baseline != boundaries:
+                        fail()
+                    baseline = boundaries.copy()
+                values = grid.source_row(flags, row_cells) if grid else tuple(row_cells)
+                rows.append(len(values))
+                body_blocks.append(("row", values))
                 row_active = False
                 emit("\n", capture=False)
             elif word in {"ls", "pn"}:
@@ -370,6 +430,7 @@ def inventory(data: bytes) -> Inventory:
         rows,
         list_paragraphs,
         {key: decoded[part] for key, part in variant_parts.items()},
+        grid.finish() if grid else (),
         dict(separators),
         tuple(body_blocks),
         {key: tuple(part_paragraphs.get(part, [])) for key, part in variant_parts.items()},
@@ -411,9 +472,7 @@ def converted_inventory(source: bytes) -> tuple[dict[str, str], list[int], int]:
                 )
                 parts[key] = text
                 if name == "word/document.xml":
-                    for row in root.findall(f".//{{{_W}}}tr"):
-                        if row.find(f".//{{{_W}}}tbl") is not None:
-                            fail()
+                    for row in root.findall(f"{{{_W}}}body/{{{_W}}}tbl/{{{_W}}}tr"):
                         rows.append(len(row.findall(f"{{{_W}}}tc")))
                     lists = len(root.findall(f".//{{{_W}}}p/{{{_W}}}pPr/{{{_W}}}numPr"))
     return parts, rows, lists
@@ -515,11 +574,13 @@ def refuse_external_relationships(source: bytes) -> None:
         fail("external_relationship")
 
 
-def converted_body_blocks(source: bytes) -> tuple[tuple[str, tuple[str, ...]], ...]:
+def converted_body_blocks(source: bytes, grid: tuple[TextLayer, ...] = ()) -> tuple[tuple[str, tuple[str, ...]], ...]:
     with zipfile.ZipFile(io.BytesIO(source)) as archive:
         root = _secure_parse(archive.read("word/document.xml"))
     body = root.find(f"{{{_W}}}body")
     if body is None:
+        fail("conversion_mismatch")
+    if grid and docx_grid(body, _paragraph_text, canonical) != grid:
         fail("conversion_mismatch")
     blocks = []
     for node in body:
@@ -531,7 +592,7 @@ def converted_body_blocks(source: bytes) -> tuple[tuple[str, tuple[str, ...]], .
             for row in node.findall(f"{{{_W}}}tr"):
                 values = []
                 for cell in row.findall(f"{{{_W}}}tc"):
-                    if any(
+                    if not grid and any(
                         cell.find(f".//{{{_W}}}{tag}") is not None for tag in ("tbl", "gridSpan", "vMerge", "hMerge")
                     ):
                         fail("conversion_mismatch")
@@ -565,7 +626,7 @@ def _verify_content(expected: Inventory, normalized: bytes) -> None:
         fail("conversion_mismatch")
     if any(b["part"] in {"word/footnotes.xml", "word/endnotes.xml"} for b in blocks):
         fail("conversion_mismatch")
-    if expected.body_blocks != converted_body_blocks(normalized):
+    if expected.body_blocks != converted_body_blocks(normalized, expected.grid):
         fail("conversion_mismatch")
     observed, rows, lists = converted_inventory(normalized)
     variants = header_variants(normalized, observed)
@@ -617,7 +678,12 @@ def verify_conversion_result(expected: Inventory, normalized: bytes) -> Verifica
     except OfficeContentError:
         _verify_content_status = "conversion_mismatch"
     observed, rows, lists = converted_inventory(normalized)
-    blocks = converted_body_blocks(normalized)
+    try:
+        blocks = converted_body_blocks(normalized, expected.grid)
+    except OfficeContentError:
+        if not expected.grid:
+            raise
+        blocks = ()
     left = [b[1][0] for b in expected.body_blocks if b[0] == "paragraph"]
     right = [b[1][0] for b in blocks if b[0] == "paragraph"]
     if max(len(left), len(right)) > 5000:

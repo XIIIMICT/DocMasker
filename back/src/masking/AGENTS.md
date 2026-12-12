@@ -229,3 +229,9 @@ datastore envelopes, paired Unicode projections and bounded static properties.
 Keep active content blocked. The property and alternative grammars are anchored
 at the current offset and capped at 32 KiB. Preserve possessive quantifiers and
 disjoint delimiters when editing these patterns.
+
+Stage 2 replaces bounded private runs before conversion, including complete
+insertions and deletions. Do not copy their values to logs, preview or review
+proposals. Reject ambiguous ranges. Compare both table geometry and cell text
+in `office/rtf_tables.py`. Preserve the exact encrypted original, and test the
+intermediate DOCX as well as export and recovery. See `docs/RTF_POLICY.md`.

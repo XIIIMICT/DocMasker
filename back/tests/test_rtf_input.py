@@ -52,7 +52,7 @@ def test_rejects_bad_envelope(source: bytes) -> None:
         rb"{\pict Placeholder}",
         rb"{\field Placeholder}",
         rb"{\bin0}",
-        rb"{\v Placeholder}",
+        rb"{\v Placeholder{\field PRIVATE}}",
         rb"{\revised Placeholder}",
         rb"{\*\unknownentry Placeholder}",
         rb"{\*\fonttbl Placeholder}",
