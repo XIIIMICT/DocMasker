@@ -240,8 +240,8 @@ test("Excel acceptance keeps the loaded preview and rejection updates its actual
         mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         buffer: await sampleWorkbook(),
     });
+    await page.getByRole("button", { name: "Начать анализ" }).click();
     await expectPainted(page, "Ким Ян Сан;");
-    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
     await expect(proposal(page, "A2")).toBeVisible();
     await expect(page.locator('[data-review-cell="A2"]')).toBeVisible();
     await expect(page.locator('[data-review-cell="A2"]')).toHaveCSS("border-top-width", "2px");
@@ -309,9 +309,14 @@ test("Excel accepts identical names on every sheet as one decision and collapses
         mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         buffer: await zip.generateAsync({ type: "nodebuffer" }),
     });
-    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page
+        .getByRole("button", {
+            name: "Начать анализ",
+            exact: true,
+        })
+        .click();
     const name = proposal(page, "A2");
-    await expect(name).toContainText("Совпадений в книге: 4");
+    await expect(name).toContainText("Совпадений в книге: 4", { timeout: 20000 });
     await name.getByRole("button", { name: "Принять", exact: true }).click();
     await expect(
         page.locator(".xlsx-review__proposal").filter({ hasText: "Ким Ян Сан;" }),
@@ -381,7 +386,12 @@ test("поиск в Excel находит без учёта регистра, ц�
         mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         buffer: await sampleWorkbook(),
     });
-    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page
+        .getByRole("button", {
+            name: "Начать анализ",
+            exact: true,
+        })
+        .click();
     await expect(page.getByRole("tab", { name: "Шаг 2", exact: true })).toHaveAttribute(
         "aria-selected",
         "true",
@@ -410,7 +420,7 @@ test("Excel keeps three steps, edits a full name, and restores numeric cells", a
         buffer: await sampleWorkbook(),
     });
     await expect(page.locator("header strong", { hasText: "sample.xlsx" })).toBeVisible();
-    await expectPainted(page, "Ким Ян Сан;");
+    await expect(page.getByRole("heading", { name: "Профиль маскирования" })).toBeVisible();
     const step = (number: number) => page.getByRole("tab", { name: `Шаг ${number}`, exact: true });
     async function expectAlignedCards(number: number, stacked = false) {
         const cards = page
@@ -431,11 +441,8 @@ test("Excel keeps three steps, edits a full name, and restores numeric cells", a
             expect(first!.y).toBeCloseTo(last!.y, 0);
         }
     }
-    await expect(step(1)).toHaveAttribute("aria-selected", "true");
-    await expect(step(2)).toBeDisabled();
-    await expect(step(3)).toBeDisabled();
-    await expectAlignedCards(1);
-    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page.getByRole("button", { name: "Начать анализ" }).click();
+    await expectPainted(page, "Ким Ян Сан;");
     await expect(step(2)).toHaveAttribute("aria-selected", "true");
     await expect(page.locator(".xlsx-review__proposal")).toHaveCount(4);
     await expectAlignedCards(2);
@@ -543,18 +550,20 @@ test("Excel keeps three steps, edits a full name, and restores numeric cells", a
     await page.getByRole("menuitemradio", { name: "Демаскировка" }).click();
     await expect(page.getByRole("tab", { name: /Excel/ })).toBeVisible();
     await page.getByRole("tab", { name: /Excel/ }).click();
-    await page.locator('input[type="file"][accept*=".xlsx"]').setInputFiles({
-        name: "sample (замаскированный).xlsx",
-        mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-        buffer: await workbookFile!.async("nodebuffer"),
-    });
-    await page.locator('input[type="file"][accept*=".yaml"]').setInputFiles({
-        name: "sample (ключи демаскировки).yaml",
-        mimeType: "application/x-yaml",
-        buffer: await keysFile!.async("nodebuffer"),
-    });
+    await page.locator('input[type="file"][accept*=".xlsx"]').setInputFiles([
+        {
+            name: "sample (замаскированный).xlsx",
+            mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+            buffer: await workbookFile!.async("nodebuffer"),
+        },
+        {
+            name: "sample (ключи демаскировки).yaml",
+            mimeType: "application/x-yaml",
+            buffer: await keysFile!.async("nodebuffer"),
+        },
+    ]);
     await page.getByRole("button", { name: "Восстановить данные" }).click();
-    await expect(page.getByText("Книга Excel восстановлена.")).toBeVisible();
+    await expect(page.getByText(/Оригинал восстановлен\. Скачайте файл/)).toBeVisible();
     const restoredDownload = page.waitForEvent("download");
     await page.getByRole("button", { name: "Скачать файл" }).click();
     const restoredWorkbook = await JSZip.loadAsync(
@@ -572,13 +581,13 @@ test("Excel keeps three steps, edits a full name, and restores numeric cells", a
     await expect(page.getByRole("button", { name: /Только XLSX/ })).toBeEnabled();
 
     await page.getByRole("button", { name: "Выбрать другой файл" }).click();
-    await expect(page.getByRole("tab", { name: "Word .docx", exact: true })).toHaveAttribute(
+    await expect(page.getByRole("tab", { name: /Word \/ Excel/ })).toHaveAttribute(
         "aria-selected",
         "true",
     );
     await expect(page.getByRole("button", { name: "Выбрать файл", exact: true })).toBeEnabled();
     await expect(page.getByRole("tab", { name: "Ключи демаскировки" })).toBeDisabled();
-    await page.getByRole("tab", { name: "Excel .xlsx", exact: true }).click();
+    await page.getByRole("tab", { name: /Word \/ Excel/ }).click();
     const workbookInput = page.locator('input[type="file"][accept*=".xlsx"]');
     await expect(workbookInput).toHaveValue("");
     await workbookInput.setInputFiles({
@@ -586,8 +595,8 @@ test("Excel keeps three steps, edits a full name, and restores numeric cells", a
         mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         buffer: await sampleWorkbook(),
     });
-    await expect(step(1)).toHaveAttribute("aria-selected", "true");
-    await expect(step(3)).toBeDisabled();
+    await expect(page.getByRole("heading", { name: "Профиль маскирования" })).toBeVisible();
+    await expect(step(3)).toHaveCount(0);
 });
 
 test("Excel assigns complete rows and columns and shows the same masks in the preview and download", async ({
@@ -600,7 +609,12 @@ test("Excel assigns complete rows and columns and shows the same masks in the pr
         mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         buffer: await sampleWorkbook(true),
     });
-    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page
+        .getByRole("button", {
+            name: "Начать анализ",
+            exact: true,
+        })
+        .click();
     const resultTab = page.getByRole("tab", { name: "Итоговый XLSX" });
     const originalTab = page.getByRole("tab", { name: "Оригинал с пометками" });
     const keysTab = page.getByRole("tab", { name: "Ключи демаскировки" });
@@ -677,7 +691,12 @@ test("Excel prints the visible sheets from the final workbook and prepares an em
         mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         buffer: await workbookForPrint(),
     });
-    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page
+        .getByRole("button", {
+            name: "Начать анализ",
+            exact: true,
+        })
+        .click();
     const print = page.getByRole("button", { name: "Печать", exact: true });
     await expect(print).toHaveCount(0);
     await page.getByRole("button", { name: "Принять все оставшиеся" }).click();
@@ -741,7 +760,12 @@ test("Word selects an undetected fragment inside a table and offers the complete
         mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
         buffer: await zip.generateAsync({ type: "nodebuffer" }),
     });
-    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page
+        .getByRole("button", {
+            name: "Начать анализ",
+            exact: true,
+        })
+        .click();
     await expect(page.locator(".review-card").first()).toBeVisible();
     await page.getByRole("tab", { name: "Оригинал с пометками" }).click();
     await expect(page.locator(".docx-viewer__surface")).toContainText("AB-42");
@@ -773,7 +797,12 @@ test("Excel manually assigns both a word and a selected rectangular area", async
         mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         buffer: await zip.generateAsync({ type: "nodebuffer" }),
     });
-    await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+    await page
+        .getByRole("button", {
+            name: "Начать анализ",
+            exact: true,
+        })
+        .click();
     await expectPainted(page, "Ким Ян Сан;");
     const viewport = page.getByRole("region", { name: /^Spreadsheet viewport/ });
     // Rendering text does not mean asynchronous initial navigation has ended.

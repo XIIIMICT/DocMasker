@@ -253,9 +253,21 @@ docker compose -f infra/compose.ci.yaml build
 docker compose -f infra/compose.ci.yaml up -d --no-build --wait --wait-timeout 180 back worker front
 docker compose -f infra/compose.ci.yaml exec -T back alembic upgrade head
 docker compose -f infra/compose.ci.yaml restart worker
-E2E_BASE_URL=http://127.0.0.1:15001 bun run --cwd front test:e2e --project=smoke --reporter=list
+AUTH_ACCESS_MODE=temporary AUTH_APP_ORIGIN=http://127.0.0.1:15001 \
+  E2E_BASE_URL=http://127.0.0.1:15001 PDF_PROFILE_FIXTURE="$PWD/front/e2e/fixtures/profile.pdf" \
+  bun run --cwd front test:e2e --project=smoke --project=xlsx-review --reporter=list
 docker compose -f infra/compose.ci.yaml down --volumes --remove-orphans
 ```
+
+Playwright runs on the host. The density checks use a one-page synthetic
+PDF from the checkout when no override is given. This fixture exercises
+layout only. OCR acceptance suites still require their own labelled scans.
+The CI front enables the palette switch. Run the disabled palette gate on
+a separate instance with the feature off. Report conditional skips separately.
+Keep the default serial worker for CI to avoid exhausting the temporary
+login budget. On profile-enabled builds choose attributes before analysis,
+edit them via the profile button and submit the masked file and YAML in
+one picker transaction. Assert the downloaded contents after restoration.
 
 `infra/compose.ci.yaml` never loads the developer's `.env` or volumes; the
 `--volumes` teardown is safe **only** for that isolated CI stack — never run it

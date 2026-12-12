@@ -18,14 +18,18 @@ async function upload(page: Page, kind: Kind) {
     await expect(page.getByRole("checkbox", { name: "Физлица", exact: true })).toBeChecked();
 }
 async function choose(page: Page, titles: string[]) {
-    await page.getByRole("button", { name: "Снять всё", exact: true }).click();
+    await page.getByRole("button", { name: "Снять выбор", exact: true }).click();
     for (const title of titles) await page.getByText(title, { exact: true }).click();
 }
 async function analyze(page: Page, kind: Kind) {
     const response = page.waitForResponse((response) =>
         response.url().endsWith(kind === "docx" ? "/api/review-docx" : "/api/review-xlsx"),
     );
-    await page.getByRole("button", { name: "Начать проверку предложений", exact: true }).click();
+    await page
+        .getByRole("button", {
+            name: /^(Начать анализ|Повторить анализ)$/,
+        })
+        .click();
     const result = await response;
     expect(result.ok()).toBe(true);
     let payload = await result.json();
@@ -62,7 +66,7 @@ for (const kind of ["docx", "xlsx"] as const) {
     }, testInfo) => {
         await upload(page, kind);
         await expect(page.getByRole("checkbox", { name: "Суммы", exact: true })).not.toBeChecked();
-        await page.getByRole("button", { name: "Всё", exact: true }).click();
+        await page.getByRole("button", { name: "Выбрать всё", exact: true }).click();
         await expect(
             page.getByRole("checkbox", { name: "Организации", exact: true }),
         ).toBeChecked();
@@ -71,23 +75,25 @@ for (const kind of ["docx", "xlsx"] as const) {
             await expect(
                 page.getByText("Названия листов Excel не проверяются и не меняются."),
             ).toBeVisible();
-            await expect(
-                page.getByText(
-                    "YAML содержит исходные данные для восстановления. Не передавайте его вместе с замаскированным XLSX",
-                ),
-            ).toBeVisible();
         }
-        await page.getByRole("button", { name: "Персональные данные", exact: true }).click();
+        await page.getByRole("button", { name: "Сбросить к профилю", exact: true }).click();
+        await expect(
+            page.getByRole("checkbox", { name: "Организации", exact: true }),
+        ).toBeChecked();
+        await choose(page, ["Физлица", "Адреса", "СНИЛС", "Паспорт РФ"]);
         await expect(
             page.getByRole("checkbox", { name: "Организации", exact: true }),
         ).not.toBeChecked();
         await expect(page.getByRole("checkbox", { name: "Суммы", exact: true })).not.toBeChecked();
         await choose(page, []);
         await expect(
-            page.getByRole("button", { name: "Начать проверку предложений", exact: true }),
+            page.getByRole("button", {
+                name: "Начать анализ",
+                exact: true,
+            }),
         ).toBeDisabled();
         await expect(
-            page.getByText("Выберите хотя бы один тип, чтобы начать анализ."),
+            page.getByText("Выберите хотя бы один атрибут, чтобы начать анализ."),
         ).toBeVisible();
         await choose(page, ["Физлица", "СНИЛС"]);
         await page.screenshot({
@@ -122,6 +128,13 @@ for (const kind of ["docx", "xlsx"] as const) {
                 name: new RegExp(`^Только ${kind.toUpperCase()}`),
             });
             await expect(documentAction).toBeEnabled();
+            if (kind === "xlsx") {
+                await expect(
+                    page.getByText(
+                        "YAML содержит исходные данные для восстановления. Не передавайте его вместе с замаскированным XLSX",
+                    ),
+                ).toBeVisible();
+            }
             await expect(page.getByLabel("Применённые типы", { exact: true })).toContainText(
                 `${title} — 1`,
             );
@@ -148,7 +161,7 @@ for (const kind of ["docx", "xlsx"] as const) {
                 path: testInfo.outputPath(`variant-${index}.png`),
                 fullPage: true,
             });
-            await page.getByRole("tab", { name: "Шаг 1", exact: true }).click();
+            await page.getByRole("button", { name: "Изменить профиль", exact: true }).click();
             await expect(
                 page.getByRole("checkbox", { name: "Физлица", exact: true }),
             ).toBeVisible();
@@ -204,7 +217,7 @@ for (const kind of ["docx", "xlsx"] as const) {
         await expect(accept).toBeEnabled();
         await accept.click();
         await expect(page.getByRole("tab", { name: "Шаг 1", exact: true })).toBeEnabled();
-        await page.getByRole("tab", { name: "Шаг 1", exact: true }).click();
+        await page.getByRole("button", { name: "Изменить профиль", exact: true }).click();
         await choose(page, ["СНИЛС"]);
         const fresh = await analyze(page, kind);
         expect(fresh.proposals.every((p: { label: string }) => p.label === "snils")).toBe(true);
@@ -230,8 +243,8 @@ for (const kind of ["docx", "xlsx"] as const) {
         page,
     }, testInfo) => {
         await upload(page, kind);
-        await page.getByRole("button", { name: "Всё", exact: true }).click();
-        const picker = page.getByRole("region", { name: "Что маскировать?", exact: true });
+        await page.getByRole("button", { name: "Выбрать всё", exact: true }).click();
+        const picker = page.getByRole("region", { name: "Профиль маскирования", exact: true });
         for (const theme of ["Тёмная", "Светлая"]) {
             await page.setViewportSize({ width: 1440, height: 900 });
             await page.getByRole("tab", { name: theme, exact: true }).click();
@@ -241,7 +254,7 @@ for (const kind of ["docx", "xlsx"] as const) {
                 await expect
                     .poll(() =>
                         picker.evaluate((element) => {
-                            const card = element.closest(".card")!;
+                            const card = element;
                             const bounds = card.getBoundingClientRect();
                             const found: string[] = [];
                             if (element.scrollWidth > element.clientWidth + 1)
@@ -309,16 +322,27 @@ for (const kind of ["docx", "xlsx"] as const) {
         );
         try {
             await page
-                .getByRole("button", { name: "Начать проверку предложений", exact: true })
+                .getByRole("button", {
+                    name: "Начать анализ",
+                    exact: true,
+                })
                 .click();
             await received;
-            await choose(page, ["СНИЛС"]);
+            // While a job runs the profile is locked. Only edit once its result has arrived.
+            const edit = page.getByRole("button", { name: "Изменить профиль", exact: true });
+            await expect(edit).toBeDisabled();
             release();
+            await expect(page.getByRole("tab", { name: "Шаг 2", exact: true })).toHaveAttribute(
+                "aria-selected",
+                "true",
+            );
+            await edit.click();
+            await choose(page, ["СНИЛС"]);
             await expect(page.getByRole("checkbox", { name: "СНИЛС", exact: true })).toBeChecked();
             await expect(
                 page.getByRole("checkbox", { name: "Физлица", exact: true }),
             ).not.toBeChecked();
-            await expect(page.getByRole("tab", { name: "Шаг 2", exact: true })).toBeDisabled();
+            await expect(page.getByRole("button", { name: "Повторить анализ" })).toBeEnabled();
             const payload = await analyze(page, kind);
             expect(payload.analysis.selected_types).toEqual(["snils"]);
             expect(

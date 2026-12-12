@@ -401,8 +401,10 @@ Notes:
   `git status`/`git diff` afterwards and restore foreign files.
 - Unit tests live in `__tests__/` next to the code and run via `bunfig.toml`
   with happy-dom (`src/test-setup.ts`).
-- The Playwright `smoke` project (`playwright.config.ts`, 21 tests in 3 files)
-  targets a running stack; `local.playwright.config.ts` is a local-only helper
+- The Playwright `smoke` and `xlsx-review` projects target a running stack.
+  Use the profile screen and atomic document/YAML picker in both projects.
+  See `docs/TESTING.md` for the synthetic PDF and CI environment.
+  The `local.playwright.config.ts` is a local-only helper
   (not committed). Probe files (`*-probe*`, `probe/`) are excluded from
   discovery and Git. CI lists the spec files explicitly so a renamed
   `rerender-smoke.spec.ts` cannot silently drop out of the suite.

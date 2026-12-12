@@ -134,18 +134,22 @@ for (const example of cases) {
         await page.getByRole("button", { name: /Режим: Маскировка/ }).click();
         await page.getByRole("menuitemradio", { name: "Демаскировка" }).click();
         await page.getByRole("tab", { name: /Excel/ }).click();
-        await page.setInputFiles('input[type="file"][accept*=".xlsx"]', {
-            name: "masked.xlsx",
-            mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            buffer: masked,
-        });
-        await page.setInputFiles('input[type="file"][accept*=".yaml"]', {
-            name: "keys.yaml",
-            mimeType: "application/x-yaml",
-            buffer: keys,
-        });
+        await page.setInputFiles('input[type="file"][accept*=".xlsx"]', [
+            {
+                name: "masked.xlsx",
+                mimeType: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                buffer: masked,
+            },
+            {
+                name: "keys.yaml",
+                mimeType: "application/x-yaml",
+                buffer: keys,
+            },
+        ]);
         await page.getByRole("button", { name: "Восстановить данные" }).click();
-        await expect(page.getByText("Книга Excel восстановлена.")).toBeVisible({ timeout: 30_000 });
+        await expect(page.getByText(/Оригинал восстановлен\. Скачайте файл/)).toBeVisible({
+            timeout: 30_000,
+        });
         const savedRestored = page.waitForEvent("download");
         await page.getByRole("button", { name: "Скачать файл", exact: true }).click();
         const restoredFile = await savedRestored;

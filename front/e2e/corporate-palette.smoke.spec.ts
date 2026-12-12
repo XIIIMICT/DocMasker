@@ -254,7 +254,7 @@ test("corporate button states retain rounded groups and distinct keyboard focus"
     await page.screenshot({ animations: "disabled", path: info.outputPath("pressed.png") });
     await page.mouse.move(1, 1);
     await page.mouse.up();
-    await page.getByRole("button", { name: "Выбрать файл", exact: true }).focus();
+    await page.getByRole("textbox", { name: "Данные для маскировки" }).focus();
     await page.keyboard.press("Tab");
     await expect(primary).toBeFocused();
     expect(await primary.evaluate((el) => getComputedStyle(el).outlineColor)).toBe(

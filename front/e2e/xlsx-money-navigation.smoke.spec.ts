@@ -25,9 +25,14 @@ for (const fixture of ["xlsx-money-simple-cycle.xlsx", "xlsx-money-summary.xlsx"
             mimeType: "application/octet-stream",
             buffer: await readFile(new URL(`./fixtures/${fixture}`, import.meta.url)),
         });
-        await page.getByRole("button", { name: "Снять всё", exact: true }).click();
+        await page.getByRole("button", { name: "Снять выбор", exact: true }).click();
         await page.getByText("Суммы", { exact: true }).click();
-        await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+        await page
+            .getByRole("button", {
+                name: "Начать анализ",
+                exact: true,
+            })
+            .click();
         const cards = page.locator("[data-money-id]");
         await expect(cards.first()).toBeVisible({ timeout: 60000 });
         const details = page.getByLabel("Что будет замаскировано", { exact: true });

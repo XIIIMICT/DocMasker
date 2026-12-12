@@ -38,10 +38,15 @@ for (const kind of ["docx", "xlsx"] as const)
                 mimeType: "application/octet-stream",
                 buffer: await zip.generateAsync({ type: "nodebuffer" }),
             });
-            await page.getByRole("button", { name: "Снять всё", exact: true }).click();
-            await page.getByText("Организации", { exact: true }).click();
+            await page.getByRole("button", { name: "Снять выбор", exact: true }).click();
+            await page.getByRole("checkbox", { name: "Организации", exact: true }).press("Space");
             if (entity !== "Организации") await page.getByText(entity, { exact: true }).click();
-            await page.getByRole("button", { name: "Начать проверку предложений" }).click();
+            await page
+                .getByRole("button", {
+                    name: "Начать анализ",
+                    exact: true,
+                })
+                .click();
             await page
                 .getByRole("button", {
                     name:
