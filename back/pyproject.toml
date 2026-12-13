@@ -3,7 +3,7 @@ name = "docmasker-back"
 version = "0.0.1"
 requires-python = "==3.15.*"
 dependencies = [
-    "fastapi>=0.165.0",
+    "fastapi>=0.166.0",
     "natasha>=1.6.0",
     "phonenumbers>=9.0.44",
     "python-docx>=1.2.0",
