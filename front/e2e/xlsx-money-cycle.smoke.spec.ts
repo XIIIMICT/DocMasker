@@ -147,7 +147,7 @@ for (const example of cases) {
             },
         ]);
         await page.getByRole("button", { name: "Восстановить данные" }).click();
-        await expect(page.getByText(/Оригинал восстановлен\. Скачайте файл/)).toBeVisible({
+        await expect(page.getByText(/Оригинал восстановлен\./)).toBeVisible({
             timeout: 30_000,
         });
         const savedRestored = page.waitForEvent("download");

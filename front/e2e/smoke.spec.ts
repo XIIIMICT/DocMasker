@@ -12,13 +12,7 @@ const SAMPLE_DOCX = fileURLToPath(new URL("./fixtures/sample.docx", import.meta.
 /** The same fixture already masked: `Контакты: [PERSON_1], тел [PHONE_1].` */
 const SAMPLE_MASKED_DOCX = fileURLToPath(new URL("./fixtures/sample-masked.docx", import.meta.url));
 
-test.beforeEach(async ({ context, page }) => {
-    await page.addLocatorHandler(
-        page.getByRole("button", { name: "Закрыть инструкцию" }),
-        async () => {
-            await page.getByRole("button", { name: "Закрыть инструкцию" }).click();
-        },
-    );
+test.beforeEach(async ({ context }) => {
     if (process.env.AUTH_ACCESS_MODE !== "temporary") return;
     const origin = process.env.AUTH_APP_ORIGIN;
     if (!origin) throw new Error("AUTH_APP_ORIGIN is required for temporary local browser checks");
@@ -29,6 +23,18 @@ test.beforeEach(async ({ context, page }) => {
     expect(response.status()).toBe(303);
 });
 
+/** Wait for the client dialog before entering a draft into the hydrated editor. */
+async function dismissIntro(page: Page): Promise<void> {
+    const close = page.getByRole("button", { name: "Закрыть инструкцию", exact: true });
+    await close.click();
+    await expect(close).toBeHidden();
+}
+
+async function openWorkspace(page: Page): Promise<void> {
+    await page.goto("/");
+    await dismissIntro(page);
+}
+
 /** Switch the app mode through the brand dropdown (opens on hover). */
 async function switchMode(page: Page, name: string): Promise<void> {
     await page.getByRole("button", { name: /Режим:/ }).hover();
@@ -36,7 +42,7 @@ async function switchMode(page: Page, name: string): Promise<void> {
 }
 
 test("страница маскирования загружается с обоими полями", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await expect(page.getByText("Маскировщик документов")).toBeVisible();
     await expect(page.getByText("Каштанка", { exact: true })).toBeVisible();
     const brandOrder = await page
@@ -55,7 +61,7 @@ test("страница маскирования загружается с обо
 });
 
 test("чекбокс сумм различим на светлой карточке до выбора", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
     const option = page.getByRole("checkbox", { name: "Суммы", exact: true });
     const control = page
@@ -83,7 +89,7 @@ test("суммы DOCX находятся в тексте и таблице и с
     const additions = `<w:p><w:r><w:t xml:space="preserve">${amountParagraph}</w:t></w:r></w:p>${table}`;
     archive.file("word/document.xml", sourceXml.replace("</w:body>", `${additions}</w:body>`));
 
-    await page.goto("/");
+    await openWorkspace(page);
     await page.setInputFiles('input[type="file"][accept*=".docx"]', {
         name: "synthetic-money-review.docx",
         mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -121,11 +127,10 @@ test("суммы DOCX находятся в тексте и таблице и с
 test("стартовый экран использует инструкцию без Info и раскрывающейся плашки", async ({
     page,
 }, testInfo) => {
-    await page.goto("/");
+    await openWorkspace(page);
     const header = page.getByRole("banner");
     const editor = page.getByRole("textbox", { name: MASK_DATA });
     await editor.fill("Синтетический черновик");
-    await page.removeLocatorHandler(page.getByRole("button", { name: "Закрыть инструкцию" }));
     await expect(header.getByRole("button", { name: "Info", exact: true })).toHaveCount(0);
     await expect(page.getByRole("region", { name: /Сценарий .*маскировки/ })).toHaveCount(0);
     const formats = header.getByRole("tablist", { name: "Формат документа" });
@@ -152,7 +157,7 @@ test("стартовый экран использует инструкцию б
 });
 
 test("заголовок вкладки следует за режимом", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await expect(page).toHaveTitle("Каштанка / Маскировка");
     await switchMode(page, "Демаскировка");
     await expect(page).toHaveTitle("Каштанка / Демаскировка");
@@ -162,15 +167,16 @@ test("заголовок вкладки следует за режимом", asy
 
 test("первая загрузка следует тёмной системной теме", async ({ page }) => {
     await page.emulateMedia({ colorScheme: "dark" });
-    await page.goto("/");
+    await openWorkspace(page);
     await expect(page.locator("html")).toHaveClass(/dark/);
 });
 
 test("последний режим восстанавливается после перезагрузки", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await switchMode(page, "Демаскировка");
     await expect(page).toHaveTitle("Каштанка / Демаскировка");
     await page.reload();
+    await dismissIntro(page);
     // The mode is restored after hydration; its controls belong to demasking.
     await expect(page).toHaveTitle("Каштанка / Демаскировка");
     await expect(page.getByRole("button", { name: "Восстановить данные" })).toBeVisible();
@@ -179,7 +185,7 @@ test("последний режим восстанавливается посл�
 
 test("на мобильной ширине панели не накладываются друг на друга", async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/");
+    await openWorkspace(page);
     // Regression: with 1fr rows the first pane's buttons spilled below its box
     // and landed on the second pane's tab row / «Результат …» label.
     const geometry = await page.evaluate(() => {
@@ -205,7 +211,7 @@ test("на мобильной ширине у подписи ввода маск
     page,
 }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/");
+    await openWorkspace(page);
     // The 2.5rem min-height only centres the input label against the result
     // Tabs on desktop; on mobile the Tabs move below, so it is pure dead space.
     const minHeight = await page
@@ -215,7 +221,7 @@ test("на мобильной ширине у подписи ввода маск
 });
 
 test("вкладки и кнопки видны сразу, ключи недоступны без маскировки", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     const keysTab = page.getByRole("tab", { name: "Ключи демаскировки" });
     await expect(keysTab).toBeVisible();
     await expect(keysTab).toBeDisabled();
@@ -224,7 +230,7 @@ test("вкладки и кнопки видны сразу, ключи недо�
 });
 
 test("текст с PII маскируется через /api/mask", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await page.getByRole("textbox", { name: MASK_DATA }).fill("Иван Петров, тел +7 900 123-45-67");
     await page.getByRole("button", { name: "Замаскировать" }).click();
     // The masked result lands in the result tab, with numbered placeholders.
@@ -268,7 +274,7 @@ test("текст с PII маскируется через /api/mask", async ({ p
 test("ручная корректировка меняет тип сущности и зеркально подсвечивает оригинал", async ({
     page,
 }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await page
         .getByRole("textbox", { name: MASK_DATA })
         .fill("Иван Петров, тел +7 900 123-45-67 приходите.");
@@ -295,7 +301,7 @@ test("ручная корректировка меняет тип сущност
 });
 
 test("клик по плейсхолдеру: тултип, меню и редактор границ", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await page
         .getByRole("textbox", { name: MASK_DATA })
         .fill("Иван Петров, тел +7 900 123-45-67 приходите.");
@@ -333,7 +339,7 @@ test("клик по плейсхолдеру: тултип, меню и реда
 });
 
 test("нет PII — сообщение и неактивные кнопки", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await page.getByRole("textbox", { name: MASK_DATA }).fill("Просто текст без данных.");
     await page.getByRole("button", { name: "Замаскировать" }).click();
     await expect(page.getByRole("textbox", { name: "Результат" })).toHaveValue(
@@ -344,7 +350,7 @@ test("нет PII — сообщение и неактивные кнопки", a
 });
 
 test("демаскировка восстанавливает текст из ключей", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     // First mask a text and read its keys off the result pane.
     await page.getByRole("textbox", { name: MASK_DATA }).fill("Иван Петров, тел +7 900 123-45-67");
     await page.getByRole("button", { name: "Замаскировать" }).click();
@@ -370,7 +376,7 @@ test("демаскировка восстанавливает текст из к
 });
 
 test("состояние каждого режима сохраняется при переключении", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await page.getByRole("textbox", { name: MASK_DATA }).fill("черновик маскировки");
     await switchMode(page, "Демаскировка");
     await page.getByRole("textbox", { name: DEMASK_DATA }).fill("черновик демаскировки");
@@ -385,7 +391,7 @@ test("состояние каждого режима сохраняется пр
 });
 
 test("единая загрузка и восстановление видны сразу", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await switchMode(page, "Демаскировка");
     await expect(
         page.getByRole("button", { name: "Документ и YAML или ZIP-комплект" }),
@@ -401,7 +407,7 @@ test("единая загрузка и восстановление видны �
 });
 
 test("очистка загруженной пары возвращает ввод текста", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await switchMode(page, "Демаскировка");
     await attachMaskedPair(page);
     await expect(page.getByRole("list", { name: "Выбранные файлы" })).toContainText("masked.docx");
@@ -410,7 +416,7 @@ test("очистка загруженной пары возвращает вво
 });
 
 test("выделение в оригинале само открывает меню сущностей у курсора", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
     await page
         .getByRole("button", {
@@ -460,7 +466,7 @@ test("выделение в оригинале само открывает ме�
 });
 
 test("итоговый DOCX в проверке подсвечивает плейсхолдеры только на экране", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
     await page
         .getByRole("button", {
@@ -490,7 +496,7 @@ test("итоговый DOCX в проверке подсвечивает пле�
 });
 
 test("замаскированный превью подсвечивает плейсхолдеры ровно один раз", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
     await page
         .getByRole("button", {
@@ -554,7 +560,7 @@ test("замаскированный превью подсвечивает пл�
 });
 
 test("невалидные ключи помечают поле и блокируют демаскировку", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await switchMode(page, "Демаскировка");
     await page.getByRole("textbox", { name: DEMASK_DATA }).fill("[PERSON_1]");
     await page.getByRole("tab", { name: "Ключи демаскировки" }).click();
@@ -571,7 +577,7 @@ test("невалидные ключи помечают поле и блокир�
 test("очистка данных на маскировке убирает сообщение об отсутствии фрагментов", async ({
     page,
 }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await page.getByRole("textbox", { name: MASK_DATA }).fill("Просто текст без данных.");
     await page.getByRole("button", { name: "Замаскировать" }).click();
     await expect(page.getByRole("textbox", { name: "Результат" })).toHaveValue(
@@ -582,7 +588,7 @@ test("очистка данных на маскировке убирает со�
 });
 
 test("tooltip маскировки показывает уникальные счётчики по типам", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await page
         .getByRole("textbox", { name: MASK_DATA })
         .fill("Иван Петров, Иван Петров, ivan@mail.ru, тел +7 900 123-45-67");
@@ -597,7 +603,7 @@ test("tooltip маскировки показывает уникальные с�
 });
 
 test("tooltip демаскировки перечисляет неприменённые ключи", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await switchMode(page, "Демаскировка");
     await page.getByRole("textbox", { name: DEMASK_DATA }).fill("[PERSON_1] пришёл.");
     await page.getByRole("tab", { name: "Ключи демаскировки" }).click();
@@ -614,7 +620,7 @@ test("tooltip демаскировки перечисляет неприменё
 });
 
 test("демаскировка файла сообщает неприменённые ключи", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await switchMode(page, "Демаскировка");
     await attachMaskedPair(page, "\nОрганизации:\n  - ООО «Рога и копыта»");
     await page.getByRole("button", { name: "Восстановить данные" }).click();
@@ -684,7 +690,7 @@ test("текстовая маскировка через job (202) показы�
         await route.fulfill({ status: 200, contentType: "application/zip", body: resultZip });
     });
 
-    await page.goto("/");
+    await openWorkspace(page);
     await page.getByRole("textbox", { name: MASK_DATA }).fill("Иван Петров");
     await page.getByRole("button", { name: "Замаскировать" }).click();
     await expect(page.getByRole("textbox", { name: "Результат" })).toHaveValue("[PERSON_1]", {
@@ -731,7 +737,7 @@ test("активное задание показывает «Отменить з
         });
     });
 
-    await page.goto("/");
+    await openWorkspace(page);
     await page.getByRole("textbox", { name: MASK_DATA }).fill("Иван Петров");
     await page.getByRole("button", { name: "Замаскировать" }).click();
     const cancel = page.getByRole("button", { name: "Отменить задание" });
@@ -807,7 +813,7 @@ test("результат маскировки файла требует manifest
         });
     });
 
-    await page.goto("/");
+    await openWorkspace(page);
     await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
     await page
         .getByRole("button", {
@@ -850,7 +856,7 @@ test("результат маскировки файла требует manifest
 });
 
 test("DOCX рецензирование применяет только принятые предложения", async ({ page }) => {
-    await page.goto("/");
+    await openWorkspace(page);
     await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
     await page
         .getByRole("button", {
@@ -1034,7 +1040,7 @@ test("выбор другого файла закрывает DOCX во врем
         await route.fulfill({ status: 500, json: { detail: lateError } });
     });
 
-    await page.goto("/");
+    await openWorkspace(page);
     const wordInput = page.locator('input[type="file"][accept*=".docx"]');
     const start = page.getByRole("button", {
         name: "Начать анализ",
@@ -1097,7 +1103,7 @@ test("принятие ФИО распространяется на все од�
             ),
     );
 
-    await page.goto("/");
+    await openWorkspace(page);
     await page.setInputFiles('input[type="file"][accept*=".docx"]', {
         name: "repeated-names.docx",
         mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -1234,7 +1240,7 @@ test("смена типа фрагмента требует ручного по�
         await route.fulfill({ status: 200, contentType: "application/zip", body: resultArchive });
     });
 
-    await page.goto("/");
+    await openWorkspace(page);
     await page.setInputFiles('input[type="file"][accept*=".docx"]', {
         name: "university.docx",
         mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -1343,7 +1349,7 @@ test("поиск по документу находит варианты рег�
         await route.fulfill({ status: 200, contentType: "application/zip", body: resultBytes });
     });
 
-    await page.goto("/");
+    await openWorkspace(page);
     await page.setInputFiles('input[type="file"][accept*=".docx"]', {
         name: "search.docx",
         mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -1389,7 +1395,7 @@ test("изменённые границы ФИО синхронизируютс�
         documentXml.replace("</w:body>", `${repeatedParagraphs}</w:body>`),
     );
 
-    await page.goto("/");
+    await openWorkspace(page);
     await page.setInputFiles('input[type="file"][accept*=".docx"]', {
         name: "edited-repeated-names.docx",
         mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -1432,7 +1438,7 @@ test("переключатель итогового DOCX остаётся дос
         if (new URL(request.url()).pathname === "/api/apply-review")
             previewRequests.push(request.url());
     });
-    await page.goto("/");
+    await openWorkspace(page);
     await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
     await page
         .getByRole("button", {
@@ -1476,7 +1482,7 @@ test("большой DOCX проходит рецензирование и эк�
     );
     const largeDocx = Buffer.from(await archive.generateAsync({ type: "nodebuffer" }));
 
-    await page.goto("/");
+    await openWorkspace(page);
     await page.setInputFiles('input[type="file"][accept*=".docx"]', {
         name: "large-review.docx",
         mimeType: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
@@ -1546,7 +1552,7 @@ test("выделенный текст можно добавить в предл�
             }),
         });
     });
-    await page.goto("/");
+    await openWorkspace(page);
     await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
     await page
         .getByRole("button", {
@@ -1606,7 +1612,7 @@ test("мобильный экран рецензирования укладыв�
     page,
 }) => {
     await page.setViewportSize({ width: 390, height: 844 });
-    await page.goto("/");
+    await openWorkspace(page);
     await page.setInputFiles('input[type="file"][accept*=".docx"]', SAMPLE_DOCX);
     await page
         .getByRole("button", {

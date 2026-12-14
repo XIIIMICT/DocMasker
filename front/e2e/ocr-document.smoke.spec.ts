@@ -78,13 +78,14 @@ async function openDocument(
             route.fulfill({ status: 503, json: {} }),
         );
     await page.getByRole("tab", { name: /PDF/ }).click();
+    await page.getByRole("button", { name: "Распознать скан в Word или Excel" }).click();
     await page.getByRole("tab", { name: `${destination} + YAML`, exact: true }).click();
     await page.setInputFiles('input[accept=".pdf,application/pdf"]', {
         name: "synthetic.pdf",
         mimeType: "application/pdf",
         buffer: Buffer.from("%PDF-synthetic-workflow"),
     });
-    await page.getByRole("button", { name: "Начать анализ", exact: true }).click();
+    await page.getByRole("button", { name: "Распознать PDF", exact: true }).click();
     await expect(page.getByRole("button", { name: bulkTitle, exact: true })).toBeEnabled();
 }
 

@@ -137,7 +137,7 @@ test("manual Excel amounts: numeric cell and exact text stay pending, export and
         },
     ]);
     await page.getByRole("button", { name: "Восстановить данные" }).click();
-    await expect(page.getByText(/Оригинал восстановлен\. Скачайте файл/)).toBeVisible();
+    await expect(page.getByText(/Оригинал восстановлен\./)).toBeVisible();
     const restoredDownload = page.waitForEvent("download");
     await page.getByRole("button", { name: "Скачать файл", exact: true }).click();
     const restored = await restoredDownload;

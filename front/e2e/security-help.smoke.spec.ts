@@ -154,10 +154,13 @@ test("corporate connection and security backlog open inside the help dialog", as
     await expect(database.getByText("Проверено локально", { exact: true })).toBeVisible();
     await expect(database.getByText("Требование ИБ", { exact: true })).toBeVisible();
     await database.getByText("История изменений", { exact: true }).click();
-    await expect(database.getByText("Что сделано", { exact: true })).toBeVisible();
-    await expect(database.getByText("Что подтверждено", { exact: true })).toBeVisible();
-    await expect(database).toContainText("Переключение на Франции ожидает приёмки.");
-    await expect(database.locator("time")).toHaveAttribute("datetime", "2026-12-14");
+    const latestChange = database
+        .getByRole("listitem")
+        .filter({ hasText: "с ограниченной рабочей ролью" });
+    await expect(latestChange.getByText("Что сделано", { exact: true })).toBeVisible();
+    await expect(latestChange.getByText("Что подтверждено", { exact: true })).toBeVisible();
+    await expect(latestChange).toContainText("Целевое подключение остаётся прежним.");
+    await expect(latestChange.locator("time")).toHaveAttribute("datetime", "2026-12-14");
     await expect
         .poll(() => dialog.evaluate((e) => e.scrollWidth - e.clientWidth))
         .toBeLessThanOrEqual(1);
