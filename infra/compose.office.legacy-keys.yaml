@@ -1,0 +1,13 @@
+# Optional compatibility only for installations that issued v1 capsules.
+x-legacy: &legacy
+  environment:
+    ORIGINAL_RECOVERY_KEY_FILE: /office-keys/master.json
+    ORIGINAL_RECOVERY_BACKUP_FILE: /office-backup/master.json
+  volumes:
+    - office-keys:/office-keys:ro
+    - office-backup:/office-backup:ro
+services:
+  back: *legacy
+  worker: *legacy
+  back-dev: *legacy
+  worker-dev: *legacy

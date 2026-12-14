@@ -10,6 +10,8 @@ from pathlib import Path
 SAFE_CODES = frozenset(
     {
         "unsupported_content",
+        "unsupported_word_field",
+        "docx_custom_xml",
         "external_relationship",
         "unreviewable_content",
         "accepted_value_remains",
@@ -54,10 +56,40 @@ def main() -> None:
         if not isinstance(request, dict):
             request = {}
             raise TypeError  # noqa: TRY301 - fixed protocol type refusal
+        if request["kind"] == "pdf" and request.get("strict") is True:
+            import sys  # noqa: PLC0415
+
+            from src.pdf_ocr.isolated import _main  # noqa: PLC0415
+
+            folder = workspace / "pdf"
+            sys.argv = ["pdf", request["action"], str(folder), str(workspace / "input")]
+            try:
+                _main()
+            except SystemExit:
+                code = (folder / "failure").read_text()
+                (workspace / "response.json").write_text(json.dumps({"ok": False, "code": code}))
+                return
+            (workspace / "response.json").write_text('{"ok":true}')
+            return
+        if request["kind"] == "txt" and request.get("strict") is True and request["action"] == "mask":
+            from src.masking.schemas import MaskRequest, MaskResponse  # noqa: PLC0415
+            from src.masking.service import mask_document, mask_stats  # noqa: PLC0415
+
+            text = (workspace / "input").read_bytes().decode("utf-8")
+            masked, entities, keys = mask_document(MaskRequest(text=text))
+            payload = MaskResponse(text=masked, stats=mask_stats(entities), keys=keys.to_yaml())
+            (workspace / "result.json").write_text(payload.model_dump_json())
+            (workspace / "response.json").write_text('{"ok":true}')
+            return
         if request["kind"] == "zip" and request["action"] == "batch":
             from src.office.batch import extract  # noqa: PLC0415 - untrusted archive parsing stays confined
 
-            extract(workspace / "input", workspace, rtf_enabled=request.get("rtf_enabled") is True)
+            extract(
+                workspace / "input",
+                workspace,
+                rtf_enabled=request.get("rtf_enabled") is True,
+                xlsm_enabled=request.get("xlsm_enabled") is True,
+            )
             (workspace / "response.json").write_text('{"ok":true}')
             return
         if request["kind"] not in {"docx", "rtf", "xlsx", "xlsm"} or request["action"] not in {"review", "confirm"}:
@@ -104,7 +136,7 @@ def main() -> None:
             payload = (
                 review_xlsx(source, request["selected_types"])
                 if kind in {"xlsx", "xlsm"}
-                else review(source, request["selected_types"])
+                else review(source, request["selected_types"], allow_page_fields=kind == "docx")
             )
             payload["converter"], payload["kind"] = converter, kind
             (workspace / "review.json").write_text(json.dumps(payload, ensure_ascii=False))
@@ -123,6 +155,7 @@ def main() -> None:
                     request["selected_types"],
                     allow_no_matches=request.get("allow_no_matches") is True,
                     converter=converter,
+                    allow_page_fields=kind == "docx",
                 )
             (workspace / "masked.docx").write_bytes(result)
             (workspace / "mapping.yaml").write_text(mapping)

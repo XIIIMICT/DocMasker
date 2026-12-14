@@ -116,6 +116,9 @@ export interface ModeState {
     demaskKeys: string;
     recoveryKeysFile: File | null;
     recoveryArchive: File | null;
+    recoveryBatch: import("./recovery-upload").RecoveryBatch | null;
+    batchProgress: import("./batch-recovery-progress").BatchRecoveryState | null;
+    jobStatus: import("@/shared/api/jobs-types").JobStatus | null;
     recoveryFormat: "office" | "pdf" | "text" | null;
     selectingFiles: boolean;
     inputTab: string;
@@ -150,6 +153,9 @@ export function emptyModeState(): ModeState {
         demaskKeys: "",
         recoveryKeysFile: null,
         recoveryArchive: null,
+        recoveryBatch: null,
+        batchProgress: null,
+        jobStatus: null,
         recoveryFormat: null,
         selectingFiles: false,
         inputTab: "data",

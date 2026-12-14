@@ -9,6 +9,7 @@ import json
 import os
 import re
 import stat
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -192,11 +193,78 @@ def seal_original(
     )
 
 
-def restore_original(result: bytes, capsule: bytes, keyring: ServerKeys) -> tuple[bytes, str]:
+def _pair_key(result: bytes, share: bytes) -> bytes:
+    # Bind to actual DOCX bytes. Its public SHA-256 in the header is not a key.
+    return HKDF(algorithm=hashes.SHA256(), length=32, salt=share, info=b"kashtanka-office-pair-v2").derive(result)
+
+
+def seal_pair(original: bytes, result: bytes, kind: str) -> bytes:
+    """Portable pair. No plaintext substitutions or original digest in this envelope."""
+    if (
+        kind not in {"rtf", "docx", "xlsx", "xlsm"}
+        or not original
+        or len(original) > MAX_ORIGINAL
+        or not result
+        or len(result) > MAX_ORIGINAL
+    ):
+        raise RecoveryError
+    header = {
+        "format": FORMAT,
+        "version": 2,
+        "kind": kind,
+        "cipher": "aes-256-gcm",
+        "kdf": "hkdf-sha256-office",
+        "result_sha256": digest(result),
+    }
+    share, nonce = os.urandom(32), os.urandom(12)
+    ciphertext = AESGCM(_pair_key(result, share)).encrypt(nonce, original, _json(header))
+    return _json({"header": header, "share": _b64(share), "nonce": _b64(nonce), "ciphertext": _b64(ciphertext)})
+
+
+def _open_pair(result: bytes, obj: dict, header: dict, on_restore: Callable[[], None] | None) -> tuple[bytes, str]:
+    if (
+        set(obj) != {"header", "share", "nonce", "ciphertext"}
+        or not result
+        or len(result) > MAX_ORIGINAL
+        or not isinstance(header.get("kind"), str)
+        or header["kind"] not in {"rtf", "docx", "xlsx", "xlsm"}
+        or header
+        != {
+            "format": FORMAT,
+            "version": 2,
+            "kind": header["kind"],
+            "cipher": "aes-256-gcm",
+            "kdf": "hkdf-sha256-office",
+            "result_sha256": digest(result),
+        }
+    ):
+        raise RecoveryError
+    share = _decode(obj["share"], maximum=32, exact=32)
+    nonce = _decode(obj["nonce"], maximum=12, exact=12)
+    ciphertext = _decode(obj["ciphertext"], maximum=MAX_ORIGINAL + 16)
+    if on_restore:
+        on_restore()
+    try:
+        original = AESGCM(_pair_key(result, share)).decrypt(nonce, ciphertext, _json(header))
+    except InvalidTag, ValueError:
+        raise RecoveryError from None
+    if not original.startswith(rb"{\rtf" if header["kind"] == "rtf" else b"PK\x03\x04"):
+        raise RecoveryError
+    return original, header["kind"]
+
+
+def restore_original(
+    result: bytes, capsule: bytes, keyring: ServerKeys | None = None, *, on_restore: Callable[[], None] | None = None
+) -> tuple[bytes, str]:
     """Authenticate everything before returning any plaintext to an artifact writer."""
     if len(capsule) > MAX_KEYS:
         raise RecoveryError
     obj = _read_json(capsule)
+    header = obj.get("header")
+    if isinstance(header, dict) and type(header.get("version")) is int and header["version"] == 2:
+        return _open_pair(result, obj, header, on_restore)
+    if keyring is None:
+        raise RecoveryError
     if set(obj) != {"header", "mapping_yaml", "salt", "nonce", "ciphertext"}:
         raise RecoveryError
     h = obj["header"]
@@ -249,6 +317,8 @@ def restore_original(result: bytes, capsule: bytes, keyring: ServerKeys) -> tupl
     ciphertext = _decode(obj["ciphertext"], maximum=MAX_ORIGINAL + 16)
     if len(ciphertext) != h["original_bytes"] + 16:
         raise RecoveryError
+    if on_restore:
+        on_restore()
     try:
         original = AESGCM(_derived(keyring.keys[h["key_id"]], salt)).decrypt(nonce, ciphertext, _json(h))
     except InvalidTag, ValueError:

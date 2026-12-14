@@ -11,6 +11,8 @@ from sqlalchemy.engine import URL
 
 from src.office.recovery import ServerKeys
 
+MAX_RETENTION_SECONDS = 2 * 60 * 60
+
 
 class Settings(BaseSettings):
     """Environment-driven configuration (single source: root .env)."""
@@ -39,6 +41,8 @@ class Settings(BaseSettings):
     xlsm_import_enabled: bool = Field(default=False, validation_alias="XLSM_IMPORT")
     original_recovery_key_file: str | None = Field(default=None, validation_alias="ORIGINAL_RECOVERY_KEY_FILE")
     original_recovery_backup_file: str | None = Field(default=None, validation_alias="ORIGINAL_RECOVERY_BACKUP_FILE")
+    strict_pdf_socket: str | None = Field(default=None, validation_alias="STRICT_PDF_SOCKET")
+    strict_runner_socket: str | None = Field(default=None, validation_alias="STRICT_RUNNER_SOCKET")
     office_runner_socket: str | None = Field(default=None, validation_alias="OFFICE_RUNNER_SOCKET")
     office_job_seconds: int = Field(default=120, ge=10, le=300, validation_alias="OFFICE_JOB_SECONDS")
     office_job_memory_mb: int = Field(default=1024, ge=256, le=2048, validation_alias="OFFICE_JOB_MEMORY_MB")
@@ -73,7 +77,7 @@ class Settings(BaseSettings):
     #: Infrastructure settings (Valkey is a disposable cache index, Phase 3).
     valkey_url: str = Field(default="redis://valkey:6379/0", validation_alias="VALKEY_URL")
     cache_enabled: bool = Field(default=False, validation_alias="CACHE_ENABLED")
-    cache_ttl_seconds: float = Field(default=86400.0, validation_alias="CACHE_TTL_SECONDS")
+    cache_ttl_seconds: float = Field(default=MAX_RETENTION_SECONDS, validation_alias="CACHE_TTL_SECONDS")
     cache_namespace_version: int = Field(default=1, validation_alias="CACHE_NAMESPACE_VERSION")
     #: Stable HMAC secret: rotating it intentionally invalidates all entries.
     cache_key_secret: str = Field(default="", validation_alias="CACHE_KEY_SECRET")
@@ -138,6 +142,12 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         return value
 
+    @field_validator("jobs_ttl_seconds", "cache_ttl_seconds")
+    @classmethod
+    def _cap_retention(cls, value: float) -> float:
+        """Old deployments may still supply a one-day setting."""
+        return min(value, MAX_RETENTION_SECONDS)
+
     @model_validator(mode="after")
     def _validate_office_features(self) -> Settings:
         if any((self.office_batch_enabled, self.rtf_import_enabled, self.xlsm_import_enabled)) and not (
@@ -151,7 +161,30 @@ class Settings(BaseSettings):
         if self.office_confirmation_enabled and not self.office_runner_socket:
             message = "Для подтверждения нужен изолированный обработчик Office."
             raise ValueError(message)
-        if self.original_recovery_enabled:
+        if self.strict_pdf_socket:
+            pdf = Path(self.strict_pdf_socket)
+            if (
+                not self.strict_runner_socket
+                or not pdf.is_absolute()
+                or pdf.name != "once.sock"
+                or pdf.parent.resolve()
+                in {
+                    Path(self.strict_runner_socket).parent.resolve(),
+                    Path(self.office_runner_socket or "").parent.resolve(),
+                }
+            ):
+                message = "Для строгой обработки PDF нужен отдельный каталог."
+                raise ValueError(message)
+        if self.strict_runner_socket:
+            strict = Path(self.strict_runner_socket)
+            if (
+                not strict.is_absolute()
+                or strict.name != "once.sock"
+                or strict.parent.resolve() == Path(self.office_runner_socket or "").parent.resolve()
+            ):
+                message = "Для строгого режима требуется отдельный каталог одноразового обработчика."
+                raise ValueError(message)
+        if self.original_recovery_enabled and (self.original_recovery_key_file or self.original_recovery_backup_file):
             if not self.original_recovery_key_file or not self.original_recovery_backup_file:
                 message = "Нужны серверный ключ восстановления и его резервная копия."
                 raise ValueError(message)

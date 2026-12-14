@@ -1,3 +1,5 @@
+import { readFile } from "node:fs/promises";
+
 import { expect, test } from "@playwright/test";
 
 for (const appearance of ["default", "corporate", "secret"])
@@ -57,8 +59,11 @@ for (const appearance of ["default", "corporate", "secret"])
                     ),
                 )
                 .toBe(true);
-            await expect(article).toContainText("Шифрование самого YAML не реализовано.");
-            await expect(article).toContainText("не полная изоляция файловой системы и сети");
+            await expect(article).toContainText(
+                "Парольная защита скачивания применяется в браузере",
+            );
+            await expect(article).toContainText("2 часа с момента загрузки.");
+            await expect(article).toContainText("Контрольное чтение постороннего файла");
             await expect(article.getByRole("heading")).toHaveCount(12);
             for (const width of [1440, 390]) {
                 await page.setViewportSize({ width, height: 900 });
@@ -98,3 +103,67 @@ for (const appearance of ["default", "corporate", "secret"])
             await expect(opener).toBeFocused();
             await expect(source).toHaveValue("Учебный черновик остаётся после чтения ИБ");
         });
+
+test("corporate connection and security backlog open inside the help dialog", async ({
+    context,
+    page,
+    baseURL,
+}, testInfo) => {
+    const response = await context.request.post("/api/auth/temporary", {
+        headers: { Origin: process.env.AUTH_APP_ORIGIN ?? baseURL! },
+        maxRedirects: 0,
+    });
+    expect(response.status()).toBe(303);
+    await page.goto("/");
+    await page.getByRole("button", { name: "Закрыть инструкцию" }).click();
+    const draft = page.getByRole("textbox", { name: "Данные для маскировки", exact: true });
+    await draft.fill("Учебный черновик.");
+    await page.getByRole("button", { name: "Инструкция", exact: true }).click();
+    const dialog = page.getByRole("dialog");
+    await dialog.getByRole("button", { name: "Что нового", exact: true }).click();
+    await dialog.getByRole("tab", { name: "ИБ", exact: true }).click();
+    const inventory = dialog.getByRole("article", { name: "Информационная безопасность" });
+    await expect(inventory.getByText("Новое", { exact: true })).toHaveCount(5);
+
+    const corporateTrigger = dialog.getByRole("button", { name: "Корпоративное подключение" });
+    await corporateTrigger.click();
+    const corporate = dialog.getByRole("article", { name: "Корпоративное подключение" });
+    await expect(
+        corporate.getByRole("heading", { name: "Корпоративное подключение" }),
+    ).toBeFocused();
+    await expect(corporate).toContainText("Как разграничивать пользователей и документы");
+    const download = page.waitForEvent("download");
+    await corporate.getByRole("button", { name: "Скачать инструкцию" }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toContain("корпоративное подключение.md");
+    const markdown = await readFile((await file.path())!, "utf8");
+    expect(markdown).toContain("## Что требуется от инфраструктуры");
+    expect(markdown).toContain("## Данные, резервные копии и приёмка");
+    await page.screenshot({ path: testInfo.outputPath("corporate-connection.png") });
+
+    await corporate.getByRole("button", { name: "Назад к мерам ИБ" }).click();
+    await expect(corporateTrigger).toBeFocused();
+    await dialog.getByRole("button", { name: "Бэклог ИБ", exact: true }).click();
+    const backlog = dialog.getByRole("article", { name: "Бэклог ИБ" });
+    await expect(
+        backlog.getByRole("heading", { name: "Серверная политика профилей ИБ" }),
+    ).toBeVisible();
+    await expect(backlog.getByText("На согласовании", { exact: true }).first()).toBeVisible();
+    await page.setViewportSize({ width: 390, height: 844 });
+    const database = backlog.locator('[aria-labelledby="backlog-postgres-runtime"]');
+    await expect(database.getByText("Проверено локально", { exact: true })).toBeVisible();
+    await expect(database.getByText("Требование ИБ", { exact: true })).toBeVisible();
+    await database.getByText("История изменений", { exact: true }).click();
+    await expect(database.getByText("Что сделано", { exact: true })).toBeVisible();
+    await expect(database.getByText("Что подтверждено", { exact: true })).toBeVisible();
+    await expect(database).toContainText("Переключение на Франции ожидает приёмки.");
+    await expect(database.locator("time")).toHaveAttribute("datetime", "2026-12-14");
+    await expect
+        .poll(() => dialog.evaluate((e) => e.scrollWidth - e.clientWidth))
+        .toBeLessThanOrEqual(1);
+    await page.screenshot({ path: testInfo.outputPath("security-backlog-mobile.png") });
+
+    await dialog.getByRole("button", { name: "Назад к инструкции", exact: true }).click();
+    await dialog.getByRole("button", { name: "Закрыть инструкцию" }).click();
+    await expect(draft).toHaveValue("Учебный черновик.");
+});

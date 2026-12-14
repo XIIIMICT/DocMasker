@@ -48,6 +48,7 @@ test("PDF uploads survive ingress and auth proxy through 25 MiB, larger files re
     await page.goto("/");
     await page.getByRole("button", { name: "Закрыть инструкцию" }).click();
     await page.getByRole("tab", { name: /PDF/ }).click();
+    await page.getByRole("button", { name: "Распознать скан в Word или Excel" }).click();
     await page.getByRole("tab", { name: "Excel + YAML", exact: true }).click();
     const medium = syntheticPdf(12 * 1024 * 1024);
     await page.setInputFiles('input[accept=".pdf,application/pdf"]', {

@@ -58,6 +58,7 @@ def test_native_runner_keeps_numeric_libraries_single_threaded(tmp_path, monkeyp
 
     monkeypatch.setattr(runner.subprocess, "Popen", popen)
     monkeypatch.setattr(runner.os, "killpg", lambda *_: None)
+    (tmp_path / "options.json").write_text("{}")
     runner.run("analyze", tmp_path)
     assert isinstance(seen[0], dict)
     assert seen[0]["OMP_THREAD_LIMIT"] == "1"

@@ -26,8 +26,12 @@ for (const viewport of [
                     name: kind === "docx" ? /Word/ : kind === "xlsx" ? /Excel/ : /PDF/,
                 })
                 .click();
-            if (kind === "pdf")
+            if (kind === "pdf") {
+                await page
+                    .getByRole("button", { name: "Распознать скан в Word или Excel" })
+                    .click();
                 await page.getByRole("tab", { name: "Excel + YAML", exact: true }).click();
+            }
             const bytes =
                 kind === "pdf"
                     ? await readFile(

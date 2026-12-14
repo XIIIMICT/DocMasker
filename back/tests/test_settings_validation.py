@@ -143,3 +143,9 @@ def test_cache_ttl_is_positive_when_enabled() -> None:
             cache_ttl_seconds=0,
             jobs_ttl_seconds=3600.0,
         )
+
+
+def test_release_retention_caps_legacy_settings_without_extending_shorter_ttls():
+    settings = _settings(cache_ttl_seconds=86400, jobs_ttl_seconds=86400)
+    assert settings.cache_ttl_seconds == settings.jobs_ttl_seconds == 7200
+    assert _settings(jobs_ttl_seconds=3600).jobs_ttl_seconds == 3600

@@ -69,6 +69,11 @@ _OTHER_ROW_HEADING = re.compile(
     r"нет|не указано|не указан|отсутствует)\b"
 )
 _NAME_WORD = re.compile(r"(?:[^\W\d_]+(?:[’'\u2011-][^\W\d_]+)*)|(?:[^\W\d_]\.){1,3}")
+_PROSE_PERSON = re.compile(
+    r"\b(?:[Сс]отрудник(?:а|у|ом|е|ица)?|[Рр]аботник(?:а|у|ом|е|ица)?|[Кк]лиент(?:а|у|ом|е|ка)?)[ \t]{1,8}"
+    r"(?P<name>[А-ЯЁ][а-яё-]{1,39}[ \t]{1,8}[А-ЯЁ][а-яё-]{1,39}[ \t]{1,8}"
+    r"[А-ЯЁ][а-яё-]{1,35}(?:вич|вна|ична))(?=[ \t]{0,8}(?:[,.;:]|$))"
+)
 _PLACEHOLDER = re.compile(r"\[[A-Z_]+_[1-9][0-9]*\]")
 _MANUAL_HEADER = re.compile(
     rf"(?:адрес(?: регистрации| проживания| доставки| почтовый| юридический)?|юридический адрес|почтовый адрес|"
@@ -227,7 +232,28 @@ def _cell_matches(cell: Cell, label: str | None, masker: RuleBasedMasker) -> tup
         if candidate is not None and (matches := masker.detect_field(candidate, label)) is not None:
             return candidate, matches
     if text is not None:
-        return text, masker.detect(text, prefilter=True)
+        matches = masker.detect(text, prefilter=True)
+        if PERSON in masker.labels:
+            for match in _PROSE_PERSON.finditer(text):
+                start, end = match.span("name")
+                overlapping = [item for item in matches if item.start < end and item.end > start]
+                if any(item.label != PERSON or item.start < start or item.end > end for item in overlapping):
+                    continue
+                contextual = masker.detect_field(match["name"], PERSON) or []
+                full_name = next(
+                    (
+                        item
+                        for item in contextual
+                        if item.label == PERSON and item.start == 0 and item.end == end - start
+                    ),
+                    None,
+                )
+                if full_name is not None:
+                    matches = [item for item in matches if item not in overlapping]
+                    matches.append(
+                        Entity(PERSON, full_name.text, start, end, dictionary_match=full_name.dictionary_match)
+                    )
+        return text, matches
     return "", []
 
 

@@ -43,8 +43,8 @@ independent. Only accepted masks produce patches before painting.
 | Recovery PDF/ZIP or result archive | 128 MiB counted actual bytes |
 | Separate YAML | 16 MiB counted actual bytes |
 | Canonical page | Unchanged 10 million pixels |
-| Reversible document total | 20 million canonical pixels |
-| Input regions / emitted patches | 1000 each |
+| Reversible document total | 160 million canonical pixels |
+| Accepted regions / emitted patches | 1000 each |
 | Cropped pixels | 2 million and at most 25% of total document pixels |
 | Key container openings | 10,000 |
 | Native process family | Existing 900 s, 768 MiB RSS, sampled every 100 ms |
@@ -63,6 +63,8 @@ Untrusted ZIP/YAML/PDF/PNG parsing runs inside the existing monitored native
 child of a durable job, with allowlisted environment and no app dotenv. SHA
 matching precedes PDF parsing. The PDF must have the generated fresh
 single-RGB-image-per-page structure, exact geometry and fixed drawing content.
+Restoration decodes and restores one page at a time. The fresh writer keeps
+bounded compressed objects and checks the final artifact before publication.
 Flate output is bounded to expected RGB size with EOF/trailing-data checks;
 PNG mode/dimensions/frame count/metadata are checked before loading pixels.
 Page/coordinate bounds, decoded pixel totals, duplicate/overlap and black pixels

@@ -20,7 +20,7 @@ from src.masking.review_ranges import validate_source_range
 from src.masking.review_types import selected_types
 from src.masking.rule_based import get_masker
 from src.masking.variant_keys import bind_variant
-from src.masking.xlsm_input import classify_excel_package, normalize_xlsm_to_xlsx
+from src.masking.xlsm_input import classify_excel_package, normalize_xlsm_to_xlsx, validate_simple_xlsx
 from src.masking.xlsx_service import _mask_plan, review_xlsx_in_memory
 from src.office.docx import OfficeContentError, core_values
 from src.office.package import sanitize_envelope
@@ -44,6 +44,8 @@ _DANGEROUS = {
     "CUBEVALUE",
 }
 _CONVERTER = "xlsx-raw-v1"
+_OTHER_NUMBER_LENGTH = {"полис омс": 16, "банковский счёт": 20, "банковский счет": 20}
+_ASCII_NUMBER = re.compile(r"[0-9]+")
 
 
 def fail(code: str = "unsupported_workbook") -> NoReturn:
@@ -51,27 +53,12 @@ def fail(code: str = "unsupported_workbook") -> NoReturn:
 
 
 def inspect(source: bytes) -> dict:
-    # Pre-library OPC allowlist, limits and macro graph checks are shared with
-    # the existing pilot. A temporary macro MIME wrapper lets the same strict
-    # inventory validate ordinary XLSX without deleting or rewriting any part.
+    # Apply the same part and relationship allowlist before opening either kind.
     kind = classify_excel_package(source, 25 * 1024**2)
     if kind == "xlsm":
         source = normalize_xlsm_to_xlsx(source, 25 * 1024**2)
     else:
-        wrapper = io.BytesIO()
-        with (
-            zipfile.ZipFile(io.BytesIO(source)) as archive,
-            zipfile.ZipFile(wrapper, "w", zipfile.ZIP_DEFLATED) as output,
-        ):
-            for name in archive.namelist():
-                payload = archive.read(name)
-                if name == "[Content_Types].xml":
-                    payload = payload.replace(
-                        b"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml",
-                        b"application/vnd.ms-excel.sheet.macroEnabled.main+xml",
-                    )
-                output.writestr(name, payload)
-        normalize_xlsm_to_xlsx(wrapper.getvalue(), 25 * 1024**2)
+        validate_simple_xlsx(source, 25 * 1024**2)
     with zipfile.ZipFile(io.BytesIO(source)) as archive:
         roots = {
             name: _secure_parse(archive.read(name)) for name in archive.namelist() if name.endswith((".xml", ".rels"))
@@ -264,19 +251,107 @@ def review(source: bytes, labels: list[str]) -> dict[str, Any]:
     }
 
 
-def verify_result(source: bytes, accepted: list[dict]) -> None:
+def _other_number_cells(blocks: dict[str, dict], sheets: dict[str, str]) -> dict[tuple[str, str], str]:
+    lengths: dict[tuple[str, int], int] = {}
+    preserved: dict[tuple[str, str], str] = {}
+    for locator, block in blocks.items():
+        sheet, address = locator.rsplit("!", 1)
+        row, column = coordinate_to_tuple(address)
+        text = block["text"]
+        if row == 1:
+            length = _OTHER_NUMBER_LENGTH.get(text.strip().casefold())
+            if length is not None:
+                lengths[sheet, column] = length
+        elif len(text) == lengths.get((sheet, column)) and _ASCII_NUMBER.fullmatch(text):
+            preserved[sheets[sheet], address] = text
+    return preserved
+
+
+def _plain_inline_text(element: etree._Element) -> etree._Element | None:
+    if len(element) != 1 or element[0].tag != f"{{{_S}}}t":
+        return None
+    text = element[0]
+    if len(text) or text.tail or element.text:
+        return None
+    return text
+
+
+def _verified_other_numbers(
+    roots: dict[str, etree._Element],
+    preserved: dict[tuple[str, str], str],
+    masks: dict[tuple[str, str], str],
+) -> set[etree._Element]:
+    shared = roots.get("xl/sharedStrings.xml")
+    allowed: set[etree._Element] = set()
+    shared_references: dict[int, bool] = {}
+    verified_masks: set[tuple[str, str]] = set()
+    for part, root in roots.items():
+        if root.tag != f"{{{_S}}}worksheet":
+            continue
+        for cell in root.iter(f"{{{_S}}}c"):
+            key = (part, cell.get("r", ""))
+            expected = preserved.get(key)
+            kind = cell.get("t")
+            if kind == "inlineStr" and len(cell) == 1 and cell[0].tag == f"{{{_S}}}is":
+                text = _plain_inline_text(cell[0])
+                if text is not None and key in masks and text.text == masks[key]:
+                    verified_masks.add(key)
+                if text is not None and expected is not None and text.text == expected:
+                    allowed.update((cell[0], text))
+            elif kind == "str" and expected is not None and len(cell) == 1:
+                value = cell[0]
+                if value.tag == f"{{{_S}}}v" and len(value) == 0 and value.text == expected:
+                    allowed.add(value)
+            elif kind == "s" and shared is not None:
+                index = cell.findtext(f"{{{_S}}}v", "")
+                if not re.fullmatch(r"[0-9]{1,8}", index) or (position := int(index)) >= len(shared):
+                    fail()
+                item = shared[position]
+                text = _plain_inline_text(item) if item.tag == f"{{{_S}}}si" else None
+                confirmed = len(cell) == 1 and expected is not None and text is not None and text.text == expected
+                shared_references[position] = shared_references.get(position, True) and confirmed
+    if verified_masks != masks.keys():
+        fail("accepted_value_remains")
+    if shared is not None:
+        for position, confirmed in shared_references.items():
+            if confirmed:
+                allowed.update((shared[position], shared[position][0]))
+    return allowed
+
+
+def _short_identifier(item: dict) -> bool:
+    text = str(item["text"])
+    return bool(_ASCII_NUMBER.fullmatch(text)) and (
+        (item.get("label") == "snils" and len(text) == 11)
+        or (item.get("detail_kind") == "ИНН" and item.get("label") == "bank_details" and len(text) in (10, 12))
+    )
+
+
+def verify_result(
+    source: bytes,
+    accepted: list[dict],
+    preserved: dict[tuple[str, str], str],
+    masks: dict[tuple[str, str], str],
+) -> None:
     values = {str(item["text"]) for item in accepted}
+    strict_values = {str(item["text"]) for item in accepted if not _short_identifier(item)}
+    roots = {}
     with zipfile.ZipFile(io.BytesIO(source)) as archive:
         for name in archive.namelist():
-            if not name.endswith((".xml", ".rels")):
+            if name in roots or not name.endswith((".xml", ".rels")):
                 fail()
-            root = _secure_parse(archive.read(name))
-            texts = [element.text or "" for element in root.iter()]
-            texts.extend(unquote(value) for element in root.iter() for value in element.attrib.values())
-            texts.extend(
-                "".join(node.itertext()) for node in root.iter() if node.tag.rsplit("}", 1)[-1] in {"si", "is", "text"}
-            )
-            if any(value in text for value in values for text in texts):
+            roots[name] = _secure_parse(archive.read(name))
+    allowed = _verified_other_numbers(roots, preserved, masks)
+    for root in roots.values():
+        for element in root.iter():
+            text = element.text or ""
+            if element.tag.rsplit("}", 1)[-1] in {"si", "is", "text"}:
+                text = "".join(element.itertext())
+            if (
+                any(value in text for value in (strict_values if element in allowed else values))
+                or (element.tail and any(value in element.tail for value in values))
+                or any(value in attr for attr in map(unquote, element.attrib.values()) for value in values)
+            ):
                 fail("accepted_value_remains")
 
 
@@ -398,7 +473,9 @@ def confirm(
             )
     result, keys = mask_core_metadata(source, output.getvalue(), plan.keys, "xlsx")
     result, keys = bind_variant(result, keys, current["analysis"]["id"], selected_types("xlsx", labels))
-    verify_result(result, [*accepted, *core_values(source)])
+    masks = {(package["sheets"][sheet], coordinate): value for (sheet, coordinate), value in plan.cells.items()}
+    preserved = _other_number_cells(blocks, package["sheets"])
+    verify_result(result, [*accepted, *core_values(source)], preserved, masks)
     result = sanitize_envelope(result, [*accepted, *core_values(source)])
     binding = {
         "source_sha256": digest(source),

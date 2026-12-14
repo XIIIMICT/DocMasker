@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { cancelJob, waitForJobCompletion, type JobAccepted } from "@/shared/api/jobs";
 import { Button } from "@/shared/ui/button";
+import { ProcessingProgress, restoreStages } from "@/shared/ui/processing-progress";
 import { UploadDropzone } from "@/shared/ui/upload-dropzone";
 
 export interface PdfRecoveryProps {
@@ -198,7 +199,15 @@ export function PdfRecovery(props: PdfRecoveryProps) {
                         {error}
                     </p>
                 ) : null}
-                {busy ? <p role="status">Восстанавливаем PDF… {progress}%</p> : null}
+                {busy ? (
+                    <ProcessingProgress
+                        stages={restoreStages}
+                        step={progress >= 95 ? 3 : progress ? 2 : 0}
+                        label="Восстанавливаем PDF"
+                        value={progress || undefined}
+                        working
+                    />
+                ) : null}
                 <Button
                     isDisabled={busy || !(archive || (file && keysFile))}
                     onPress={() => void restore()}

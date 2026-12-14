@@ -128,9 +128,14 @@ line order and canonical boxes. A drawn area assembles one descriptive text
 from all intersecting words, including words missed by the entity detector;
 the operator can correct that text in the card. Text never changes mask
 coordinates or becomes an output PDF text layer. Unreadable characters are not
-invented. `pdf-raster-entities-v4` invalidates older cached snapshots without
-these words; an already loaded older draft needs fresh analysis for full OCR
-text, or manual transcription from the scan.
+invented. OCR tokens spanning a visible table rule are excluded from proposals
+and area text. Their coordinates are returned separately as `ocr_warning_regions`
+and rendered as dashed outlines. Activating the page warning centers the next
+outline in reading order. The outlines are informational; the export consumes
+only accepted mask regions. Those pages require manual confirmation before
+export. Text wrapped inside one cell remains eligible. `pdf-raster-entities-v6`
+invalidates the previous cached analysis. Reanalyze an open draft for warning
+coordinates.
 
 ## Durable API
 

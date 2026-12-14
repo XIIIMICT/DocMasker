@@ -17,6 +17,7 @@ test.beforeEach(async ({ page, context }) => {
     await page.goto("/");
     await page.getByRole("button", { name: "Закрыть инструкцию" }).click();
     await page.getByRole("tab", { name: /PDF/ }).click();
+    await page.getByRole("button", { name: "Распознать скан в Word или Excel" }).click();
     await page.getByRole("tab", { name: "Excel + YAML", exact: true }).click();
 });
 

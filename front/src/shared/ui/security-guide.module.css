@@ -186,3 +186,20 @@
         padding: 0.9rem 1rem;
     }
 }
+
+.recent {
+    padding: 0.65rem 0.8rem;
+    border-inline-start: 3px solid var(--accent);
+    border-radius: 0.6rem;
+    background: color-mix(in oklab, var(--accent) 9%, var(--surface));
+}
+
+.recentMeta {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.55rem;
+    margin-bottom: 0.25rem;
+    color: var(--muted);
+    font-size: 0.78rem;
+}

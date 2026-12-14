@@ -11,7 +11,7 @@ from src.jobs.dependencies import job_repository
 from src.jobs.operations import JobExecutionError
 from src.office.dependencies import office_repository, office_store
 from src.office.isolated import OfficeNativeError, run
-from src.office.recovery import ServerKeys, restore_original, seal_original
+from src.office.recovery import ServerKeys, restore_original, seal_original, seal_pair
 from src.office.storage import digest
 
 if TYPE_CHECKING:
@@ -21,8 +21,10 @@ if TYPE_CHECKING:
     from src.jobs.storage import ArtifactStore
 
 
-def keyring() -> ServerKeys:
+def keyring() -> ServerKeys | None:
     settings = get_settings()
+    if not settings.original_recovery_key_file and not settings.original_recovery_backup_file:
+        return None
     return ServerKeys.load(
         Path(settings.original_recovery_key_file or ""), Path(settings.original_recovery_backup_file or "")
     )
@@ -53,7 +55,14 @@ def execute(
             raise JobExecutionError(code)
         try:
             return run(
-                source, {"kind": "zip", "action": "batch", "rtf_enabled": options["rtf_enabled"]}, checkpoint=checkpoint
+                source,
+                {
+                    "kind": "zip",
+                    "action": "batch",
+                    "rtf_enabled": options["rtf_enabled"] and settings.rtf_import_enabled,
+                    "xlsm_enabled": settings.xlsm_import_enabled,
+                },
+                checkpoint=checkpoint,
             )
         except OfficeNativeError as error:
             raise JobExecutionError(str(error), retryable=str(error) == "native_unavailable") from None
@@ -80,6 +89,7 @@ def execute(
         "kind": row["kind"],
         "action": "review" if kind == "office_review" else "confirm",
         "selected_types": metadata["selected_types"],
+        "strict": metadata.get("strict") is True,
         "xlsm_enabled": settings.xlsm_import_enabled,
     }
     if kind == "office_confirm":
@@ -119,14 +129,19 @@ def execute(
         if digest(original) != row["source_sha256"]:
             msg = "office_stale"
             raise JobExecutionError(msg)
-        outputs["keys.yaml"] = seal_original(
-            original,
-            outputs["masked.docx"],
-            outputs.pop("mapping.yaml").decode(),
-            kind=row["kind"],
-            keyring=keyring(),
-            engine=binding["engine"],
-            converter=binding["converter"],
-        )
+        mapping = outputs.pop("mapping.yaml")
+        legacy = None if row["kind"] == "rtf" else keyring()
+        if legacy is None:
+            outputs["keys.yaml"] = seal_pair(original, outputs["masked.docx"], row["kind"])
+        else:
+            outputs["keys.yaml"] = seal_original(
+                original,
+                outputs["masked.docx"],
+                mapping.decode(),
+                kind=row["kind"],
+                keyring=legacy,
+                engine=binding["engine"],
+                converter=binding["converter"],
+            )
     progress("archive", 95)
     return outputs

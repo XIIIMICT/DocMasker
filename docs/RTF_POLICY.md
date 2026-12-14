@@ -42,6 +42,15 @@ XML и неподтверждённые варианты `upr/ud` остаютс
 RTF-пути не вызывает старый обработчик. Отзыв флага до выполнения задания также
 запрещает обработку. Это не запрет явного использования старого DOCX API.
 
+## Переносимое восстановление
+
+Для новых RTF нужны неизменённый замаскированный DOCX и его YAML. Их можно
+скачать отдельно или одним ZIP. Для защищённого комплекта дополнительно нужен
+пароль. Совместимая установка восстанавливает байты RTF без учётной записи
+отправителя и его серверного ключа. Прежние ключи версии 1 сохраняют прежнюю
+зависимость. Временное хранение при обработке и границы защиты описаны в
+[Office stages](OFFICE_STAGES.md#protection-profiles-and-temporary-storage).
+
 ## Admission and independent barriers
 
 `masking/rtf_input.py` classifies groups in context. A group starting with ordinary
@@ -154,7 +163,7 @@ layers. Ordinary documents without complex controls retain the simple path.
   controls, author tables, complex comment ranges, mstart/mstop, unpaired
   toggles and standalone revision attribution fail closed. Only safe labels
   enter conversion. Original markup and private values remain recoverable
-  through the authenticated encrypted original in the existing key format.
+  through the authenticated encrypted original in the portable v2 format.
   See `back/tests/test_rtf_stage2.py`. Static user property rules are unchanged.
 
 ### Stage 3 boundary
@@ -178,7 +187,7 @@ logs, review proposals or exported DOCX. Each picture is unconditionally
 replaced with [RTF_IMAGE_N], including when OCR finds nothing. Selective blur and region-based redaction are not implemented.
 The entire image is removed to prevent disclosure of any pixels, including
 identifiers missed by OCR. CI builds the Office image on Linux x86_64 and
-checks both language packs using synthetic RGB in a networkless container. Exact recovery uses the unchanged encrypted original capsule.
+checks both language packs using synthetic RGB in a networkless container. Exact recovery uses the portable v2 encrypted original capsule.
 OLE, macros, dynamic fields and binary streams remain permanently blocked.
 See back/tests/test_rtf_stage3.py.
 

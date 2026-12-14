@@ -1,9 +1,10 @@
 import { afterEach, expect, test } from "bun:test";
 
-import { cleanup, render } from "@testing-library/react";
+import { cleanup, fireEvent, render, within } from "@testing-library/react";
 
 import { CapabilitiesGuide, ReleaseHistoryView } from "@/shared/ui/help-center";
 import { SecurityGuide } from "@/shared/ui/security-guide";
+import { SecurityHelp } from "@/shared/ui/security-help";
 
 import type { ReleaseHistoryData } from "../release-history";
 import security from "../security.ru.json";
@@ -83,20 +84,53 @@ test("draft content is never rendered in public history", () => {
 test("security page preserves all authored blocks and visible protection limits", () => {
     const view = render(<SecurityGuide />);
     expect(view.container.querySelectorAll("h4")).toHaveLength(11);
-    const blocks = [...security.introduction, ...security.sections.flatMap((item) => item.blocks)];
-    for (const block of blocks) {
-        expect(["paragraph", "list", "ordered"]).toContain(block.kind);
-        const texts = "text" in block ? [block.text] : block.items;
-        for (const text of texts) {
-            if (text === undefined) throw new Error("Missing security paragraph");
-            expect(view.container.textContent).toContain(text.replaceAll("**", ""));
+    for (const blocks of [
+        security.introduction,
+        ...security.sections.map((section) => section.blocks),
+    ]) {
+        for (const block of blocks) {
+            expect(["paragraph", "list", "ordered"]).toContain(block.kind);
+            const texts =
+                "text" in block && block.text
+                    ? [block.text]
+                    : "items" in block
+                      ? (block.items ?? [])
+                      : [];
+            for (const item of texts) {
+                const text = typeof item === "string" ? item : item.text;
+                expect(view.container.textContent).toContain(text.replaceAll("**", ""));
+                if (typeof item !== "string")
+                    expect(
+                        view.container.querySelector(`time[datetime="${item.verifiedAt}"]`),
+                    ).not.toBeNull();
+            }
         }
     }
-    expect(view.container.textContent).toContain("Шифрование самого YAML не реализовано.");
+    expect(view.container.textContent).toContain(
+        "Парольная защита скачивания применяется в браузере",
+    );
+    expect(view.container.textContent).toContain("2 часа с момента загрузки.");
     expect(view.container.textContent).toContain("открытом тестовом режиме");
-    expect(view.container.textContent).toContain("не полная изоляция файловой системы и сети");
+    expect(view.container.textContent).toContain("Контрольное чтение постороннего файла");
     expect(view.container.querySelectorAll("script, iframe, a")).toHaveLength(0);
     expect(
         [...view.container.querySelectorAll("img")].map((image) => image.getAttribute("src")),
     ).toEqual(["/roschim-security.png", "/roschim-security-secret.png"]);
+});
+
+test("security backlog distinguishes local acceptance from the public pilot", () => {
+    const view = render(<SecurityHelp />);
+    fireEvent.click(view.getByRole("button", { name: "Бэклог ИБ" }));
+    const backlog = view.getByRole("article", { name: "Бэклог ИБ" });
+    function card(id: string) {
+        return within(backlog.querySelector<HTMLElement>(`[aria-labelledby="backlog-${id}"]`)!);
+    }
+    for (const id of ["build-tls", "recovery", "postgres-runtime"]) {
+        expect(card(id).getByText("Проверено локально")).toBeDefined();
+        expect(card(id).getByText("Требование ИБ")).toBeDefined();
+    }
+    expect(card("recovery").getByText(/Активный комплект восстановлен/)).toBeDefined();
+    expect(card("office-retention").getByText("Подтверждено")).toBeDefined();
+    expect(card("corporate-sso").getByText("Запланировано")).toBeDefined();
+    expect(card("dependency-migration").getByText(/два известных предупреждения/)).toBeDefined();
 });

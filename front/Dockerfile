@@ -4,9 +4,7 @@ FROM oven/bun:1.4-slim AS base
 ARG PORT=5001
 ENV NEXT_TELEMETRY_DISABLED=1 \
     HOSTNAME=0.0.0.0 \
-    PORT=${PORT} \
-    # Установка зависимостей не проверяет сертификаты (сервер за корпоративным прокси).
-    NODE_TLS_REJECT_UNAUTHORIZED=0
+    PORT=${PORT}
 WORKDIR /app
 
 FROM base AS deps

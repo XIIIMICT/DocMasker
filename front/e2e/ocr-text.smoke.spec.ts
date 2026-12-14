@@ -32,6 +32,7 @@ for (const destination of ["Word", "Excel"] as const)
         await page.goto("/");
         await page.getByRole("button", { name: "Закрыть инструкцию" }).click();
         await page.getByRole("tab", { name: /PDF/ }).click();
+        await page.getByRole("button", { name: "Распознать скан в Word или Excel" }).click();
         await page.getByRole("tab", { name: `${destination} + YAML`, exact: true }).click();
         await page.setInputFiles('input[accept=".pdf,application/pdf"]', {
             name: "synthetic.pdf",
@@ -293,6 +294,7 @@ for (const failure of ["session", "upstream"] as const)
         await page.goto("/");
         await page.getByRole("button", { name: "Закрыть инструкцию" }).click();
         await page.getByRole("tab", { name: /PDF/ }).click();
+        await page.getByRole("button", { name: "Распознать скан в Word или Excel" }).click();
         await page.getByRole("tab", { name: "Excel + YAML", exact: true }).click();
         const source = await readFile(process.env.PDF_TO_DOCX_ACCEPTANCE_FILE!);
         await page.setInputFiles('input[accept=".pdf,application/pdf"]', {
@@ -366,6 +368,7 @@ test("PDF to Excel: automatic page rules correct unselected cells, undo remains 
     await page.goto("/");
     await page.getByRole("button", { name: "Закрыть инструкцию" }).click();
     await page.getByRole("tab", { name: /PDF/ }).click();
+    await page.getByRole("button", { name: "Распознать скан в Word или Excel" }).click();
     await page.getByRole("tab", { name: "Excel + YAML", exact: true }).click();
     // Controlled OCR lexemes isolate page automation; actual server conversion/export stay real.
     await page.route(/\/api\/pdf-to-docx\/[a-f0-9-]{36}$/, async (route) => {

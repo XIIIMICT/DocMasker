@@ -834,7 +834,14 @@ types; `GET /documents/{id}` returns its revision and private review;
 resubmits a failed review; DELETE revokes and starts cleanup.
 
 `/batches`, `/batches/{id}/start`, `/batches/{id}/result` use the same owner/queue
-boundary. `/restore-original` accepts one masked result and one exact-original
+boundary. `POST /batches/{id}/package` accepts `{"documents": [id, ...]}` for
+up to 20 explicitly selected, confirmed documents in the caller's batch.
+It returns one ZIP with the numbered document/YAML pairs. Authenticated
+`POST /restore-batch` accepts a single multipart `file` containing those
+numbered pairs after client-side password handling. It returns one
+`originals.zip` after all pairs verify, or a fixed error without an attachment.
+Both ZIP responses use `Cache-Control: no-store`.
+`/restore-original` accepts one masked result and one exact-original
 capsule and returns an existing durable job with `original.<source-format>`.
 All stages are unavailable by default; see [Office stages](OFFICE_STAGES.md)
 for the canonical retention, crypto, error/refusal and format contract.

@@ -99,3 +99,5 @@ Authenticated jobs persist their owner and bypass persistent result caching.
 Status/result/cancel and PDF consumers must use the owner-checked repository
 read before touching private files. Review sources and metadata are owner scoped.
 Leased temporary workspaces and orphan GC contracts: `docs/SECURITY.md`.
+
+The Office deadline starts at upload and also bounds batch children. PostgreSQL determines expiry. The worker removes files after cancellation acknowledgement. Keep shorter job TTLs and cap both job and cache settings at two hours.

@@ -1,0 +1,31 @@
+# Optional overlay. A trusted host supervisor runs a fresh container per request.
+# The web, queue and parser containers never receive the Docker control socket.
+services:
+  back:
+    environment:
+      STRICT_RUNNER_SOCKET: /office-strict/once.sock
+    volumes:
+      - strict-work:/office-strict
+  worker:
+    environment:
+      STRICT_RUNNER_SOCKET: /office-strict/once.sock
+    volumes:
+      - strict-work:/office-strict
+  office-once:
+    profiles: [strict]
+    image: kashtanka-office-runner:local
+    environment:
+      OFFICE_SINGLE_USE: "1"
+    network_mode: none
+    user: "100:101"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 1536m
+    cpus: 2
+    restart: "no"
+    volumes:
+      - strict-work:/office-work
+volumes:
+  strict-work:

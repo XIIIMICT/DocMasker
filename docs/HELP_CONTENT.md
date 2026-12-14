@@ -111,3 +111,20 @@ workflow state. Surrounding surfaces use the active palette. Preserve original c
 no filters, recoloring or game-icon substitution. Only this help page uses it.
 The header, numbered reading cards and distinct caution/open-item treatment
 change presentation; the authored inventory and its evidence limits stay intact.
+
+The ИБ tab has two subpages in the same dialog. The corporate deployment brief
+is authored in `corporate-connection.ru.json`; its Markdown download is rendered
+from the same content. Examples use generic service names and contain no access
+credentials or private deployment details. The brief describes future infrastructure
+and identity integration.
+
+Maintain security work in `security-backlog.ru.json`. Give each entry a stable ID,
+a scope, a status, the requirement it addresses and a testable acceptance
+condition. Append dated change records that explain the work and what it
+verified or closed, including the environment and the remaining scope where
+applicable. Record local acceptance separately from rollout. Keep the history
+when updating the current status and put the newest records first.
+Use a dated `verifiedAt` list item in `security.ru.json`
+when a newly verified control merits emphasis. Remove stale emphasis during
+the next content review. The date records verification of that control, not the
+date when the help page was built.

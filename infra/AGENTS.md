@@ -105,17 +105,14 @@ owned by `docs/OCR_TEXT_REVIEW.md`.
   startup race. CI uses its own isolated stack with its own healthchecks and
   applies migrations explicitly.
 
-## Containers & TLS (current state, stage 6 deferred)
+## Containers & TLS
 
 - Back image is Alpine, runs as `appuser` (non-root). Front prod image runs as
   the image's `node` user with `--chown=node:node` copies.
-- TLS verification is **bypassed at build time on purpose** (maintainer
-  decision, mirrors ReportCollector): `back/Dockerfile` uses
-  `uv sync --allow-insecure-host pypi.org --allow-insecure-host
-  files.pythonhosted.org`; `front/Dockerfile` base stage sets
-  `NODE_TLS_REJECT_UNAUTHORIZED=0` (build/dev only — the Node prod runtime
-  does not inherit it). Replacing with a trusted corporate CA
-  (`NODE_EXTRA_CA_CERTS` / system trust store) belongs to stage 6.
+- Dependency installation in both Dockerfiles uses normal TLS certificate
+  verification and frozen lockfiles. If an approved corporate proxy requires
+  a private CA, configure trust on the build worker as described in
+  `docs/SECURITY.md`.
 - Container hardening (`read_only`, `tmpfs`, `cap_drop`, `no-new-privileges`,
   `pids_limit`, resource limits), reverse-proxy/TLS/auth guidance and
   observability are **deferred** — see `TODO.md`.
@@ -146,7 +143,7 @@ owned by `docs/OCR_TEXT_REVIEW.md`.
 ## Local security audit integration
 
 The optional `infra/compose.office.yaml` overlay adds a no-network Linux
-parser service and separate key initialization volumes. Do not mount application
+parser service. Legacy v1 key mounts and strict single-use workers require their respective optional overlays. Do not mount application
 credentials or master keys into `office-runner`. Flags remain off by default;
 initialization and migrations are explicit. Stage acceptance, key backup and
 OS prerequisites are specified in `docs/OFFICE_STAGES.md`.
@@ -160,3 +157,7 @@ The Office image needs local rus+eng Tesseract for Stage 3 inline RTF
 rasters. Keep the amd64 Office image and bilingual OCR check required in CI.
 Test with the no-network, read-only Office runner and a private
 job workspace. Never enable a host OCR fallback. See docs/RTF_POLICY.md.
+
+For optional strict PDF use compose.pdf.strict.yaml with pdf-once.sh in addition to the Office supervisor. Initialize separate private volumes before opening the API. See docs/OFFICE_STAGES.md.
+
+Apply migration 0011 before enabling Office traffic. Verify cleanup on synthetic data and follow docs/FRANCE_PORTABLE_PAIR.md before any rollout.

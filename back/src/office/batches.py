@@ -20,7 +20,8 @@ from src.jobs.routing import enqueue
 from src.jobs.schema import office_batches as batches
 from src.office import service
 from src.office.dependencies import office_repository, office_store
-from src.office.repository import OfficeConflictError, OfficeMissingError
+from src.office.recovery_batch import MAX_PACKAGE_BYTES, MAX_PAIRS
+from src.office.repository import TTL_SECONDS, OfficeConflictError, OfficeMissingError
 from src.office.storage import digest
 
 
@@ -57,7 +58,10 @@ def create(source: bytes, filename: str, labels: list[str]) -> dict:
         now = conn.execute(select(func.clock_timestamp())).scalar_one()
         conn.execute(
             insert(batches).values(
-                id=uuid.UUID(identifier), owner_id=owner, created_at=now, expires_at=now + timedelta(days=1)
+                id=uuid.UUID(identifier),
+                owner_id=owner,
+                created_at=now,
+                expires_at=now + timedelta(seconds=TTL_SECONDS),
             )
         )
     try:
@@ -99,6 +103,7 @@ def reconcile(identifier: str, owner: str) -> dict:
             return {
                 "state": "error" if job.status in {"failed", "cancelled", "expired"} else "processing",
                 "entries": [],
+                "processing": {"phase": job.phase, "progress": job.progress},
             }
         with zipfile.ZipFile(io.BytesIO(artifact_store().read(job.id, "result"))) as archive:
             if files.path(identifier, "plan.json").is_file():
@@ -148,8 +153,12 @@ def state(identifier: str) -> dict:
         value = {key: entry[key] for key in ("index", "filename", "bytes", "kind", "state", "reason", "document_id")}
         if entry["document_id"]:
             try:
-                document = service.state(entry["document_id"])
+                document = service.state(entry["document_id"], include_review=False)
                 value |= {"state": document["state"], "revision": document["revision"]}
+                if "processing" in document:
+                    value["processing"] = document["processing"]
+                if document["error_code"]:
+                    value["reason"] = document["error_code"]
             except OfficeMissingError:
                 value["state"] = "cancelled"
         entries.append(value)
@@ -159,6 +168,7 @@ def state(identifier: str) -> dict:
         "filename": metadata["filename"],
         "entries": entries,
         "expires_at": row["expires_at"].isoformat(),
+        "processing": payload.get("processing"),
     }
 
 
@@ -208,11 +218,44 @@ def export(identifier: str) -> bytes:
                 continue
             value, _mime, _name = service.artifact(child, "result")
             count += 1
-            info = zipfile.ZipInfo(f"document-{count:03d}.docx", (1980, 1, 1, 0, 0, 0))
+            extension = "xlsx" if entry["kind"] in {"xlsx", "xlsm"} else "docx"
+            info = zipfile.ZipInfo(f"document-{count:03d}.{extension}", (1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, value)
     if count == 0:
         raise OfficeConflictError
+    return buffer.getvalue()
+
+
+def export_package(identifier: str, selected: list[str]) -> bytes:
+    batch = state(identifier)
+    entries = {entry["document_id"]: entry for entry in batch["entries"] if entry["document_id"]}
+    if (
+        not 1 <= len(selected) <= MAX_PAIRS
+        or len(set(selected)) != len(selected)
+        or any(child not in entries or entries[child]["state"] != "confirmed" for child in selected)
+    ):
+        raise OfficeConflictError
+    total = 0
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as output:
+        for child in selected:
+            entry = entries[child]
+            value, _, _ = service.artifact(child, "archive")
+            extension = "xlsx" if entry["kind"] in {"xlsx", "xlsm"} else "docx"
+            with zipfile.ZipFile(io.BytesIO(value)) as pair:
+                document = pair.read(f"document.{extension}")
+                keys = pair.read("keys.yaml")
+            total += len(document) + len(keys)
+            if total > MAX_PACKAGE_BYTES:
+                code = "batch_archive_too_large"
+                raise ApiError(code, "Готовый комплект превышает 100 МиБ.", 413)
+            stem = f"document-{entry['index'] + 1:03d}"
+            output.writestr(f"{stem}.{extension}", document)
+            output.writestr(f"{stem}.yaml", keys)
+    if buffer.tell() > MAX_PACKAGE_BYTES:
+        code = "batch_archive_too_large"
+        raise ApiError(code, "Готовый комплект превышает 100 МиБ.", 413)
     return buffer.getvalue()
 
 
@@ -245,10 +288,15 @@ def delete(identifier: str) -> dict:
 def sweep() -> None:
     files = office_store()
     with office_repository().engine.connect() as conn:
-        rows = [dict(row) for row in conn.execute(select(batches)).mappings()]
+        rows = [
+            dict(row)
+            for row in conn.execute(
+                select(batches, (batches.c.expires_at <= func.clock_timestamp()).label("expired"))
+            ).mappings()
+        ]
     for row in rows:
         identifier = str(row["id"])
-        if row["deleted_at"] is None and row["expires_at"].timestamp() > time.time():
+        if row["deleted_at"] is None and not row["expired"]:
             with contextlib.suppress(OfficeMissingError):
                 reconcile(identifier, row["owner_id"])
             continue

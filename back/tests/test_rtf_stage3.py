@@ -13,7 +13,7 @@ from src.masking.rtf_extensions import TextLayer
 from src.masking.rtf_input import RtfInputError
 from src.office import rtf, rtf_raster
 from src.office.docx import OfficeContentError, confirm, review
-from src.office.recovery import ServerKeys, restore_original, seal_original
+from src.office.recovery import ServerKeys, restore_original, seal_original, seal_pair
 
 
 def image_bytes(codec="PNG", width=420, **kwargs: object):
@@ -67,6 +67,7 @@ def test_raster_projection_and_capsule(codec, monkeypatch, tmp_path):
         source, result, mapping, "rtf", keys, engine=binding["engine"], converter=binding["converter"]
     )
     assert restore_original(result, capsule, keys) == (source, "rtf")
+    assert restore_original(result, seal_pair(source, result, "rtf")) == (source, "rtf")
 
 
 @pytest.mark.parametrize(

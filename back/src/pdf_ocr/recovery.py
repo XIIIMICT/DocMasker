@@ -7,6 +7,7 @@ import itertools
 import json
 import tempfile
 import zlib
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
@@ -14,13 +15,12 @@ import numpy as np
 from PIL import Image
 from pypdf import PdfReader
 
-from .limits import PdfReviewError
-from .service import _clamp, export, page_name, validate_decisions
+from .limits import DPI, MAX_PAGE_PIXELS, MAX_PAGES, PdfReviewError
+from .service import _clamp, export, page_name, validate_decisions, write_rasters
 
 MAX_FILE = 128 * 1024**2
 MAX_KEYS = 16 * 1024**2
-MAX_PIXELS = 10_000_000
-MAX_TOTAL = 20_000_000
+MAX_TOTAL = 160_000_000
 MAX_PATCH_PIXELS = 2_000_000
 MAX_PATCHES = 1000
 
@@ -88,21 +88,26 @@ def parse_keys(data: bytes) -> dict[str, Any]:
     return obj
 
 
-def read_rasters(data: bytes, geometry: list[list[int]]) -> list[Image.Image]:
-    require(type(geometry) is list and 1 <= len(geometry) <= 40)
+def validate_geometry(geometry: list[list[int]]) -> int:
+    require(type(geometry) is list and 1 <= len(geometry) <= MAX_PAGES)
     total = 0
     for g in geometry:
         require(type(g) is list and len(g) == 2 and all(integer(v) and v > 0 for v in g))
-        require(g[0] * g[1] <= MAX_PIXELS)
+        require(g[0] * g[1] <= MAX_PAGE_PIXELS, "pdf_recovery_limit")
         total += g[0] * g[1]
     require(total <= MAX_TOTAL, "pdf_recovery_limit")
+    return total
+
+
+def read_rasters(data: bytes, geometry: list[list[int]]) -> Iterator[Image.Image]:
+    """Yield one bounded RGB page at a time; each page is closed on advance."""
+    validate_geometry(geometry)
     reader = PdfReader(io.BytesIO(data), strict=True)
     require(len(reader.pages) == len(geometry))
     require(set(cast("Any", reader.trailer["/Root"])) == {"/Type", "/Pages"} and reader.metadata is None)
-    images = []
-    for page, (w, h) in zip(reader.pages, geometry, strict=False):
+    for page, (w, h) in zip(reader.pages, geometry, strict=True):
         require(set(page) <= {"/Type", "/Parent", "/Resources", "/MediaBox", "/Contents"})
-        require(list(page.mediabox) == [0, 0, w * 72 / 200, h * 72 / 200])
+        require(list(page.mediabox) == [0, 0, w * 72 / DPI, h * 72 / DPI])
         resources = cast("Any", page["/Resources"])
         require(set(resources) == {"/XObject"})
         xs = resources["/XObject"]
@@ -124,33 +129,36 @@ def read_rasters(data: bytes, geometry: list[list[int]]) -> list[Image.Image]:
         require(obj["/BitsPerComponent"] == 8 and obj["/Filter"] == "/FlateDecode")
         content = cast("Any", page["/Contents"].get_object())
         require(not content)
-        expected = f"q {w * 72 / 200:.8f} 0 0 {h * 72 / 200:.8f} 0 0 cm /Raster Do Q".encode()
+        expected = f"q {w * 72 / DPI:.8f} 0 0 {h * 72 / DPI:.8f} 0 0 cm /Raster Do Q".encode()
         require(content._data == expected)  # noqa: SLF001 - inspect encoded bytes without unbounded decompression
         dec = zlib.decompressobj()
         pixels = dec.decompress(obj._data, w * h * 3 + 1)  # noqa: SLF001 - bounded raw stream decoding
         require(len(pixels) == w * h * 3 and dec.eof and not dec.unused_data and not dec.unconsumed_tail)
-        images.append(Image.frombytes("RGB", (w, h), pixels))
-    return images
+        with Image.frombytes("RGB", (w, h), pixels) as image:
+            del pixels
+            yield image
 
 
 def create(review_dir: Path, request: dict[str, Any], masked: Path, keys: Path) -> None:
     review_dir = Path(review_dir)
     review = json.loads(bounded(review_dir / "review.json"))
-    require(len(review["pages"]) <= 40 and len(request["decisions"]) <= MAX_PATCHES, "pdf_recovery_limit")
-    require(sum(len(d["regions"]) for d in request["decisions"]) <= MAX_PATCHES, "pdf_recovery_limit")
+    geometry = [[page["width"], page["height"]] for page in review["pages"]]
+    total = validate_geometry(geometry)
     masks = validate_decisions(review, request)
-    payload = {"format": "kashtanka-pdf-pixel-patches", "version": 1, "masked_sha256": "", "pages": [], "patches": []}
-    total = patch_pixels = 0
-    for p in review["pages"]:
+    require(sum(map(len, masks.values())) <= MAX_PATCHES, "pdf_recovery_limit")
+    payload = {
+        "format": "kashtanka-pdf-pixel-patches",
+        "version": 1,
+        "masked_sha256": "",
+        "pages": geometry,
+        "patches": [],
+    }
+    patch_pixels = 0
+    for p, (w, h) in zip(review["pages"], geometry, strict=True):
         data = bounded(review_dir / page_name(p["page"]))
         require(digest(data) == p["raster_sha256"])
-        w, h = p["width"], p["height"]
-        require(integer(w) and integer(h) and 0 < w * h <= MAX_PIXELS)
-        total += w * h
-        require(total <= MAX_TOTAL, "pdf_recovery_limit")
         with Image.open(io.BytesIO(data)) as im:
             require(im.size == (w, h) and im.mode == "RGB")
-            payload["pages"].append([w, h])
             for box in union_boxes(masks.get(p["page"], []), w, h):
                 patch_pixels += (box[2] - box[0]) * (box[3] - box[1])
                 require(patch_pixels <= MAX_PATCH_PIXELS, "pdf_recovery_limit")
@@ -173,7 +181,7 @@ def create(review_dir: Path, request: dict[str, Any], masked: Path, keys: Path) 
         pdf = bounded(target)
         payload["masked_sha256"] = digest(pdf)
         encoded = json.dumps(payload, ensure_ascii=True, separators=(",", ":")).encode()
-        require(len(encoded) <= MAX_KEYS)
+        require(len(encoded) <= MAX_KEYS, "pdf_recovery_limit")
         Path(tmp, "keys.yaml").write_bytes(encoded)
         Path(tmp, "keys.yaml").chmod(0o600)
         try:
@@ -192,58 +200,48 @@ def restore(masked: Path, keys: Path, destination: Path) -> None:
     if digest(pdf) != payload["masked_sha256"]:
         msg = "pdf_keys_mismatch"
         raise PdfReviewError(msg)
-    images = read_rasters(pdf, payload["pages"])
-    try:
-        patches = payload["patches"]
-        require(type(patches) is list and len(patches) <= MAX_PATCHES)
-        seen = []
-        total = 0
-        for p in patches:
-            require(type(p) is dict and set(p) == {"page", "box", "png"})
-            n, b = p["page"], p["box"]
-            require(integer(n) and 1 <= n <= len(images))
-            require(type(b) is list and len(b) == 4 and all(integer(v) for v in b))
-            w, h = images[n - 1].size
-            require(0 <= b[0] < b[2] <= w and 0 <= b[1] < b[3] <= h)
-            total += (b[2] - b[0]) * (b[3] - b[1])
-            require(total <= MAX_PATCH_PIXELS)
-            require(
-                not any(
-                    n == page and min(b[2], a[2]) > max(b[0], a[0]) and min(b[3], a[3]) > max(b[1], a[1])
-                    for page, a in seen
-                )
+    geometry = payload["pages"]
+    total_pixels = validate_geometry(geometry)
+    patches = payload["patches"]
+    require(type(patches) is list and len(patches) <= MAX_PATCHES)
+    by_page: dict[int, list[tuple[tuple[int, int, int, int], str]]] = {}
+    patch_pixels = 0
+    for patch in patches:
+        require(type(patch) is dict and set(patch) == {"page", "box", "png"})
+        number, box, png = patch["page"], patch["box"], patch["png"]
+        require(integer(number) and 1 <= number <= len(geometry))
+        require(type(box) is list and len(box) == 4 and all(integer(v) for v in box))
+        width, height = geometry[number - 1]
+        require(0 <= box[0] < box[2] <= width and 0 <= box[1] < box[3] <= height)
+        patch_pixels += (box[2] - box[0]) * (box[3] - box[1])
+        require(patch_pixels <= min(MAX_PATCH_PIXELS, total_pixels // 4), "pdf_recovery_limit")
+        page = by_page.setdefault(number, [])
+        require(
+            not any(
+                min(box[2], other[2]) > max(box[0], other[0]) and min(box[3], other[3]) > max(box[1], other[1])
+                for other, _ in page
             )
-            seen.append((n, b))
-            require(type(p["png"]) is str and len(p["png"]) <= MAX_FILE)
-            raw = base64.b64decode(p["png"], validate=True)
-            with Image.open(io.BytesIO(raw)) as crop:
-                require(crop.format == "PNG" and crop.mode == "RGB" and crop.size == (b[2] - b[0], b[3] - b[1]))
-                require(not crop.info and getattr(crop, "n_frames", 1) == 1)
-                crop.load()
-                require(not np.asarray(images[n - 1].crop(b)).any())
-                images[n - 1].paste(crop, b)
-        require(total <= sum(im.width * im.height for im in images) // 4)
-        with tempfile.TemporaryDirectory(dir=Path(destination).parent, prefix=".restore-stage-") as tmp:
-            folder = Path(tmp)
-            pages = []
-            for n, image in enumerate(images, 1):
-                file = folder / page_name(n)
-                image.save(file)
-                pages.append(
-                    {
-                        "page": n,
-                        "width": image.width,
-                        "height": image.height,
-                        "raster_sha256": digest(file.read_bytes()),
-                        "ocr_status": "ready",
-                        "candidates": [],
-                    }
-                )
-            review = {"analysis_id": "local", "source_sha256": "local", "pages": pages}
-            (folder / "review.json").write_text(json.dumps(review))
-            export(folder, {**review, "decisions": []}, folder / "result.pdf")
-            bounded(folder / "result.pdf")
-            (folder / "result.pdf").replace(destination)
-    finally:
-        for image in images:
-            image.close()
+        )
+        require(type(png) is str and len(png) <= MAX_KEYS)
+        left, top, right, bottom = box
+        page.append(((left, top, right, bottom), png))
+
+    def restored_rasters() -> Iterator[Image.Image]:
+        for number, image in enumerate(read_rasters(pdf, geometry), 1):
+            for box, png in by_page.get(number, []):
+                raw = base64.b64decode(png, validate=True)
+                with Image.open(io.BytesIO(raw)) as crop:
+                    require(
+                        crop.format == "PNG" and crop.mode == "RGB" and crop.size == (box[2] - box[0], box[3] - box[1])
+                    )
+                    require(not crop.info and getattr(crop, "n_frames", 1) == 1)
+                    crop.load()
+                    with image.crop(box) as masked_area:
+                        require(not np.asarray(masked_area).any())
+                    image.paste(crop, box)
+            yield image
+
+    with tempfile.TemporaryDirectory(dir=Path(destination).parent, prefix=".restore-stage-") as tmp:
+        staged = Path(tmp) / "result.pdf"
+        write_rasters(restored_rasters(), staged)
+        staged.replace(destination)

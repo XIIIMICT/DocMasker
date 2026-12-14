@@ -1,0 +1,35 @@
+# Optional overlay. A trusted host supervisor runs a fresh container per request.
+# The web, queue and parser containers never receive the Docker control socket.
+services:
+  back:
+    environment:
+      STRICT_PDF_SOCKET: /office-pdf/once.sock
+    volumes:
+      - pdf-strict-work:/office-pdf
+  worker:
+    environment:
+      STRICT_PDF_SOCKET: /office-pdf/once.sock
+    volumes:
+      - pdf-strict-work:/office-pdf
+  pdf-once:
+    profiles: [strict]
+    image: kashtanka-pdf-once:local
+    build:
+      context: ./back
+      target: pdf-once
+    environment:
+      OFFICE_SINGLE_USE: "1"
+      OFFICE_PDF_ONLY: "1"
+    network_mode: none
+    user: "100:101"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 1536m
+    cpus: 2
+    restart: "no"
+    volumes:
+      - pdf-strict-work:/office-work
+volumes:
+  pdf-strict-work:

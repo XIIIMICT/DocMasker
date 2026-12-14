@@ -13,6 +13,7 @@ from pathlib import Path
 
 import psutil
 
+from src.config import get_settings
 from src.native_environment import native_environment
 
 from .limits import MAX_ARTIFACT_BYTES, MAX_JOB_SECONDS, MAX_RSS_BYTES, PdfReviewError
@@ -33,6 +34,17 @@ def run(
         except BlockingIOError:
             msg = "pdf_busy"
             raise PdfReviewError(msg) from None
+        # Restoration has only the original YAML/ZIP, never a trusted profile.
+        # With the optional overlay all PDF restores use the single-use worker.
+        single_use = action == "restore_pdf" and bool(get_settings().strict_pdf_socket)
+        if action in {"analyze", "export", "apply_pdf"}:
+            options = folder / ("options.json" if action == "analyze" else "request.json")
+            single_use = json.loads(options.read_bytes()).get("strict") is True
+        if single_use:
+            from .strict import process as isolated_pdf  # noqa: PLC0415
+
+            isolated_pdf(action, folder, source, progress, checkpoint)
+            return
         process = subprocess.Popen(  # noqa: S603 - fixed module and server-generated paths, no shell
             [sys.executable, "-m", "src.pdf_ocr.isolated", action, str(folder), str(source or folder)],
             stdout=subprocess.DEVNULL,

@@ -99,6 +99,9 @@ describe("current guide truth guards", () => {
         expect(guide.formats.map((item) => item.name)).toEqual([
             "Word (.docx)",
             "Excel (.xlsx)",
+            "RTF (.rtf)",
+            "Excel с VBA (.xlsm)",
+            "Пакет документов",
             "PDF · скан (.pdf)",
         ]);
     });

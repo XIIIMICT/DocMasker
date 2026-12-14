@@ -8,9 +8,9 @@ import pytest
 from openpyxl import Workbook, load_workbook
 from openpyxl.styles import Font
 
-from src.masking.xlsm_input import normalize_xlsm_to_xlsx
+from src.masking.xlsm_input import ExcelInputError, normalize_xlsm_to_xlsx
 from src.office.docx import OfficeContentError
-from src.office.xlsx import confirm, inspect, review
+from src.office.xlsx import confirm, inspect, review, verify_result
 
 
 def workbook_bytes(*, formula="=B2*2"):
@@ -27,6 +27,152 @@ def workbook_bytes(*, formula="=B2*2"):
     output = io.BytesIO()
     workbook.save(output)
     return output.getvalue()
+
+
+def xlsx_with_default_content_type(source: bytes, *, duplicate: bool = False) -> bytes:
+    output = io.BytesIO()
+    workbook_mime = b"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"
+    with zipfile.ZipFile(io.BytesIO(source)) as archive, zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as result:
+        for name in archive.namelist():
+            data = archive.read(name)
+            if name == "[Content_Types].xml":
+                data = data.replace(b'ContentType="application/xml"', b'ContentType="' + workbook_mime + b'"')
+                data = data.replace(
+                    b'<Override PartName="/xl/workbook.xml" ContentType="' + workbook_mime + b'"/>', b""
+                )
+                if duplicate:
+                    data = data.replace(
+                        b"</Types>", b'<Default Extension="XML" ContentType="application/xml"/></Types>'
+                    )
+            result.writestr(name, data)
+    return output.getvalue()
+
+
+def test_xml_default_workbook_type_can_be_reviewed_and_masked():
+    source = xlsx_with_default_content_type(workbook_bytes())
+    payload = review(source, ["person"])
+    assert payload["proposals"]
+    decisions = [dict(item, accepted=True) for item in payload["proposals"]]
+    masked, _, _ = confirm(source, decisions, ["person"], allow_no_matches=False)
+    book = load_workbook(io.BytesIO(masked))
+    assert book["Учебный лист"]["A2"].value == "[PERSON_1]"
+    book.close()
+
+
+def test_free_text_keeps_full_name_and_other_matches():
+    workbook = Workbook()
+    roster = workbook.active
+    roster.append(["ФИО"])
+    name = "Звездов Иван Олегович"
+    roster.append([name])
+    prose = workbook.create_sheet("Свободный текст")
+    prose.append([f"Сотрудник {name}, связь: user@example.invalid, +7 (916) 123-45-67."])
+    output = io.BytesIO()
+    workbook.save(output)
+    labels = ["person", "email", "phone"]
+    result = review(output.getvalue(), labels)
+    matches = [(item["label"], item["text"]) for item in result["proposals"] if item["sheet"] == prose.title]
+    assert ("person", name) in matches
+    assert sum(label == "person" for label, _ in matches) == 1
+    assert {label for label, _ in matches} == set(labels)
+    decisions = [dict(item, accepted=True) for item in result["proposals"]]
+    masked, _, _ = confirm(output.getvalue(), decisions, labels, allow_no_matches=False)
+    with io.BytesIO(masked) as stream:
+        masked_book = load_workbook(stream)
+        assert masked_book.worksheets[0]["A2"].value == "[PERSON_1]"
+        assert masked_book.worksheets[1]["A1"].value.startswith("Сотрудник [PERSON_1],")
+        masked_book.close()
+
+
+@pytest.mark.parametrize(("heading", "length"), [("Полис ОМС", 16), ("Банковский счёт", 20)])
+def test_unrelated_number_keeps_its_full_value_when_inn_matches_only_inside_it(heading, length):
+    workbook = Workbook()
+    inn = "770116839013"
+    number = ("9" + inn).ljust(length, "8")
+    workbook.active.append(["ИНН", heading])
+    workbook.active.append([inn, number])
+    output = io.BytesIO()
+    workbook.save(output)
+    source = output.getvalue()
+    labels = ["bank_details"]
+    proposals = review(source, labels)["proposals"]
+    assert [item["text"] for item in proposals] == [inn]
+    masked, _, _ = confirm(source, [dict(item, accepted=True) for item in proposals], labels, allow_no_matches=False)
+    result = load_workbook(io.BytesIO(masked))
+    assert result.active["A2"].value == "[BANK_DETAILS_1]"
+    assert result.active["B2"].value == number
+    result.close()
+
+
+@pytest.mark.parametrize(("heading", "number"), [("Описание", "9770116839013888"), ("Полис ОМС", "770116839013")])
+def test_inn_remainder_in_unqualified_cell_or_as_whole_value_still_refuses(heading, number):
+    workbook = Workbook()
+    workbook.active.append(["ИНН", heading])
+    workbook.active.append(["770116839013", number])
+    output = io.BytesIO()
+    workbook.save(output)
+    source = output.getvalue()
+    labels = ["bank_details"]
+    proposals = review(source, labels)["proposals"]
+    decisions = [dict(item, accepted=item["cell"] == "A2") for item in proposals]
+    with pytest.raises(OfficeContentError, match="accepted_value_remains"):
+        confirm(source, decisions, labels, allow_no_matches=False)
+
+
+@pytest.mark.parametrize("extra", ["none", "unknown_reference", "modified_number", "attribute", "missing_mask"])
+def test_shared_string_number_requires_original_value_and_only_qualified_references(extra):
+    namespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    inn = "770116839013"
+    number = f"9{inn}888"
+    part = "xl/worksheets/sheet1.xml"
+    source = io.BytesIO()
+    with zipfile.ZipFile(source, "w") as archive:
+        other_cell = '<c r="C2" t="s"><v>0</v></c>' if extra == "unknown_reference" else ""
+        mask = "[BANK_DETAILS_2]" if extra == "missing_mask" else "[BANK_DETAILS_1]"
+        archive.writestr(
+            part,
+            f'<worksheet xmlns="{namespace}"><sheetData><row><c r="A2" t="inlineStr"><is><t>{mask}</t>'
+            f'</is></c><c r="B2" t="s"><v>0</v></c>{other_cell}</row></sheetData></worksheet>',
+        )
+        attr = f' data="{inn}"' if extra == "attribute" else ""
+        value = f"8{number[1:]}" if extra == "modified_number" else number
+        archive.writestr("xl/sharedStrings.xml", f'<sst xmlns="{namespace}"><si><t{attr}>{value}</t></si></sst>')
+    accepted = [{"label": "bank_details", "detail_kind": "ИНН", "text": inn}]
+    preserved = {(part, "B2"): number}
+    masks = {(part, "A2"): "[BANK_DETAILS_1]"}
+    if extra == "none":
+        verify_result(source.getvalue(), accepted, preserved, masks)
+    else:
+        with pytest.raises(OfficeContentError, match="accepted_value_remains"):
+            verify_result(source.getvalue(), accepted, preserved, masks)
+
+
+@pytest.mark.parametrize("formula", [False, True])
+def test_plain_string_number_is_distinct_but_string_formula_cache_is_checked(formula):
+    namespace = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
+    snils = "11223344595"
+    number = f"98{snils}765"
+    part = "xl/worksheets/sheet1.xml"
+    source = io.BytesIO()
+    expression = '<f>"synthetic"</f>' if formula else ""
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr(
+            part,
+            f'<worksheet xmlns="{namespace}"><sheetData><row><c r="B2" t="str">{expression}<v>{number}</v>'
+            f"</c></row></sheetData></worksheet>",
+        )
+    accepted = [{"label": "snils", "text": snils}]
+    preserved = {(part, "B2"): number}
+    if formula:
+        with pytest.raises(OfficeContentError, match="accepted_value_remains"):
+            verify_result(source.getvalue(), accepted, preserved, {})
+    else:
+        verify_result(source.getvalue(), accepted, preserved, {})
+
+
+def test_duplicate_xml_defaults_refused():
+    with pytest.raises(ExcelInputError, match="Тип содержимого"):
+        inspect(xlsx_with_default_content_type(workbook_bytes(), duplicate=True))
 
 
 def xlsm(source):

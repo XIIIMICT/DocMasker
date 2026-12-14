@@ -82,5 +82,84 @@ def test_unknown_custom_xml_is_not_silently_discarded():
     document = Document()
     buffer = io.BytesIO()
     document.save(buffer)
-    with pytest.raises(OfficeContentError, match="unsupported_content"):
+    with pytest.raises(OfficeContentError, match="docx_custom_xml"):
         review(normalize_docx(buffer.getvalue()), ["person"])
+
+
+def paginated_docx(*, code="PAGE", cached="1", closing="end", in_footer=True):
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    document = Document(io.BytesIO(supported_docx()))
+    paragraph = document.sections[0].footer.paragraphs[0] if in_footer else document.add_paragraph()
+    paragraph.add_run("Страница ")
+    for tag, value in (("fldChar", "begin"), ("instrText", code), ("fldChar", "separate"), ("t", cached)):
+        element = OxmlElement(f"w:{tag}")
+        if tag == "fldChar":
+            element.set(qn("w:fldCharType"), value)
+        else:
+            element.text = value
+        paragraph.add_run()._r.append(element)
+    if closing:
+        marker = OxmlElement("w:fldChar")
+        marker.set(qn("w:fldCharType"), closing)
+        paragraph.add_run()._r.append(marker)
+    result = io.BytesIO()
+    document.save(result)
+    return result.getvalue()
+
+
+@pytest.mark.parametrize("code", [" PAGE ", "NUMPAGES", "NUMPAGES " + r"\* MERGEFORMAT"])
+def test_native_docx_pagination_remains_live_and_original_is_byte_exact(code):
+    original = paginated_docx(code=code)
+    source = normalize_docx(original)
+    with pytest.raises(OfficeContentError, match="unsupported_content"):
+        review(source, ["person"])
+    payload = review(source, ["person"], allow_page_fields=True)
+    assert payload["proposals"]
+    result, mapping, binding = confirm(
+        source,
+        decisions(payload),
+        ["person"],
+        allow_no_matches=False,
+        allow_page_fields=True,
+    )
+    with zipfile.ZipFile(io.BytesIO(result)) as archive:
+        footer = etree.fromstring(archive.read("word/footer1.xml"))
+        assert footer.xpath("//*[local-name()='instrText']/text()") == [code]
+        assert [
+            m.get("{http://schemas.openxmlformats.org/wordprocessingml/2006/main}fldCharType")
+            for m in footer.xpath("//*[local-name()='fldChar']")
+        ] == ["begin", "separate", "end"]
+        assert "Иван Петров" not in archive.read("word/document.xml").decode()
+    keyring = ServerKeys("test", {"test": b"s" * 32})
+    key = seal_original(
+        original,
+        result,
+        mapping,
+        "docx",
+        keyring,
+        engine=binding["engine"],
+        converter=binding["converter"],
+    )
+    assert restore_original(result, key, keyring) == (original, "docx")
+
+
+@pytest.mark.parametrize(
+    "options",
+    [
+        {"code": "AUTHOR"},
+        {"code": "MERGEFIELD Example"},
+        {"code": "PAGE other"},
+        {"cached": "Скрытый текст"},
+        {"closing": ""},
+        {"closing": "begin"},
+        {"in_footer": False},
+    ],
+)
+def test_unapproved_word_fields_still_fail_closed(options):
+    source = normalize_docx(paginated_docx(**options))
+    with pytest.raises(OfficeContentError, match="unsupported_word_field"):
+        review(source, ["person"], allow_page_fields=True)
+    with pytest.raises(OfficeContentError, match="unsupported_word_field"):
+        confirm(source, [], ["person"], allow_no_matches=True, allow_page_fields=True)

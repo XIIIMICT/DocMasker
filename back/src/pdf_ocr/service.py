@@ -9,7 +9,7 @@ import hashlib
 import json
 import math
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -25,8 +25,8 @@ from pypdf.generic import (
     NumberObject,
 )
 
-from .entities import find_entities
-from .geometry import intersect
+from .entities import filter_table_spanning_words, find_entities
+from .geometry import bounds, intersect
 from .limits import (
     DPI,
     MAX_ARTIFACT_BYTES,
@@ -95,19 +95,24 @@ def analyze(
                 raise PdfReviewError(msg)
             candidates = []
             words = []
+            ambiguous = []
             ocr_status = "not_requested"
             if labels:
                 try:
                     words = recognize(image, output / name)
+                    words, ambiguous = filter_table_spanning_words(words, image)
                     # No text on a visibly nonblank raster is not a clean scan.
                     ink = float((np.asarray(image.convert("L")) < 180).mean())
-                    if not words and ink > 0.0005:
+                    if not words and not ambiguous and ink > 0.0005:
                         msg = "pdf_unreadable_page"
                         raise PdfReviewError(msg)  # noqa: TRY301 - page-local native failure becomes manual review
                     candidates = find_entities(words, image, labels)
-                    ocr_status = "ready"
+                    ocr_status = "partial" if ambiguous else "ready"
                 except Exception:  # noqa: BLE001 - native failures become explicit manual-review pages
                     ocr_status = "error"
+            warning_regions = {
+                tuple(_clamp(bounds([word], padding=0), image.width, image.height)) for word in ambiguous
+            }
             for number, candidate in enumerate(candidates):
                 candidate.update(id=f"p{index + 1}-c{number + 1}", page=index + 1, raster_sha256=raster_hash)
                 candidate["regions"] = [_clamp(b, image.width, image.height) for b in candidate["regions"]]
@@ -123,6 +128,10 @@ def analyze(
                     "height": image.height,
                     "raster_sha256": raster_hash,
                     "ocr_status": ocr_status,
+                    "ocr_warning_regions": sorted(
+                        (box for box in warning_regions if box[0] < box[2] and box[1] < box[3]),
+                        key=lambda box: (box[1], box[0], box[3], box[2]),
+                    ),
                     "transform": transform,
                     "candidates": candidates,
                     "words": [
@@ -293,23 +302,38 @@ def validate_decisions(review: dict[str, Any], request: dict[str, Any]) -> dict[
 def export(review_dir: Path, request: dict[str, Any], destination: Path) -> None:
     review = json.loads((review_dir / "review.json").read_bytes())
     masks = validate_decisions(review, request)
+
+    def pages() -> Iterator[Image.Image]:
+        for metadata in review["pages"]:
+            number = metadata["page"]
+            source = review_dir / page_name(number)
+            if _digest(source) != metadata["raster_sha256"]:
+                msg = "pdf_stale_review"
+                raise PdfReviewError(msg)
+            with Image.open(source) as raw, raw.convert("RGB") as image:
+                draw = ImageDraw.Draw(image)
+                for box in masks.get(number, []):
+                    x1, y1, x2, y2 = _clamp(box, image.width, image.height)
+                    draw.rectangle((x1, y1, x2 - 1, y2 - 1), fill="black")
+                yield image
+
+    write_rasters(pages(), destination)
+
+
+def write_rasters(images: Iterable[Image.Image], destination: Path) -> None:
+    """Keep only the compressed PDF objects plus the current decoded page."""
     writer = PdfWriter()
     writer.metadata = None
-    for metadata in review["pages"]:
-        source = review_dir / page_name(metadata["page"])
-        if _digest(source) != metadata["raster_sha256"]:
-            msg = "pdf_stale_review"
-            raise PdfReviewError(msg)
-        with Image.open(source) as raw:
-            image = raw.convert("RGB")
-        draw = ImageDraw.Draw(image)
-        for box in masks.get(metadata["page"], []):
-            x1, y1, x2, y2 = _clamp(box, image.width, image.height)
-            draw.rectangle((x1, y1, x2 - 1, y2 - 1), fill="black")
+    stored = 0
+    for image in images:
         width, height = image.size
         stream = EncodedStreamObject()
         # A fresh lossless RGB stream: no original PDF object survives.
         stream._data = zlib.compress(image.tobytes())  # noqa: SLF001 - pypdf's encoded-stream construction API
+        stored += len(stream._data)  # noqa: SLF001
+        if stored > MAX_ARTIFACT_BYTES:
+            msg = "pdf_artifact_limit"
+            raise PdfReviewError(msg)
         stream.update(
             {
                 NameObject("/Type"): NameObject("/XObject"),
@@ -329,7 +353,6 @@ def export(review_dir: Path, request: dict[str, Any], destination: Path) -> None
         content = DecodedStreamObject()
         content.set_data(f"q {physical_width:.8f} 0 0 {physical_height:.8f} 0 0 cm /Raster Do Q".encode("ascii"))
         page[NameObject("/Contents")] = writer._add_object(content)  # noqa: SLF001
-        image.close()
     with destination.open("wb") as out:
         writer.write(out)
     writer.close()

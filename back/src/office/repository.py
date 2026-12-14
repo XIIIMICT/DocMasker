@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import exists, func, insert, select, update
 
+from src.config import MAX_RETENTION_SECONDS
 from src.jobs.schema import jobs
 from src.jobs.schema import office_reviews as reviews
 
@@ -15,7 +16,7 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Engine
     from sqlalchemy.sql.elements import ColumnElement
 
-TTL_SECONDS = 86_400
+TTL_SECONDS = MAX_RETENTION_SECONDS
 
 
 class OfficeMissingError(ValueError):
@@ -83,7 +84,7 @@ class OfficeRepository:
             )
             return dict(row)
 
-    def recent(self, owner: str) -> list[dict[str, Any]]:
+    def recent(self, owner: str, *, limit: int | None = 100) -> list[dict[str, Any]]:
         with self.engine.connect() as conn:
             return [
                 dict(row)
@@ -95,13 +96,18 @@ class OfficeRepository:
                         reviews.c.expires_at > func.clock_timestamp(),
                     )
                     .order_by(reviews.c.created_at.desc())
-                    .limit(100)
+                    .limit(limit)
                 ).mappings()
             ]
 
     def sweep_rows(self) -> list[dict[str, Any]]:
         with self.engine.connect() as conn:
-            return [dict(row) for row in conn.execute(select(reviews)).mappings()]
+            return [
+                dict(row)
+                for row in conn.execute(
+                    select(reviews, (reviews.c.expires_at <= func.clock_timestamp()).label("expired"))
+                ).mappings()
+            ]
 
     def get(self, identifier: str, owner: str) -> dict[str, Any]:
         with self.engine.connect() as conn:
@@ -111,7 +117,7 @@ class OfficeRepository:
             return dict(row)
 
     def reserve(self, identifier: str, owner: str, revision: int, operation: str) -> dict[str, Any]:
-        if operation not in {"review", "confirm"}:
+        if operation not in {"review", "confirm", "retry"}:
             raise OfficeConflictError
         with self.engine.begin() as conn:
             row = (
@@ -121,7 +127,20 @@ class OfficeRepository:
             )
             if row is None:
                 raise OfficeMissingError
-            allowed = {"found", "error", "cancelled"} if operation == "review" else {"ready"}
+            review_states = {"found", "error", "cancelled"}
+            retry_confirmation = (
+                row["kind"] in {"xlsx", "xlsm"}
+                and row["state"] == "error"
+                and row["error_code"] == "accepted_value_remains"
+                and row["confirm_job_id"] is not None
+            )
+            if operation == "retry":
+                if row["state"] not in review_states:
+                    raise OfficeConflictError
+                operation = "confirm" if retry_confirmation else "review"
+            allowed = review_states if operation == "review" else {"ready"}
+            if operation == "confirm" and retry_confirmation:
+                allowed.add("error")
             if row["revision"] != revision or row["state"] not in allowed:
                 raise OfficeConflictError
             if operation == "confirm" and not all(
@@ -147,7 +166,8 @@ class OfficeRepository:
             return dict(
                 conn.execute(update(reviews).where(reviews.c.id == row["id"]).values(**values).returning(reviews))
                 .mappings()
-                .one()
+                .one(),
+                operation=operation,
             )
 
     def attach_job(self, identifier: str, owner: str, token: str, job_id: str, operation: str) -> bool:

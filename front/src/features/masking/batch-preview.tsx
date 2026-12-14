@@ -3,6 +3,7 @@
 import { Table } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
 
+import { ProcessingProgress } from "@/shared/ui/processing-progress";
 import { UploadDropzone } from "@/shared/ui/upload-dropzone";
 
 interface BatchEntry {
@@ -103,7 +104,14 @@ export function BatchPreview() {
                     }}
                 />
             </div>
-            {busy ? <p role="status">Загружаем ZIP и проверяем список файлов…</p> : null}
+            {busy ? (
+                <ProcessingProgress
+                    stages={["Проверка ZIP", "Список файлов"]}
+                    step={0}
+                    label="Загружаем ZIP и проверяем список файлов"
+                    working
+                />
+            ) : null}
             {error ? (
                 <p role="alert" className="text-danger">
                     {error}

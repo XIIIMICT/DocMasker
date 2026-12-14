@@ -1,5 +1,8 @@
 import JSZip from "jszip";
 
+import { batchMember, readEncrypted } from "@/features/protection/archive";
+import { maxEnvelope, openKeys } from "@/features/protection/crypto";
+import { promptUnlock } from "@/features/protection/download";
 import { validateKeysYaml } from "@/shared/api/mask";
 
 export const RECOVERY_LIMITS = {
@@ -19,10 +22,33 @@ export type RecoveryKeys = {
     keysFormat: "office" | "pdf" | "original";
 };
 export type RecoveryDocument = { file: File; format: RecoveryFormat };
+export type RecoveryBatch = { archive: File; documents: { name: string; kind: string }[] };
+
+export async function replaceBatchKey(
+    batch: RecoveryBatch,
+    number: string,
+    key: File,
+): Promise<RecoveryBatch> {
+    if (
+        !/^[0-9]{3}$/.test(number) ||
+        !batch.documents.some(({ name }) => name.startsWith(`document-${number}.`))
+    )
+        throw invalidArchive();
+    if (!key.size || key.size > maxEnvelope)
+        throw new Error("Ключ пуст или превышает допустимый размер.");
+    const zip = await JSZip.loadAsync(await batch.archive.arrayBuffer());
+    zip.file(`document-${number}.yaml`, await key.arrayBuffer());
+    const archive = new File([await zip.generateAsync({ type: "blob" })], batch.archive.name);
+    const result = await admitRecoveryFiles([archive]);
+    if (result.kind !== "batch") throw invalidArchive();
+    return result;
+}
 export type RecoveryAdmission =
     | ({ kind: "complete"; archive: File | null } & RecoveryDocument & RecoveryKeys)
     | ({ kind: "document" } & RecoveryDocument)
-    | ({ kind: "keys" } & RecoveryKeys);
+    | ({ kind: "keys" } & RecoveryKeys)
+    | ({ kind: "batch" } & RecoveryBatch);
+const batchArchiveLimit = 100 * 1024 ** 2;
 
 const invalidArchive = () =>
     new Error("ZIP-комплект повреждён или имеет неподдерживаемую структуру.");
@@ -43,7 +69,13 @@ export function recoveryKeysFormat(keys: string): "office" | "pdf" | "original" 
         const value = JSON.parse(keys);
         if (value?.header?.format === "kashtanka-original-recovery") {
             if (
-                value.header.version !== 1 ||
+                (value.header.version !== 1 &&
+                    !(
+                        value.header.version === 2 &&
+                        ["rtf", "docx", "xlsx", "xlsm"].includes(value.header.kind) &&
+                        value.header.kdf === "hkdf-sha256-office" &&
+                        typeof value.share === "string"
+                    )) ||
                 value.header.cipher !== "aes-256-gcm" ||
                 !["docx", "xlsx", "rtf", "xlsm", "pdf"].includes(value.header.kind) ||
                 !/^[a-f0-9]{64}$/.test(value.header.result_sha256) ||
@@ -127,7 +159,7 @@ export function matchRecoveryPair(document: RecoveryDocument, keys: RecoveryKeys
     }
 }
 
-type Member = { name: string; size: number; crc: number };
+type Member = { encrypted: boolean; name: string; size: number; crc: number };
 
 /** Bound untrusted metadata before JSZip normalizes paths or inflates any member. */
 function inspectDirectory(bytes: Uint8Array): Member[] {
@@ -147,12 +179,7 @@ function inspectDirectory(bytes: Uint8Array): Member[] {
     const count = view.getUint16(end + 10, true);
     const size = view.getUint32(end + 12, true);
     const start = view.getUint32(end + 16, true);
-    if (
-        !count ||
-        count > RECOVERY_LIMITS.entries ||
-        count !== view.getUint16(end + 8, true) ||
-        start + size !== end
-    )
+    if (!count || count > 40 || count !== view.getUint16(end + 8, true) || start + size !== end)
         throw invalidArchive();
     const result: Member[] = [];
     const names = new Set<string>();
@@ -173,8 +200,7 @@ function inspectDirectory(bytes: Uint8Array): Member[] {
         const unixType = (view.getUint32(at + 38, true) >>> 16) & 0xf000;
         if (
             next > end ||
-            flags & 1 ||
-            ![0, 8].includes(method) ||
+            (flags & 1 ? method !== 99 || compressed !== length + 28 : ![0, 8].includes(method)) ||
             view.getUint16(at + 34, true) ||
             unixType === 0xa000 ||
             !length ||
@@ -197,7 +223,7 @@ function inspectDirectory(bytes: Uint8Array): Member[] {
         if (!documentFormat(name) && !/\.ya?ml$/i.test(name) && name !== "manifest.json")
             throw unsafeArchive();
         if (name === "manifest.json" && length > RECOVERY_LIMITS.officeKeys) throw invalidArchive();
-        if (/\.ya?ml$/i.test(name) && length > RECOVERY_LIMITS.originalKeys) throw invalidArchive();
+        if (/\.ya?ml$/i.test(name) && length > maxEnvelope) throw invalidArchive();
         expanded += length;
         if (
             expanded > RECOVERY_LIMITS.expanded ||
@@ -218,10 +244,12 @@ function inspectDirectory(bytes: Uint8Array): Member[] {
         if (ranges.some(([from, to]) => local < to && from < payload + compressed))
             throw invalidArchive();
         ranges.push([local, payload + compressed]);
-        result.push({ name, size: length, crc });
+        result.push({ encrypted: Boolean(flags & 1), name, size: length, crc });
         at = next;
     }
     if (at !== end) throw invalidArchive();
+    if (count > RECOVERY_LIMITS.entries && !result.every((member) => batchMember.test(member.name)))
+        throw invalidArchive();
     return result;
 }
 
@@ -278,7 +306,7 @@ async function boundedMember(entry: JSZip.JSZipObject, member: Member): Promise<
     });
 }
 
-async function readArchive(archive: File): Promise<RecoveryAdmission> {
+async function readArchive(archive: File, ask: () => Promise<string>): Promise<RecoveryAdmission> {
     if (!archive.size || archive.size > RECOVERY_LIMITS.archive)
         throw new Error("ZIP-комплект пуст или больше 128 МиБ.");
     try {
@@ -286,32 +314,92 @@ async function readArchive(archive: File): Promise<RecoveryAdmission> {
         const members = inspectDirectory(bytes);
         const documents = members.filter((member) => documentFormat(member.name));
         const keys = members.filter((member) => /\.ya?ml$/i.test(member.name));
-        if (documents.length !== 1 || keys.length !== 1) throw unsafeArchive();
-        const zip = await JSZip.loadAsync(bytes);
-        if (Object.keys(zip.files).length !== members.length) throw unsafeArchive();
-        const extracted = new Map<string, Uint8Array>();
-        for (const member of members) {
-            const entry = zip.file(member.name);
-            if (
-                !entry ||
-                entry.dir ||
-                (entry.unsafeOriginalName && entry.unsafeOriginalName !== member.name)
-            )
-                throw unsafeArchive();
-            extracted.set(member.name, await boundedMember(entry, member));
+        const batch = members.every((member) => batchMember.test(member.name));
+        if (!batch && (documents.length !== 1 || keys.length !== 1)) throw unsafeArchive();
+        let password: string | undefined;
+        const encrypted = members.some((m) => m.encrypted);
+        if (encrypted && (!members.every((m) => m.encrypted) || (!batch && members.length !== 2)))
+            throw invalidArchive();
+        const extracted = encrypted
+            ? await readEncrypted(archive, members, (password = await ask()))
+            : new Map<string, Uint8Array>();
+        if (!encrypted) {
+            const zip = await JSZip.loadAsync(bytes);
+            if (Object.keys(zip.files).length !== members.length) throw unsafeArchive();
+
+            for (const member of members) {
+                const entry = zip.file(member.name);
+                if (
+                    !entry ||
+                    entry.dir ||
+                    (entry.unsafeOriginalName && entry.unsafeOriginalName !== member.name)
+                )
+                    throw unsafeArchive();
+                extracted.set(member.name, await boundedMember(entry, member));
+            }
+        }
+        if (batch) {
+            const packed = new JSZip();
+            const manifest: RecoveryBatch["documents"] = [];
+            const labels = new Set(members.map((member) => batchMember.exec(member.name)![1]!));
+            const unlock = async () => (password ??= await ask());
+            for (const label of labels) {
+                const found = documents.filter((item) => item.name.startsWith(label + "."));
+                const key = keys.find((item) => item.name === label + ".yaml");
+                if (found.length !== 1 || !key) throw new Error(`Файл ${label}: нет полной пары.`);
+                const doc = found[0]!;
+                try {
+                    const plain = await openKeys(
+                        new File([new Uint8Array(extracted.get(key.name)!)], key.name),
+                        unlock,
+                    );
+                    if ((await readKeys(plain)).keysFormat !== "original") throw invalidArchive();
+                    const header = JSON.parse(await plain.text()).header;
+                    if (!["docx", "xlsx", "rtf", "xlsm"].includes(header.kind))
+                        throw invalidArchive();
+                    await readDocument(
+                        new File([new Uint8Array(extracted.get(doc.name)!)], doc.name),
+                    );
+                    packed.file(doc.name, extracted.get(doc.name)!);
+                    packed.file(key.name, await plain.arrayBuffer());
+                    manifest.push({ name: doc.name, kind: header.kind });
+                } catch (error) {
+                    if (error instanceof DOMException && error.name === "AbortError") throw error;
+                    if (
+                        error instanceof Error &&
+                        error.message === "Неверный пароль или файл ключей повреждён."
+                    )
+                        throw new Error(`Файл ${doc.name}: неверный пароль или ключ повреждён.`);
+                    throw new Error(`Файл ${doc.name}: не удалось прочитать документ и его ключ.`);
+                }
+            }
+            const blob = await packed.generateAsync({ type: "blob" });
+            if (blob.size > batchArchiveLimit) throw new Error("ZIP-комплект больше 100 МиБ.");
+            return {
+                kind: "batch",
+                archive: new File([blob], "office-batch.zip"),
+                documents: manifest,
+            };
         }
         const document = documents[0]!;
         const key = keys[0]!;
-        const admitted = await admitRecoveryFiles([
-            new File([extracted.get(document.name)! as Uint8Array<ArrayBuffer>], document.name),
-            new File([extracted.get(key.name)! as Uint8Array<ArrayBuffer>], key.name),
-        ]);
+        const wrapped = new File([new Uint8Array(extracted.get(key.name)!)], key.name);
+        const plain = await openKeys(wrapped, () => (password ? Promise.resolve(password) : ask()));
+        if (encrypted && plain === wrapped) throw invalidArchive();
+        const admitted = await admitRecoveryFiles(
+            [
+                new File([extracted.get(document.name)! as Uint8Array<ArrayBuffer>], document.name),
+                plain,
+            ],
+            ask,
+        );
         if (admitted.kind !== "complete") throw missing();
-        return { ...admitted, archive };
+        return { ...admitted, archive: plain === wrapped ? archive : null };
     } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") throw error;
         if (
             error instanceof Error &&
-            /^(ZIP-комплект|Выберите|Для этого PDF|YAML|Документ|Выбранный файл|Не удалось|Файл ключей|Ключи|Неподдерживаемые)/.test(
+            /^(Неверный пароль|ZIP-комплект|Выберите|Для этого PDF|YAML|Документ|Выбранный файл|Не удалось|Файл |Ключи|Неподдерживаемые)/.test(
                 error.message,
             )
         )
@@ -321,8 +409,11 @@ async function readArchive(archive: File): Promise<RecoveryAdmission> {
 }
 
 /** One admission path for picker and pane-wide drop; never infer identity from names. */
-export async function admitRecoveryFiles(files: File[]): Promise<RecoveryAdmission> {
-    if (files.length === 1 && /\.zip$/i.test(files[0]!.name)) return readArchive(files[0]!);
+export async function admitRecoveryFiles(
+    files: File[],
+    ask: () => Promise<string> = promptUnlock,
+): Promise<RecoveryAdmission> {
+    if (files.length === 1 && /\.zip$/i.test(files[0]!.name)) return readArchive(files[0]!, ask);
     if (
         !files.length ||
         files.length > 2 ||
@@ -333,7 +424,7 @@ export async function admitRecoveryFiles(files: File[]): Promise<RecoveryAdmissi
     const keys = files.filter((file) => /\.ya?ml$/i.test(file.name));
     if (documents.length > 1 || keys.length > 1) throw missing();
     const document = documents.length ? await readDocument(documents[0]!) : null;
-    const key = keys.length ? await readKeys(keys[0]!) : null;
+    const key = keys.length ? await readKeys(await openKeys(keys[0]!, ask)) : null;
     if (document && key) {
         matchRecoveryPair(document, key);
         return { kind: "complete", ...document, ...key, archive: null };

@@ -12,6 +12,7 @@ import zlib
 from pathlib import Path
 
 from src.masking.batch_archive import BatchArchiveError, BatchLimits
+from src.masking.xlsm_input import classify_excel_package
 
 DEFAULT_LIMITS = BatchLimits()
 
@@ -60,14 +61,21 @@ def document_kind(data: bytes) -> str | None:
             if "word/document.xml" in names and "[Content_Types].xml" in names and "xl/workbook.xml" not in names:
                 return "docx"
             if "xl/workbook.xml" in names:
-                return None
-    except zipfile.BadZipFile:
+                return classify_excel_package(data, DEFAULT_LIMITS.member_bytes)
+    except zipfile.BadZipFile, ValueError:
         return None
     msg = "nested_batch_archive"
     raise BatchArchiveError(msg)
 
 
-def extract(source: Path, destination: Path, *, rtf_enabled: bool, limits: BatchLimits = DEFAULT_LIMITS) -> None:
+def extract(
+    source: Path,
+    destination: Path,
+    *,
+    rtf_enabled: bool,
+    xlsm_enabled: bool = False,
+    limits: BatchLimits = DEFAULT_LIMITS,
+) -> None:
     if source.stat().st_size > limits.archive_bytes:
         msg = "batch_archive_too_large"
         raise BatchArchiveError(msg)
@@ -111,7 +119,8 @@ def extract(source: Path, destination: Path, *, rtf_enabled: bool, limits: Batch
                     raise BatchArchiveError(msg)
                 metadata = item.is_dir() or "__MACOSX" in name.split("/") or name.split("/")[-1] == ".DS_Store"
                 kind = None if metadata else document_kind(bytes(data))
-                state = "skipped" if metadata or kind is None or (kind == "rtf" and not rtf_enabled) else "found"
+                disabled = (kind == "rtf" and not rtf_enabled) or (kind == "xlsm" and not xlsm_enabled)
+                state = "skipped" if metadata or kind is None or disabled else "found"
                 filename = f"entry-{index:03d}.input"
                 entries.append(
                     {
@@ -124,7 +133,7 @@ def extract(source: Path, destination: Path, *, rtf_enabled: bool, limits: Batch
                         "reason": "service_file"
                         if metadata
                         else "format_disabled"
-                        if kind == "rtf" and not rtf_enabled
+                        if disabled
                         else "unsupported_document"
                         if kind is None
                         else None,

@@ -21,10 +21,12 @@ test("controlled complete pair has no duplicate picker and discards a late previ
     const view = render(<PdfRecovery file={pdf} keysFile={keys} />);
     expect(view.container.querySelector('input[type="file"]')).toBeNull();
     fireEvent.click(view.getByRole("button", { name: "Восстановить PDF" }));
-    await waitFor(() => expect(view.getByRole("status")).toBeTruthy());
+    await waitFor(() =>
+        expect(view.getByRole("progressbar", { name: "Восстанавливаем PDF" })).toBeTruthy(),
+    );
     view.rerender(<PdfRecovery file={new File(["foreign"], "new.pdf")} keysFile={keys} />);
     finish(Response.json({ job_id: "old", status_url: "/old", result_url: "/old-result" }));
-    await waitFor(() => expect(view.queryByRole("status")).toBeNull());
+    await waitFor(() => expect(view.queryByRole("progressbar")).toBeNull());
     expect(view.queryByRole("link", { name: "Скачать восстановленный PDF" })).toBeNull();
 });
 

@@ -13,6 +13,7 @@ from src.masking.docx_service import apply_docx_review_in_memory, review_docx_in
 from src.masking.docx_validation import upload_limits, validate_docx_package
 from src.masking.ooxml.package import _containers, _secure_parse, build_inventory, etree
 from src.masking.review_types import analysis_context, selected_types
+from src.office.docx_pagination import pagination_markers
 from src.office.errors import OfficeContentError
 from src.office.package import sanitize_envelope
 from src.office.version import engine_version
@@ -56,22 +57,37 @@ def reject(code: str) -> None:
     raise OfficeContentError(code)
 
 
-def strict_inventory(source: bytes) -> list[dict[str, Any]]:
+def _check_elements(root: etree._Element, category: str, allow_page_fields: bool) -> None:
+    allowed = pagination_markers(root) if allow_page_fields and category == "headers_footers" else set()
+    for element in root.iter():
+        name = element.tag.rsplit("}", 1)[-1] if isinstance(element.tag, str) else ""
+        if name in {"altChunk", "object", "pict", "drawing"}:
+            reject("unsupported_content")
+        if allow_page_fields:
+            if (
+                name in {"fldChar", "fldSimple", "instrText", "delInstrText", "fldData", "ffData"}
+                and element not in allowed
+            ):
+                reject("unsupported_word_field")
+        elif name in {"fldSimple", "instrText"}:
+            reject("unsupported_content")
+        if name == "Relationship" and element.get("TargetMode") == "External":
+            reject("external_relationship")
+
+
+def strict_inventory(source: bytes, *, allow_page_fields: bool = False) -> list[dict[str, Any]]:
     validate_docx_package(source, upload_limits())
     parts, coverage = build_inventory(source)
     if coverage.rejected_parts or coverage.unprocessed_text_parts:
         reject("unsupported_content")
     result: list[dict[str, Any]] = []
     for part in parts:
-        if not part.is_xml or part.name.startswith("customXml/") or part.name.startswith("docProps/custom"):
+        if part.name.startswith("customXml/"):
+            reject("docx_custom_xml")
+        if not part.is_xml or part.name.startswith("docProps/custom"):
             reject("unsupported_content")
         root = _secure_parse(part.data)
-        for element in root.iter():
-            name = element.tag.rsplit("}", 1)[-1] if isinstance(element.tag, str) else ""
-            if name in {"altChunk", "object", "pict", "drawing", "fldSimple", "instrText"}:
-                reject("unsupported_content")
-            if name == "Relationship" and element.get("TargetMode") == "External":
-                reject("external_relationship")
+        _check_elements(root, part.category, allow_page_fields)
         for index, container in enumerate(_containers(root, part.name, part.category, review_mode=True)):
             text = container.text()
             if text.strip():
@@ -87,8 +103,8 @@ def strict_inventory(source: bytes) -> list[dict[str, Any]]:
     return result
 
 
-def review(source: bytes, labels: list[str]) -> dict[str, Any]:
-    blocks = strict_inventory(source)
+def review(source: bytes, labels: list[str], *, allow_page_fields: bool = False) -> dict[str, Any]:
+    blocks = strict_inventory(source, allow_page_fields=allow_page_fields)
     chosen = selected_types("docx", labels)
     proposals, _coverage = review_docx_in_memory(source, selected_types=chosen, include_amounts="amount" in chosen)
     # Every proposal must have an independently visible source container.
@@ -104,7 +120,9 @@ def review(source: bytes, labels: list[str]) -> dict[str, Any]:
     }
 
 
-def verify_no_accepted_values(result: bytes, accepted: list[dict[str, Any]]) -> None:
+def verify_no_accepted_values(
+    result: bytes, accepted: list[dict[str, Any]], *, allow_page_fields: bool = False
+) -> None:
     values = {str(item["text"]) for item in accepted if item.get("text")}
     parts, coverage = build_inventory(result)
     if coverage.rejected_parts:
@@ -113,6 +131,8 @@ def verify_no_accepted_values(result: bytes, accepted: list[dict[str, Any]]) -> 
         if not part.is_xml:
             reject("unsupported_content")
         root = _secure_parse(part.data)
+        if allow_page_fields:
+            _check_elements(root, part.category, allow_page_fields=True)
         texts = [container.text() for container in _containers(root, part.name, part.category)]
         # Include standalone property/relationship/attribute values as separate
         # strings; do not concatenate different fields into invented text.
@@ -143,8 +163,9 @@ def confirm(
     *,
     allow_no_matches: bool,
     converter: str = "docx-safe-v1",
+    allow_page_fields: bool = False,
 ) -> tuple[bytes, str, dict[str, Any]]:
-    current = review(source, labels)
+    current = review(source, labels, allow_page_fields=allow_page_fields)
     current["converter"] = converter
     known = {item["id"] for item in current["proposals"]}
     statuses = {item.get("id"): item.get("accepted") for item in decisions}
@@ -160,8 +181,9 @@ def confirm(
     result, entities, keys, _coverage = apply_docx_review_in_memory(
         source, decisions, selected_types=chosen, analysis_id=current["analysis"]["id"]
     )
-    verify_no_accepted_values(result, [*entities, *core_values(source)])
-    result = sanitize_envelope(result, [*entities, *core_values(source)])
+    private_values = [*entities, *core_values(source)]
+    verify_no_accepted_values(result, private_values, allow_page_fields=allow_page_fields)
+    result = sanitize_envelope(result, private_values)
     binding = {
         "source_sha256": hashlib.sha256(source).hexdigest(),
         "decisions_sha256": hashlib.sha256(

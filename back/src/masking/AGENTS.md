@@ -26,6 +26,8 @@ contracts and durable specs live in `docs/` — link, do not duplicate:
   Validate their bounds, labels and canonical source text on every request;
   preserve non-overlapping detections and apply assignments in order. See
   `docs/API.md` for the payload and rectangle limit.
+  Prose cells can complete a partial name after an explicit person role and
+  with a patronymic. Preserve detections of other types beside that name.
   Preview reuses source/rules-bound detections through the bounded process-local
   `review_cache.py`; manual assignments reuse the original automatic spans.
   The interactive review endpoint retains its synchronous response by default;

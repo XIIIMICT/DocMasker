@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import fcntl
 import hashlib
 import os
@@ -75,6 +76,18 @@ class OfficeStore:
                 return value
         except OSError:
             raise OfficeMissingError from None
+
+    def stored_bytes(self, identifier: str) -> int:
+        total = 0
+        with contextlib.suppress(FileNotFoundError):
+            for path in self.directory(identifier).iterdir():
+                if not _NAME.fullmatch(path.name):
+                    continue
+                with contextlib.suppress(FileNotFoundError):
+                    info = path.stat(follow_symlinks=False)
+                    if stat.S_ISREG(info.st_mode):
+                        total += info.st_size
+        return total
 
     def delete(self, identifier: str) -> None:
         # Trusted writers only. Do not follow a substituted parser-owned tree.

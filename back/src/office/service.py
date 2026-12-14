@@ -39,7 +39,15 @@ def enabled() -> None:
         raise ApiError(msg, "Подтверждённая обработка Office пока отключена.", 404)
 
 
-def create(source: bytes, filename: str, labels: list[str], *, start: bool = True) -> dict:
+def create(
+    source: bytes,
+    filename: str,
+    labels: list[str],
+    *,
+    start: bool = True,
+    strict: bool = False,
+    download_profile: str = "basic",
+) -> dict:
     enabled()
     owner = actor()
     kind = "rtf" if source.startswith(b"{\\rtf") else "docx"
@@ -57,7 +65,15 @@ def create(source: bytes, filename: str, labels: list[str], *, start: bool = Tru
         files.write(
             identifier,
             "metadata.json",
-            encoded({"filename": filename[:255], "bytes": len(source), "selected_types": labels}),
+            encoded(
+                {
+                    "filename": filename[:255],
+                    "bytes": len(source),
+                    "selected_types": labels,
+                    "strict": strict,
+                    "download_profile": "strict" if strict else download_profile,
+                }
+            ),
         )
         if start:
             launch(identifier, 1, "review")
@@ -74,6 +90,7 @@ def launch(identifier: str, revision: int, operation: str, *, allow_no_matches: 
     repo.get(identifier, owner)
     with files.lock(identifier):
         row = repo.reserve(identifier, owner, revision, operation)
+        operation = row["operation"]
         token = str(row["operation_token"])
         options = {
             "document_id": identifier,
@@ -169,7 +186,7 @@ def reconcile(identifier: str, owner: str) -> dict:
         return repo.get(identifier, owner)
 
 
-def state(identifier: str) -> dict:
+def state(identifier: str, *, include_review: bool = True) -> dict:
     enabled()
     owner, files = actor(), office_store()
     row = reconcile(identifier, owner)
@@ -182,24 +199,50 @@ def state(identifier: str) -> dict:
         "expires_at": row["expires_at"].isoformat(),
         "filename": metadata["filename"],
         "bytes": metadata["bytes"],
+        "download_profile": "strict" if metadata.get("strict") else metadata.get("download_profile", "basic"),
         "selected_types": metadata["selected_types"],
         "error_code": row["error_code"],
         "review": None,
         "decisions": [],
         "locations": [],
     }
-    if row["state"] == "error" and files.path(identifier, "error.json").is_file():
+    if include_review and row["state"] == "error" and files.path(identifier, "error.json").is_file():
         payload["locations"] = json.loads(files.read(identifier, "error.json", 4096)).get("locations", [])
-    if row["normalized_sha256"]:
+    if include_review and row["normalized_sha256"]:
         payload["review"] = json.loads(files.read(identifier, "review.json"))
         payload["decisions"] = json.loads(files.read(identifier, f"decisions-{row['decisions_sha256']}.json"))
-    if row["state"] == "queued":
-        job_id = row["confirm_job_id"] if row["normalized_sha256"] else row["review_job_id"]
-        if job_id:
-            job = job_repository().get(str(job_id))
+    if row["state"] in {"queued", "error"}:
+        job_id = row["confirm_job_id"] or row["review_job_id"]
+        with contextlib.suppress(JobNotFoundError):
+            job = job_repository().get(str(job_id)) if job_id else None
+            if job is None:
+                return payload
+            if job.owner_id != owner:
+                raise OfficeMissingError
+            payload["processing"] = {
+                "operation": "confirm" if row["confirm_job_id"] else "review",
+                "phase": job.phase,
+                "progress": job.progress,
+            }
             if job.status in {"running", "cancelling"}:
                 payload["state"] = "read" if job.phase in {"rewrite", "archive"} else "processing"
     return payload
+
+
+def overview() -> dict:
+    enabled()
+    owner, files = actor(), office_store()
+    documents = []
+    for row in office_repository().recent(owner, limit=None):
+        identifier = str(row["id"])
+        try:
+            entry = state(identifier, include_review=False)
+            entry["stored_bytes"] = files.stored_bytes(identifier)
+            documents.append(entry)
+        except OfficeMissingError:
+            # An entry can expire or be removed in another tab during listing.
+            continue
+    return {"documents": documents}
 
 
 def edit(identifier: str, revision: int, decisions: list[dict]) -> dict:
@@ -290,13 +333,12 @@ def completed(job_id: str) -> None:
 
 def sweep() -> None:
     repo, files, jobs = office_repository(), office_store(), job_repository()
-    if get_settings().office_batch_enabled:
-        from src.office.batches import sweep as sweep_batches  # noqa: PLC0415 - service dependency cycle
+    from src.office.batches import sweep as sweep_batches  # noqa: PLC0415 - service dependency cycle
 
-        sweep_batches()
+    sweep_batches()
     for row in repo.sweep_rows():
         identifier, owner = str(row["id"]), row["owner_id"]
-        if row["deleted_at"] is None and row["expires_at"].timestamp() > time.time():
+        if row["deleted_at"] is None and not row["expired"]:
             with contextlib.suppress(OfficeMissingError):
                 reconcile(identifier, owner)
             continue

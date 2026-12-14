@@ -142,6 +142,13 @@ async def test_two_owners_revocation_capsule_after_delete_and_safe_logs(office_e
             assert (await client.get(path + suffix, headers=a)).status_code == 409
         assert (await client.patch(path, json={"revision": 1, "decisions": []}, headers=b)).status_code == 404
         confirmed, job_id = await accept_and_confirm(client, a, office_env, document)
+        overview = (await client.get("/api/office/documents-overview", headers=a)).json()["documents"]
+        assert [item["id"] for item in overview] == [document["id"]]
+        assert overview[0]["state"] == "confirmed"
+        assert overview[0]["stored_bytes"] > len(source)
+        assert overview[0]["review"] is None
+        assert overview[0]["decisions"] == []
+        assert (await client.get("/api/office/documents-overview", headers=b)).json()["documents"] == []
         assert (await client.get(f"/api/jobs/{job_id}/result", headers=a)).status_code == 409
         masked = await client.get(path + "/result", headers=a)
         keys = await client.get(path + "/keys", headers=a)
@@ -230,13 +237,36 @@ async def test_batch_reload_dedup_selection_and_delete(office_env):
         with zipfile.ZipFile(io.BytesIO(result.content)) as archive:
             assert archive.namelist() == ["document-001.docx"]
             assert not archive.comment
+        selection = {"documents": [child]}
+        assert (await client.post(path + "/package", json=selection, headers=b)).status_code == 404
+        package = await client.post(path + "/package", json=selection, headers=a)
+        assert package.status_code == 200
+        restored = await client.post(
+            "/api/office/restore-batch", files={"file": ("package.zip", package.content)}, headers=b
+        )
+        assert restored.status_code == 200
+        assert restored.headers["Cache-Control"] == "no-store"
+        with zipfile.ZipFile(io.BytesIO(restored.content)) as archive:
+            assert archive.namelist() == ["original-001.docx"]
+            with zipfile.ZipFile(io.BytesIO(archive.read("original-001.docx"))) as original:
+                assert "Иван Петров" in original.read("word/document.xml").decode()
+        invalid = io.BytesIO()
+        with zipfile.ZipFile(io.BytesIO(package.content)) as source, zipfile.ZipFile(invalid, "w") as target:
+            target.writestr("document-001.docx", source.read("document-001.docx"))
+            target.writestr("document-001.yaml", b"damaged synthetic key")
+        failed = await client.post(
+            "/api/office/restore-batch", files={"file": ("package.zip", invalid.getvalue())}, headers=b
+        )
+        assert failed.status_code == 422
+        assert "document-001" in failed.json()["detail"]
+        assert "Content-Disposition" not in failed.headers
         assert len((await client.get("/api/office/batches", headers=a)).json()["batches"]) == 1
         assert (await client.delete(path, headers=a)).status_code == 200
         assert (await client.get(path, headers=a)).status_code == 404
         assert (await client.get(f"/api/office/documents/{child}", headers=a)).status_code == 404
 
 
-@pytest.mark.parametrize("endpoint", ["documents", "batches", "restore-original"])
+@pytest.mark.parametrize("endpoint", ["documents", "batches", "restore-original", "restore-batch"])
 async def test_duplicate_and_extra_multipart_fields_refused(office_env, endpoint):
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
         owner = await session(client, "multipart-owner")
@@ -346,3 +376,57 @@ async def test_worker_lost_during_cancel_does_not_deadlock_office_lane(office_en
         assert repo.get(old[0].id).status == "cancelled"
         with pytest.raises(IllegalTransitionError, match="live owned lease"):
             repo.succeed(old[0].id, "result", ttl_seconds=3600, claim=old[1])
+
+
+async def test_two_hour_batch_and_child_deadline_worker_cleanup(office_env):
+    """Advance synthetic PostgreSQL timestamps, never the system clock."""
+    data = io.BytesIO()
+    with zipfile.ZipFile(data, "w") as archive:
+        archive.writestr("one.docx", supported_docx())
+    worker = Worker(office_env, job_deps.job_repository(), job_deps.artifact_store())
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            owner = await session(client, "ttl-synthetic")
+            response = await client.post(
+                "/api/office/batches",
+                files={"file": ("test.zip", data.getvalue())},
+                data={"selected_types": '["person"]'},
+                headers=owner,
+            )
+            assert response.status_code == 202
+            batch = response.json()["id"]
+            path = f"/api/office/batches/{batch}"
+            drain(office_env)
+            child = (await client.get(path, headers=owner)).json()["entries"][0]["document_id"]
+            paths = [dependencies.office_store().directory(i) for i in (batch, child)]
+            engine = dependencies.office_repository().engine
+            with engine.begin() as conn:
+                assert conn.execute(
+                    text("SELECT expires_at-created_at = interval '2 hours' FROM office_batches")
+                ).scalar_one()
+                assert conn.execute(
+                    text("SELECT r.expires_at=b.expires_at FROM office_reviews r CROSS JOIN office_batches b")
+                ).scalar_one()
+                for table in ("office_reviews", "office_batches"):
+                    conn.execute(
+                        text(
+                            f"UPDATE {table} SET created_at=created_at-interval '119 minutes', expires_at=expires_at-interval '119 minutes'"  # noqa: S608 - fixed table names
+                        )
+                    )
+            worker.sweep()
+            assert all(p.is_dir() for p in paths)
+            assert (await client.get(path, headers=owner)).status_code == 200
+            with engine.begin() as conn:
+                for table in ("office_reviews", "office_batches"):
+                    conn.execute(
+                        text(
+                            f"UPDATE {table} SET created_at=created_at-interval '61 seconds', expires_at=expires_at-interval '61 seconds'"  # noqa: S608 - fixed table names
+                        )
+                    )
+            assert (await client.get(path, headers=owner)).status_code == 404
+            assert (await client.get(f"/api/office/documents/{child}", headers=owner)).status_code == 404
+            worker.sweep()
+            worker.sweep()
+            assert not any(p.exists() for p in paths)
+    finally:
+        worker._pool.shutdown(wait=True)

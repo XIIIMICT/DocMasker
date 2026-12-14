@@ -7,6 +7,7 @@ the opaque job id. Statuses and phases are safe to expose to the client.
 """
 
 from dataclasses import dataclass
+from time import time
 from typing import Literal
 
 JobKind = Literal[
@@ -84,5 +85,5 @@ class Job:
 
     @property
     def has_result(self) -> bool:
-        """Whether a downloadable result artifact exists."""
-        return self.status == "succeeded" and self.result_key is not None
+        """Whether the job can still expose its published result."""
+        return self.status == "succeeded" and self.result_key is not None and time() < self.expires_at

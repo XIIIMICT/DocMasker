@@ -12,6 +12,7 @@
 !/justfile
 !/AGENTS.md
 !/TODO.md
+!/README.md
 !/.mcp.json
 !/opencode.json
 

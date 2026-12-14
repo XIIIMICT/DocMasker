@@ -224,3 +224,32 @@ def test_symlink_backup_is_not_accepted(tmp_path):
     backup.symlink_to(primary)
     with pytest.raises(RecoveryConfigurationError):
         ServerKeys.load(primary, backup)
+
+
+@pytest.mark.parametrize(
+    ("kind", "source"), [("rtf", rb"{\rtf1 SyntheticCanary}"), ("docx", b"PK\x03\x04SyntheticCanary")]
+)
+def test_pair_needs_only_downloads(kind, source, keys):
+    document = b"PK\x03\x04masked"
+    capsule = recovery.seal_pair(source, document, kind)
+    assert b"SyntheticCanary" not in capsule
+    assert capsule != recovery.seal_pair(source, document, kind)
+    assert restore_original(document, capsule) == (source, kind)
+    assert restore_original(document, capsule, keys) == (source, kind)
+    with pytest.raises(RecoveryError):
+        restore_original(document + b"x", capsule)
+    for field in ("share", "nonce", "ciphertext"):
+        data = json.loads(capsule)
+        data[field] = ("A" if data[field][0] != "A" else "B") + data[field][1:]
+        with pytest.raises(RecoveryError):
+            restore_original(document, json.dumps(data).encode())
+    for change in ({"version": 2.0}, {"kind": "pdf"}, {"kind": []}, {"cipher": "plain"}, {"format": "other"}):
+        data = json.loads(capsule)
+        data["header"].update(change)
+        with pytest.raises(RecoveryError):
+            restore_original(document, json.dumps(data).encode())
+
+
+def test_old_pair_cannot_downgrade_to_keyless_recovery(keys):
+    with pytest.raises(RecoveryError):
+        restore_original(b"masked document", sealed(keys))

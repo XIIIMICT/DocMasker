@@ -169,8 +169,7 @@ async def job_result(job_id: str) -> Response:
         raise ApiError("office_confirmation_required", "Используйте выдачу подтверждённого документа.", 409)
     store = artifact_store()
     path = store.path_for(job_id, "result")
-    exists = await run_blocking(path.is_file)
-    if not exists:
+    if not job.has_result or not await run_blocking(path.is_file):
         raise ApiError(
             "result_expired", "Результат задания недоступен (истёк срок хранения).", status.HTTP_404_NOT_FOUND
         )

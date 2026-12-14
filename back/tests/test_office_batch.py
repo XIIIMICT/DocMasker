@@ -34,10 +34,10 @@ def test_unicode_extra_cannot_hide_unsafe_raw_member_path():
         name_of(member)
 
 
-def inspect(tmp_path, source, **kwargs: BatchLimits):
+def inspect(tmp_path, source, *, limits: BatchLimits | None = None):
     path = tmp_path / "input"
     path.write_bytes(source)
-    extract(path, tmp_path, rtf_enabled=False, **kwargs)
+    extract(path, tmp_path, rtf_enabled=False, limits=limits or BatchLimits())
     return json.loads((tmp_path / "batch.json").read_bytes())["entries"]
 
 

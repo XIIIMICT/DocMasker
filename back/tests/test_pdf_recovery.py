@@ -130,7 +130,7 @@ def test_exact_pixels_and_structure(fixture):
     masked = p.read_rasters(p.bounded(folder / "masked.pdf"), keys["pages"])
     restored = p.read_rasters(p.bounded(folder / "restored.pdf"), keys["pages"])
     masks = service.validate_decisions(review, req)
-    for n, (out, back) in enumerate(zip(masked, restored, strict=False), 1):
+    for n, (out, back) in enumerate(zip(masked, restored, strict=True), 1):
         source = np.asarray(Image.open(canonical / service.page_name(n)))
         expected = source.copy()
         for box in masks.get(n, []):
@@ -138,10 +138,8 @@ def test_exact_pixels_and_structure(fixture):
             expected[y1:y2, x1:x2] = 0
         assert np.array_equal(expected, np.asarray(out))
         assert np.array_equal(source, np.asarray(back))
-    assert np.array_equal(
-        np.asarray(masked[0])[80:127, 335:500],
-        np.asarray(Image.open(canonical / service.page_name(1)))[80:127, 335:500],
-    )
+        if n == 1:
+            assert np.array_equal(np.asarray(out)[80:127, 335:500], source[80:127, 335:500])
     assert keys["pages"][1] == [800, 600]
     before = PdfReader(folder / "before.pdf")
     assert before.attachments
@@ -161,7 +159,59 @@ def test_exact_pixels_and_structure(fixture):
     )
     service.export(canonical, req, folder / "current-export.pdf")
     current = p.read_rasters(p.bounded(folder / "current-export.pdf"), keys["pages"])
-    assert all(np.array_equal(a, b) for a, b in zip(map(np.asarray, current), map(np.asarray, masked), strict=False))
+    masked = p.read_rasters(p.bounded(folder / "masked.pdf"), keys["pages"])
+    assert all(np.array_equal(a, b) for a, b in zip(map(np.asarray, current), map(np.asarray, masked), strict=True))
+
+
+def test_reversible_export_and_restore_of_thirteen_full_pages(tmp_path):
+    width, height = 2343, 1661
+    color = (32, 88, 177)
+    area = [65, 75, 165, 110]
+    pages, decisions = [], []
+    for number in range(1, 14):
+        source = tmp_path / service.page_name(number)
+        with Image.new("RGB", (width, height), "white") as image:
+            ImageDraw.Draw(image).rectangle((65, 75, 164, 109), fill=color)
+            image.save(source)
+        raster_sha256 = p.digest(source.read_bytes())
+        pages.append(
+            {
+                "page": number,
+                "width": width,
+                "height": height,
+                "raster_sha256": raster_sha256,
+                "ocr_status": "ready",
+                "candidates": [],
+            }
+        )
+        decisions.append(
+            {
+                "page": number,
+                "id": f"manual-{number}",
+                "raster_sha256": raster_sha256,
+                "decision": "accepted",
+                "regions": [area],
+                "review_kind": "manual",
+            }
+        )
+    review = {"analysis_id": "synthetic", "source_sha256": "synthetic", "pages": pages}
+    (tmp_path / "review.json").write_text(json.dumps(review))
+    masked, keys, restored = (tmp_path / name for name in ("masked.pdf", "keys.yaml", "restored.pdf"))
+    p.create(tmp_path, {**review, "decisions": decisions}, masked, keys)
+    p.restore(masked, keys, restored)
+    geometry = json.loads(keys.read_bytes())["pages"]
+    assert sum(w * h for w, h in geometry) > 50_000_000
+    count = 0
+    for count, (redacted, recovered) in enumerate(
+        zip(
+            p.read_rasters(masked.read_bytes(), geometry), p.read_rasters(restored.read_bytes(), geometry), strict=True
+        ),
+        1,
+    ):
+        assert redacted.getpixel((80, 90)) == (0, 0, 0)
+        with Image.open(tmp_path / service.page_name(count)) as source:
+            assert np.array_equal(np.asarray(source), np.asarray(recovered))
+    assert count == 13
 
 
 def test_union_matches_integer_paint():

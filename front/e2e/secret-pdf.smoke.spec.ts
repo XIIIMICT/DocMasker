@@ -99,6 +99,7 @@ test("secret native OCR: unsaved correction, scan, acknowledgement and selected 
     const fixture = process.env.PDF_TO_DOCX_ACCEPTANCE_FILE;
     test.skip(!fixture, "Requires synthetic table scan");
     await enter(page);
+    await page.getByRole("button", { name: "Распознать скан в Word или Excel" }).click();
     await page.getByRole("tab", { name: "Word + YAML", exact: true }).click();
     await page.setInputFiles('input[accept=".pdf,application/pdf"]', {
         name: "synthetic-secret-ocr.pdf",

@@ -18,7 +18,22 @@ from src.office.recovery import MAX_ORIGINAL
 
 ERRORS = frozenset(
     {
+        "pdf_invalid_keys",
+        "pdf_keys_mismatch",
+        "pdf_recovery_limit",
+        "pdf_page_limit",
+        "pdf_pixel_limit",
+        "pdf_stale_review",
+        "pdf_unresolved",
+        "pdf_page_unreviewed",
+        "pdf_invalid_region",
+        "pdf_runtime_mismatch",
+        "pdf_processing_failed",
+        "pdf_time_limit",
+        "pdf_memory_limit",
         "unsupported_content",
+        "unsupported_word_field",
+        "docx_custom_xml",
         "external_relationship",
         "unreviewable_content",
         "accepted_value_remains",
@@ -112,13 +127,30 @@ def _config_snapshot(directory: Path) -> None:
         target.chmod(0o600)
 
 
-def run(source: bytes, request: dict, *, checkpoint: Callable[[], None] = lambda: None) -> dict[str, bytes]:
+def run(
+    source: bytes,
+    request: dict,
+    *,
+    checkpoint: Callable[[], None] = lambda: None,
+    pdf_folder: Path | None = None,
+    progress: Callable[[int], None] | None = None,
+) -> dict[str, bytes]:
     """Only a complete bounded response is returned; no unconfined fallback."""
     settings = get_settings()
-    if not settings.office_runner_socket or len(source) > MAX_ORIGINAL:
+    pdf = pdf_folder is not None
+    if not settings.office_runner_socket or len(source) > (128 * 1024**2 if pdf else MAX_ORIGINAL):
         message = "native_unavailable"
         raise OfficeNativeError(message)
-    socket_path = Path(settings.office_runner_socket)
+    strict = request.get("strict") is True
+    if strict and not settings.strict_runner_socket:
+        message = "native_unavailable"
+        raise OfficeNativeError(message)
+    socket_path = Path(settings.strict_runner_socket or "") if strict else Path(settings.office_runner_socket)
+    if pdf:
+        if not strict or not settings.strict_pdf_socket or request.get("kind") != "pdf":
+            message = "native_unavailable"
+            raise OfficeNativeError(message)
+        socket_path = Path(settings.strict_pdf_socket)
     identifier = str(uuid.uuid4())
     directory = socket_path.parent / identifier
     acknowledged = False
@@ -136,6 +168,13 @@ def run(source: bytes, request: dict, *, checkpoint: Callable[[], None] = lambda
                 "disk": settings.office_job_disk_mb * 1024**2,
             }
         }
+        if pdf_folder is not None:
+            from src.pdf_ocr.strict import transfer  # noqa: PLC0415
+
+            work = directory / "pdf"
+            work.mkdir(mode=0o700)
+            transfer(pdf_folder, work, request["action"], outbound=False)
+            request["limits"] = {"seconds": 900, "memory": 768 * 1024**2, "cpu": 600, "disk": 512 * 1024**2}
         encoded = json.dumps(request, ensure_ascii=False).encode()
         if len(encoded) > 4 * 1024**2:
             message = "invalid_document"
@@ -145,9 +184,12 @@ def run(source: bytes, request: dict, *, checkpoint: Callable[[], None] = lambda
         with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
             connection.settimeout(2)
             connection.connect(str(socket_path))
+            if strict and connection.recv(1) != b"1":
+                message = "native_unavailable"
+                raise OfficeNativeError(message)
             connection.sendall((identifier + "\n").encode())
             connection.settimeout(0.25)
-            deadline = time.monotonic() + settings.office_job_seconds + 10
+            deadline = time.monotonic() + request["limits"]["seconds"] + 10
             answer = b""
             while b"\n" not in answer:
                 try:
@@ -163,6 +205,12 @@ def run(source: bytes, request: dict, *, checkpoint: Callable[[], None] = lambda
                 try:
                     chunk = connection.recv(1024)
                 except TimeoutError:
+                    if progress and pdf:
+                        status = directory / "pdf" / "progress"
+                        if status.is_file():
+                            value = _read(status, 16)
+                            if value.isdigit() and int(value) <= 100:
+                                progress(int(value))
                     continue
                 if not chunk or len(answer) + len(chunk) > 4096:
                     message = "native_error"
@@ -182,6 +230,13 @@ def run(source: bytes, request: dict, *, checkpoint: Callable[[], None] = lambda
                 code if isinstance(code, str) and code in ERRORS else "native_error",
                 response.get("locations") if isinstance(response, dict) else None,
             )
+        if pdf_folder is not None:
+            from src.pdf_ocr.strict import transfer  # noqa: PLC0415
+
+            transfer(directory / "pdf", pdf_folder, request["action"], outbound=True)
+            return {}
+        if request.get("kind") == "txt":
+            return {"result.json": _read(directory / "result.json", 8 * 1024**2)}
         if request["action"] == "batch":
             inventory = _read(directory / "batch.json", 65536)
             entries = json.loads(inventory)["entries"]

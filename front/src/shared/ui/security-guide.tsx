@@ -1,10 +1,18 @@
+import { Chip } from "@heroui/react";
 import type { ReactNode } from "react";
 
 import security from "@/shared/help/security.ru.json";
 
 import styles from "./security-guide.module.css";
 
-type Block = { kind: string; text?: string; items?: string[] };
+type VerifiedItem = { text: string; verifiedAt: string };
+type Block = { kind: string; text?: string; items?: Array<string | VerifiedItem> };
+
+const verifiedDate = new Intl.DateTimeFormat("ru-RU", {
+    day: "numeric",
+    month: "long",
+    timeZone: "UTC",
+});
 
 /** Authored text only: never evaluate Markdown, HTML or external resources. */
 function Emphasis({ text }: { text: string }) {
@@ -27,11 +35,28 @@ function Blocks({ blocks }: { blocks: Block[] }) {
                     <Emphasis text={block.text ?? ""} />
                 </p>
             );
-        const items: ReactNode = block.items?.map((text) => (
-            <li key={text}>
-                <Emphasis text={text} />
-            </li>
-        ));
+        const items: ReactNode = block.items?.map((item) =>
+            typeof item === "string" ? (
+                <li key={item}>
+                    <Emphasis text={item} />
+                </li>
+            ) : (
+                <li key={item.text} className={styles.recent}>
+                    <div className={styles.recentMeta}>
+                        <Chip size="sm" variant="soft" color="accent">
+                            Новое
+                        </Chip>
+                        <span>
+                            Подтверждено{" "}
+                            <time dateTime={item.verifiedAt}>
+                                {verifiedDate.format(new Date(item.verifiedAt))}
+                            </time>
+                        </span>
+                    </div>
+                    <Emphasis text={item.text} />
+                </li>
+            ),
+        );
         const className = "space-y-2 pl-5";
         return block.kind === "ordered" ? (
             <ol key={index} className={`list-decimal ${className}`}>

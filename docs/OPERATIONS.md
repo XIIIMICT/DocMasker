@@ -189,6 +189,12 @@ After restore, check that every `input_artifact` / `keys_artifact` /
 `GET /ready` returns `200`. Valkey needs no restore: restart/flush it and let
 the cache rebuild (`docs/SECURITY.md` §3).
 
+Rehearse with one active and one expired synthetic result. The owner must
+download the active result with matching bytes and the expired result must
+receive a refusal even if the restored spool still contains its file. Run
+the worker cleanup and check that the expired metadata and files are gone.
+Never reset expiration timestamps when restoring a snapshot.
+
 **Historic quiesce/reset note:** before the PostgreSQL migration, the recorded
 dev volume held a 20 KB SQLite file with **0 rows** and no staged artifacts.
 The approved procedure was to quiesce with `docker compose --profile dev down`,

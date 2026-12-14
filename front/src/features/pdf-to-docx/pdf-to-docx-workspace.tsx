@@ -1,6 +1,6 @@
 "use client";
 
-import { Card, Checkbox, Dropdown, Label, ProgressBar } from "@heroui/react";
+import { Card, Checkbox, Dropdown, Label } from "@heroui/react";
 import JSZip from "jszip";
 import { useEffect, useRef, useState } from "react";
 
@@ -10,6 +10,7 @@ import { useProfileSetup } from "@/features/masking-profiles/use-profile-setup";
 import type { MoneyItem } from "@/features/masking/xlsx-money-review";
 import { cancelJob, waitForJobCompletion, type JobAccepted } from "@/shared/api/jobs";
 import { Button } from "@/shared/ui/button";
+import { ProcessingProgress, scanStages } from "@/shared/ui/processing-progress";
 
 export type PdfImportContext = {
     version: 1;
@@ -413,13 +414,21 @@ export function PdfToDocxWorkspace({
                     </div>
                 </Card.Header>
             </Card>
-            {busy && (
-                <ProgressBar value={progress ?? undefined} isIndeterminate={progress === null}>
-                    <Label>Обработка документа…</Label>
-                    <ProgressBar.Track>
-                        <ProgressBar.Fill />
-                    </ProgressBar.Track>
-                </ProgressBar>
+            {(busy || review) && (
+                <ProcessingProgress
+                    stages={scanStages}
+                    step={review ? (busy ? 3 : 2) : progress ? 1 : 0}
+                    label={
+                        review
+                            ? busy
+                                ? "Формируем документ"
+                                : "Проверьте распознанные данные"
+                            : "Распознаём PDF"
+                    }
+                    value={progress || undefined}
+                    working={busy}
+                    state={review && !busy ? "review" : "active"}
+                />
             )}
             {busy && activeJob.current && (
                 <Button

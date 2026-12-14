@@ -51,3 +51,22 @@ def test_invalid_type_selection_is_a_safe_client_error(value):
     assert caught.value.status_code == 422
     assert caught.value.code == "invalid_selected_types"
     assert "PRIVATE_UNKNOWN" not in str(caught.value.detail)
+
+
+def test_portable_rtf_without_any_server_key(tmp_path):
+    settings = Settings.model_validate(
+        {
+            "RTF_IMPORT": True,
+            "ORIGINAL_RECOVERY": True,
+            "OFFICE_CONFIRMATION": True,
+            "OFFICE_RUNNER_SOCKET": str(tmp_path / "runner.sock"),
+        }
+    )
+    assert settings.rtf_import_enabled
+    assert settings.original_recovery_key_file is None
+
+
+@pytest.mark.parametrize("path", ["/shared/once.sock", "/other/runner.sock", "relative/once.sock"])
+def test_strict_requires_separate_socket(path):
+    with pytest.raises(ValidationError):
+        Settings.model_validate({"OFFICE_RUNNER_SOCKET": "/shared/runner.sock", "STRICT_RUNNER_SOCKET": path})

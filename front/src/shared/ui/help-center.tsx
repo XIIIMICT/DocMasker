@@ -3,7 +3,7 @@
 import { Card, Chip, Table, Tabs } from "@heroui/react";
 import type { ReactNode } from "react";
 
-import { SecurityGuide } from "./security-guide";
+import { SecurityHelp } from "./security-help";
 
 export type HelpTab = "capabilities" | "history" | "security";
 
@@ -456,7 +456,7 @@ export function HelpCenter({
                 <ReleaseHistoryView />
             </Tabs.Panel>
             <Tabs.Panel id="security" className="min-w-0 pt-4">
-                <SecurityGuide />
+                <SecurityHelp />
             </Tabs.Panel>
         </Tabs>
     );

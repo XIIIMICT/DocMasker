@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo } from "react";
 
 import { XlsxPreviewPane } from "@/features/masking/xlsx-preview-pane";
 import { cellKey, type XlsxProposal } from "@/features/masking/xlsx-review-data";
@@ -11,15 +11,18 @@ import type { OfficeDocument } from "./api";
 export function OfficeSpreadsheet({
     document,
     source,
+    activeSheet,
+    onSheetChange,
     selectedId,
     onSelect,
 }: {
     document: OfficeDocument;
     source: Blob | null;
+    activeSheet: string;
+    onSheetChange: (sheet: string) => void;
     selectedId: string | null;
     onSelect: (id: string) => void;
 }) {
-    const [activeSheet, setActiveSheet] = useState("");
     const original = useMemo(() => new File(source ? [source] : [], "source.xlsx"), [source]);
     const { proposals, byCell } = useMemo(() => {
         const decisions = new Map(document.decisions.map((item) => [item.id, item.accepted]));
@@ -65,8 +68,8 @@ export function OfficeSpreadsheet({
             originalFile={original}
             reviewSessionId={null}
             sheets={document.review?.sheets ?? []}
-            activeSheet={activeSheet || document.review?.sheets?.[0]?.name || ""}
-            onSheetChange={setActiveSheet}
+            activeSheet={activeSheet}
+            onSheetChange={onSheetChange}
             mode="original"
             onMode={() => {}}
             masked={null}

@@ -239,6 +239,15 @@ async def test_pdf_recovery_downloads_status_cancel_revoked_expired(security_env
         engine = create_engine(security_env.sqlalchemy_database_url)
         with engine.begin() as connection:
             connection.execute(
+                text("UPDATE jobs SET result_expires_at=clock_timestamp()-interval '1 second' WHERE id=:id"),
+                {"id": uuid.UUID(job.id)},
+            )
+        assert store.path_for(job.id, "result").is_file()
+        assert (await client.get(routes[0], headers=a)).json()["result_url"] is None
+        for route in routes[1:]:
+            assert (await client.get(route, headers=a)).status_code == 404
+        with engine.begin() as connection:
+            connection.execute(
                 text("UPDATE auth_sessions SET expires_at=clock_timestamp()-interval '1 second' WHERE id=:id"),
                 {"id": uuid.UUID(a["X-DocMasker-Session"])},
             )

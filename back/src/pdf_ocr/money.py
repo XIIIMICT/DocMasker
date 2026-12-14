@@ -11,7 +11,7 @@ from PIL import Image, ImageOps
 
 from src.masking.money import detect_money
 
-from .geometry import Word, bounds
+from .geometry import Word, bounds, row_boundary
 
 
 def rows(words: list[Word]) -> list[list[Word]]:
@@ -234,6 +234,7 @@ def find_amounts(words: list[Word], image: Image.Image, *, cell_boxes: list[list
                 groups
                 and min(w.y for w in selected) - max(w.y + w.height for w in groups[-1])
                 < median(w.height for w in selected) * 2.5
+                and not row_boundary(pixels, groups[-1], selected, left + 3, right - 3)
             ):
                 groups[-1].extend(selected)
             else:

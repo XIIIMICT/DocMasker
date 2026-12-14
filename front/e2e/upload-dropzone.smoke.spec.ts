@@ -99,7 +99,7 @@ for (const appearance of ["default", "corporate", "secret"]) {
         await page.getByRole("menuitemradio", { name: "Демаскировка", exact: true }).click();
         await expect(page.getByRole("menuitemradio")).toHaveCount(0);
         await page.setViewportSize({ width: 390, height: 900 });
-        await expect(zone).toContainText("Word, Excel, PDF или TXT");
+        await expect(zone).toContainText("ZIP с одной или несколькими парами");
         await expect(
             page.getByRole("button", { name: "Документ и YAML или ZIP-комплект", exact: true }),
         ).toBeVisible();
@@ -108,6 +108,12 @@ for (const appearance of ["default", "corporate", "secret"]) {
         await page.getByRole("button", { name: /(?:Режим: )?Демаскировка/ }).click();
         await page.getByRole("menuitemradio", { name: "Маскировка", exact: true }).click();
         await page.getByRole("tab", { name: /PDF · скан/ }).click();
+        const openConversion = page.getByRole("button", {
+            name: "Распознать скан в Word или Excel",
+        });
+        await expect(openConversion).toBeVisible();
+        await expect(page.getByRole("tab", { name: "Word + YAML" })).toHaveCount(0);
+        await expect(page.getByRole("tab", { name: "Excel + YAML" })).toHaveCount(0);
         const pdfTransfer = await page.evaluateHandle(() => {
             const data = new DataTransfer();
             data.items.add(
@@ -118,7 +124,8 @@ for (const appearance of ["default", "corporate", "secret"]) {
             return data;
         });
         for (const name of ["PDF", "Word + YAML", "Excel + YAML"]) {
-            await page.getByRole("tab", { name, exact: true }).click();
+            if (name === "Word + YAML") await openConversion.click();
+            if (name !== "PDF") await page.getByRole("tab", { name, exact: true }).click();
             await expect(zone).toContainText("до 25 МиБ и 40 страниц");
             await expect(
                 zone.getByRole("button", { name: "Выбрать PDF", exact: true }),
@@ -134,6 +141,11 @@ for (const appearance of ["default", "corporate", "secret"]) {
             });
             await expect(zone).toHaveAttribute("data-dragging", "false");
         }
+        await page.getByRole("button", { name: "Вернуться к маскировке PDF" }).click();
+        await expect(page.getByRole("tab", { name: "Excel + YAML" })).toHaveCount(0);
+        await expect(
+            page.getByRole("heading", { name: "Замаскировать и сохранить PDF" }),
+        ).toBeVisible();
         await page.getByRole("tab", { name: "Тёмная", exact: true }).click();
         await page.setViewportSize({ width: 390, height: 900 });
         await expect

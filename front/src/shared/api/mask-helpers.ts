@@ -6,7 +6,7 @@
  * of statistics/coverage (§7); no header parsing or placeholder counting.
  */
 
-import type { JobAccepted, JobResult } from "@/shared/api/jobs";
+import type { JobAccepted, JobResult, JobStatus } from "@/shared/api/jobs";
 import { waitForJob } from "@/shared/api/jobs";
 import type { MaskResponse, UnmaskResponse } from "@/shared/api/mask";
 import {
@@ -22,17 +22,19 @@ import {
 export async function jobToMaskResponse(
     accepted: JobAccepted,
     signal?: AbortSignal,
+    onProgress?: (status: JobStatus) => void,
 ): Promise<MaskResponse> {
     // §7.3: the inner DTO is the exact canonical MaskResponse (transport only).
-    const payload = await (await waitForJob(accepted, signal)).json<MaskResponse>();
+    const payload = await (await waitForJob(accepted, signal, onProgress)).json<MaskResponse>();
     return payload;
 }
 
 export async function jobToUnmaskResponse(
     accepted: JobAccepted,
     signal?: AbortSignal,
+    onProgress?: (status: JobStatus) => void,
 ): Promise<UnmaskResponse> {
-    return (await waitForJob(accepted, signal)).json<UnmaskResponse>();
+    return (await waitForJob(accepted, signal, onProgress)).json<UnmaskResponse>();
 }
 
 /** Build the mask bundle from a file job's already-unpacked flat result ZIP. */
@@ -47,8 +49,9 @@ export async function jobBundle(result: JobResult): Promise<MaskedBundle> {
 export async function jobRestoreBundle(
     accepted: JobAccepted,
     signal?: AbortSignal,
+    onProgress?: (status: JobStatus) => void,
 ): Promise<RestoredBundle> {
-    const result = await waitForJob(accepted, signal);
+    const result = await waitForJob(accepted, signal, onProgress);
     const manifestEntry = result.entries.get(MANIFEST_NAME);
     if (!manifestEntry) throw new Error("Отчёт о результате отсутствует.");
     const manifest = validateManifestText(await manifestEntry.text(), "unmask_file");

@@ -9,10 +9,7 @@ test("opt-in PDF has real separate downloads, exact counterpart restoration and 
     page,
     context,
 }) => {
-    test.skip(
-        !root || !source || !process.env.PDF_RECOVERY_PATH,
-        "Requires isolated synthetic PDF and wired recovery path",
-    );
+    test.skip(!root || !source, "Requires an isolated synthetic PDF and evidence directory");
     test.setTimeout(300000);
     page.setDefaultTimeout(20000);
     mkdirSync(root!, { recursive: true });
@@ -85,7 +82,7 @@ test("opt-in PDF has real separate downloads, exact counterpart restoration and 
     await expect(page.getByRole("button", { name: "Скачать PDF", exact: true })).toBeVisible({
         timeout: 30000,
     });
-    await expect(page.getByRole("link", { name: "Скачать YAML отдельно" })).not.toBeVisible();
+    await expect(page.getByRole("button", { name: "Скачать YAML" })).not.toBeVisible();
     let download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Скачать PDF", exact: true }).click();
     await (await download).saveAs(`${root}/irreversible.pdf`);
@@ -93,17 +90,17 @@ test("opt-in PDF has real separate downloads, exact counterpart restoration and 
     await page.getByRole("radio", { name: "PDF с ключами восстановления", exact: true }).check();
     await expect(page.getByText("Принято: 1", { exact: true })).toBeVisible();
     await page.getByRole("button", { name: "Сформировать PDF", exact: true }).click();
-    await expect(page.getByRole("link", { name: "Скачать YAML отдельно" })).toBeVisible({
+    await expect(page.getByRole("button", { name: "Скачать YAML" })).toBeVisible({
         timeout: 30000,
     });
     download = page.waitForEvent("download");
     await page.getByRole("button", { name: "Скачать PDF", exact: true }).click();
     await (await download).saveAs(`${root}/masked.pdf`);
     download = page.waitForEvent("download");
-    await page.getByRole("link", { name: "Скачать YAML отдельно" }).click();
+    await page.getByRole("button", { name: "Скачать YAML" }).click();
     await (await download).saveAs(`${root}/keys.yaml`);
     download = page.waitForEvent("download");
-    await page.getByRole("link", { name: "Скачать PDF и YAML в ZIP" }).click();
+    await page.getByRole("button", { name: "Скачать ZIP-комплект" }).click();
     await (await download).saveAs(`${root}/bundle.zip`);
     writeFileSync(`${root}/review.json`, JSON.stringify(review));
     writeFileSync(`${root}/decisions.json`, JSON.stringify(request));
@@ -115,8 +112,10 @@ test("opt-in PDF has real separate downloads, exact counterpart restoration and 
             ).body(),
         );
     await page.screenshot({ path: `${root}/reversible-result.png`, fullPage: true });
-    await page.goto(process.env.PDF_RECOVERY_PATH!);
-    await page.setInputFiles('input[type="file"]', [
+    await page.getByRole("button", { name: /Режим: Маскировка/ }).click();
+    await page.getByRole("menuitemradio", { name: "Демаскировка", exact: true }).click();
+    const recoveryPicker = page.getByLabel("Документ и YAML или ZIP-комплект", { exact: true });
+    await recoveryPicker.setInputFiles([
         {
             name: "independent.pdf",
             mimeType: "application/pdf",
@@ -137,7 +136,7 @@ test("opt-in PDF has real separate downloads, exact counterpart restoration and 
     await (await download).saveAs(`${root}/restored.pdf`);
     const foreign = JSON.parse(readFileSync(`${root}/keys.yaml`, "utf8"));
     foreign.masked_sha256 = "0".repeat(64);
-    await page.setInputFiles('input[type="file"]', [
+    await recoveryPicker.setInputFiles([
         {
             name: "same.pdf",
             mimeType: "application/pdf",

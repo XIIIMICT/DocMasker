@@ -10,7 +10,7 @@ from src.masking.config import get_config
 from src.masking.review_types import catalogue, scoped_masker, selected_types
 from src.masking.rule_based import get_masker
 
-from .geometry import Word, bounds
+from .geometry import Word, bounds, has_horizontal_rule, row_boundary
 from .money import find_amounts, grid, rows
 
 
@@ -26,6 +26,25 @@ def type_catalogue() -> dict:
 
 def validate_types(value: object) -> tuple[str, ...]:
     return selected_types("docx", value)
+
+
+def filter_table_spanning_words(words: list[Word], image: Image.Image) -> tuple[list[Word], list[Word]]:
+    """Separate OCR tokens whose oversized boxes cross a visible table rule."""
+    if not words:
+        return words, []
+    pixels = np.asarray(image.convert("L"))
+    typical = median(word.height for word in words)
+    kept = []
+    discarded = []
+    for word in words:
+        margin = word.height * 0.15
+        if word.height >= typical * 1.8 and has_horizontal_rule(
+            pixels, word.x, word.y + margin, word.x + word.width, word.y + word.height - margin
+        ):
+            discarded.append(word)
+        else:
+            kept.append(word)
+    return kept, discarded
 
 
 def _blocks(words: list[Word], image: Image.Image) -> list[list[Word]]:
@@ -51,22 +70,12 @@ def _blocks(words: list[Word], image: Image.Image) -> list[list[Word]]:
                 previous
                 and len(previous) < 2000
                 and min(w.y for w in segment) - max(w.y + w.height for w in previous) < h * 1.1
-                and not _row_boundary(pixels, previous, segment, left, right)
+                and not row_boundary(pixels, previous, segment, left + 3, right - 3)
             ):
                 previous.extend(segment)
             else:
                 groups.append(((left, right), segment))
     return [group for _, group in groups]
-
-
-def _row_boundary(pixels: np.ndarray, previous: list[Word], segment: list[Word], left: float, right: float) -> bool:
-    """Detect a horizontal cell rule in the actual gap, within this column."""
-    top = max(0, int(max(w.y + w.height for w in previous)))
-    bottom = min(pixels.shape[0], int(min(w.y for w in segment)) + 1)
-    a = max(0, int(left) + 3)
-    b = min(pixels.shape[1], int(right) - 3)
-    gap = pixels[top:bottom, a:b]
-    return bool(gap.size and ((gap < 150).mean(axis=1) >= 0.8).any())
 
 
 def find_entities(words: list[Word], image: Image.Image, labels: tuple[str, ...]) -> list[dict]:

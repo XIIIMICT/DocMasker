@@ -5,7 +5,8 @@ import json
 import pytest
 from PIL import Image, ImageDraw
 
-from src.pdf_ocr.entities import find_entities, type_catalogue, validate_types
+from src.pdf_ocr import service
+from src.pdf_ocr.entities import filter_table_spanning_words, find_entities, type_catalogue, validate_types
 from src.pdf_ocr.geometry import Word
 from src.pdf_ocr.limits import PdfReviewError
 from src.pdf_ocr.service import validate_decisions
@@ -84,6 +85,40 @@ def test_horizontal_cell_border_stops_cross_row_person():
     found = find_entities(words, image, ("person",))
     assert all(len(item["regions"]) == 1 for item in found)
     assert all("Иванов Иван" not in item["text"] for item in found)
+
+
+def test_tall_ocr_token_crossing_three_table_rows_is_not_an_entity(tmp_path, monkeypatch):
+    image = Image.new("RGB", (720, 240), "white")
+    draw = ImageDraw.Draw(image)
+    for y in (60, 90):
+        draw.line((40, y, 600, y + 1), fill="black", width=3)
+    false_person = Word("Иванов Иван Иванович", 80, 45, 230, 62, 95)
+    false_money = Word("1200 руб.", 320, 45, 58, 62, 95)
+    separate = [
+        Word("Цена", 420, 42, 42, 16, 95),
+        Word("350 руб.", 470, 42, 80, 16, 95),
+        Word("Скидка", 420, 70, 68, 16, 95),
+        Word("Налог", 420, 101, 60, 16, 95),
+    ]
+    tokens = [false_person, false_money, *separate]
+    kept, discarded = filter_table_spanning_words(tokens, image)
+    assert discarded == [false_person, false_money]
+    assert kept == separate
+    result = find_entities(kept, image, ("person", "amount"))
+    assert [(hit["label"], hit["value"]) for hit in result] == [("amount", "350")]
+    assert filter_table_spanning_words(tokens, Image.new("RGB", image.size, "white")) == (tokens, [])
+    source = tmp_path / "source.pdf"
+    image.save(source, resolution=200)
+    monkeypatch.setattr(service, "prepare", lambda _image: (image.copy(), [], {}))
+    monkeypatch.setattr(service, "recognize", lambda *_: tokens)
+    service.analyze(
+        source, tmp_path, include_amounts=True, selected_types=("person", "amount"), progress=lambda _: None
+    )
+    page = json.loads((tmp_path / "review.json").read_bytes())["pages"][0]
+    assert page["ocr_status"] == "partial"
+    assert page["ocr_warning_regions"] == [[80, 45, 310, 107], [320, 45, 378, 107]]
+    assert {word["text"] for word in page["words"]} == {word.text for word in separate}
+    assert [(hit["label"], hit["value"]) for hit in page["candidates"]] == [("amount", "350")]
 
 
 def test_wrapped_name_inside_one_cell_remains_detectable():

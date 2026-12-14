@@ -86,9 +86,10 @@ benchmark and explicit limits live in `docs/PDF_OCR_MVP.md`. Never route PDF
 through the DOCX/XLSX mask/key services. Native OCR/PDFium runs in a monitored
 child process, not on the API event loop. Keep the synthetic fault executable
 in local test configuration only; never expose an HTTP failure-injection flag.
-OCR entity geometry must preserve visual line and ruled-cell boundaries; never
-flatten different table rows into a numeric identifier. Keep wrapped text
-within a cell supported. The layout contract lives in `docs/PDF_OCR_MVP.md`.
+OCR entity geometry preserves visual lines and ruled-cell boundaries. Flag a
+page for manual review if oversized OCR tokens cross a table rule and return
+their geometry separately from findings. Keep wrapped
+text within a cell supported. The layout contract lives in `docs/PDF_OCR_MVP.md`.
 Covering-mask decisions preserve the complete original candidate set; validate
 explicit `merged_into` ownership before painting. Page OCR words are immutable
 provenance for the card text, never an exported PDF text layer. The merge and
@@ -110,13 +111,25 @@ in `docs/PDF_OCR_MVP.md`.
 ## Document authority
 
 The default-off `src/office/` stages add server revision authority and portable
-exact-original capsules through the existing queue. Keep native parsing in the
+exact-original v2 capsules through the existing queue. Never route a strict request to the shared runner. Keep native parsing in the
 credential-free Linux helper, never in the API or key-bearing worker. Canonical
 flags, support/refusal matrix, absolute retention and key recovery contract:
 `docs/OFFICE_STAGES.md`.
+
+Excel package classification reads the effective workbook content type.
+Ordinary XLSX and macro-free conversion both use the existing Office part and
+relationship allowlist before opening workbook content.
+For a residual-value failure after XLSX/XLSM confirmation, reserve the retry
+against the same review revision. Keep the narrow, source-bound numeric-field
+verification rule in `docs/OFFICE_STAGES.md`.
 
 All HTTP document routes inherit `auth/access.py::document_access`; workers use
 trusted internal context. Preserve ContextVar propagation through both executors
 and owner checks on artifact access. Migration and security contract:
 `docs/SECURITY.md`. Native helper environments must use `native_environment`;
 never forward application credentials or load the app dotenv in a parser child.
+
+Strict TXT uses the Office one-use socket. The optional STRICT_PDF_SOCKET is a separate one-use service for marked scan review/export and every PDF restore. Missing sockets must fail closed.
+
+Use MAX_RETENTION_SECONDS for the absolute two-hour Office deadline, including batch parents. Never renew on read. See docs/OFFICE_STAGES.md.
+Validate every exact-original pair before returning a batch recovery archive. Errors identify only the safe entry index.

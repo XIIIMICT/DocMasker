@@ -7,17 +7,13 @@ x-office-env: &office-env
   RTF_IMPORT: ${RTF_IMPORT:-false}
   XLSM_IMPORT: ${XLSM_IMPORT:-false}
   OFFICE_RUNNER_SOCKET: /office-work/runner.sock
-  ORIGINAL_RECOVERY_KEY_FILE: /office-keys/master.json
-  ORIGINAL_RECOVERY_BACKUP_FILE: /office-backup/master.json
   OFFICE_JOB_SECONDS: ${OFFICE_JOB_SECONDS:-120}
   OFFICE_JOB_MEMORY_MB: ${OFFICE_JOB_MEMORY_MB:-1024}
   OFFICE_JOB_CPU_SECONDS: ${OFFICE_JOB_CPU_SECONDS:-60}
   OFFICE_JOB_DISK_MB: ${OFFICE_JOB_DISK_MB:-256}
 
-x-key-mounts: &key-mounts
+x-work-mounts: &work-mounts
   - office-work:/office-work
-  - office-keys:/office-keys:ro
-  - office-backup:/office-backup:ro
 
 services:
   front:
@@ -69,28 +65,28 @@ services:
   back:
     user: "100:101"
     environment: *office-env
-    volumes: *key-mounts
+    volumes: *work-mounts
     depends_on:
       office-runner:
         condition: service_healthy
   worker:
     user: "100:101"
     environment: *office-env
-    volumes: *key-mounts
+    volumes: *work-mounts
     depends_on:
       office-runner:
         condition: service_healthy
   back-dev:
     user: "100:101"
     environment: *office-env
-    volumes: *key-mounts
+    volumes: *work-mounts
     depends_on:
       office-runner:
         condition: service_healthy
   worker-dev:
     user: "100:101"
     environment: *office-env
-    volumes: *key-mounts
+    volumes: *work-mounts
     depends_on:
       office-runner:
         condition: service_healthy

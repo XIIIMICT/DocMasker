@@ -25,7 +25,8 @@ export interface PdfPage {
     width: number;
     height: number;
     raster_sha256: string;
-    ocr_status: "ready" | "error" | "not_requested";
+    ocr_status: "ready" | "partial" | "error" | "not_requested";
+    ocr_warning_regions?: Box[];
     candidates: PdfCandidate[];
     words?: { id: string; text: string; line: number; box: Box }[];
 }

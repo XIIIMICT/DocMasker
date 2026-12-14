@@ -46,8 +46,8 @@ def job(repository, kind, status="succeeded"):
     return str(identifier)
 
 
-def ready(repository):
-    row = repository.create(OWNER, "docx", "c" * 64)
+def ready(repository, kind="docx"):
+    row = repository.create(OWNER, kind, "c" * 64)
     identifier = str(row["id"])
     reserved = repository.reserve(identifier, OWNER, 1, "review")
     token = str(reserved["operation_token"])
@@ -77,6 +77,22 @@ def test_download_requires_confirmation_and_current_engine(repository):
     assert repository.download(other, OWNER, engine="engine-1")["confirmed_revision"] == 1
     with pytest.raises(OfficeConflictError):
         repository.download(other, OWNER, engine="engine-2")
+
+
+def test_retry_failed_xlsx_confirmation_keeps_review_and_decisions(repository):
+    identifier = ready(repository, "xlsx")
+    current = repository.reserve(identifier, OWNER, 1, "confirm")
+    token = str(current["operation_token"])
+    assert repository.attach_job(identifier, OWNER, token, job(repository, "office_confirm"), "confirm")
+    repository.failed(identifier, OWNER, token, "accepted_value_remains")
+    with pytest.raises(OfficeConflictError):
+        repository.download(identifier, OWNER, engine="engine-1")
+    retried = repository.reserve(identifier, OWNER, 1, "retry")
+    assert retried["operation"] == "confirm"
+    assert retried["decisions_sha256"] == "d" * 64
+    assert retried["normalized_sha256"] == "c" * 64
+    assert retried["state"] == "queued"
+    assert retried["operation_token"] != current["operation_token"]
 
 
 def test_edit_revokes_confirmation_and_stale_worker_cannot_republish(repository):
@@ -117,7 +133,7 @@ def test_foreign_identifier_is_inaccessible_for_every_action(repository):
 def test_expiry_is_absolute_and_delete_revokes_before_file_cleanup(repository):
     identifier, _token = confirmed(repository)
     first = repository.get(identifier, OWNER)
-    assert first["expires_at"] - first["created_at"] == timedelta(days=1)
+    assert first["expires_at"] - first["created_at"] == timedelta(hours=2)
     assert repository.get(identifier, OWNER)["expires_at"] == first["expires_at"]
     repository.delete(identifier, OWNER)
     with pytest.raises(OfficeMissingError):

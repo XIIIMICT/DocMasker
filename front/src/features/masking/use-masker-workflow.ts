@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type DragEvent } from "react";
 
 import type { ProfileChoice } from "@/features/masking-profiles/model";
+import { readBatchRecovery } from "@/features/masking/batch-recovery-progress";
 import {
     addEntity,
     deriveEntities,
@@ -16,6 +17,7 @@ import {
     admitRecoveryFiles,
     matchRecoveryPair,
     recoveryKeysFormat,
+    replaceBatchKey,
 } from "@/features/masking/recovery-upload";
 import { openReviewEmail } from "@/features/masking/review-email";
 import {
@@ -25,6 +27,7 @@ import {
     type DocxReviewProposal,
     type ModeState,
 } from "@/features/masking/types";
+import { downloadArtifact as downloadBlob } from "@/features/protection/download";
 import {
     applyReviewDecisions,
     createReviewSession,
@@ -246,7 +249,13 @@ export function useMaskerWorkflow() {
         const stillCurrent = () =>
             !controller.signal.aborted &&
             (jobMode !== "unmask" || resumeEpoch === restoreEpoch.current);
-        void waitForJob(accepted, controller.signal)
+        void waitForJob(accepted, controller.signal, (jobStatus) => {
+            if (stillCurrent())
+                setStateByMode((current) => ({
+                    ...current,
+                    [jobMode]: { ...current[jobMode], jobStatus },
+                }));
+        })
             .then(async (result) => {
                 if (!stillCurrent()) return;
                 const original = [...result.entries].find(([name]) =>
@@ -378,8 +387,7 @@ export function useMaskerWorkflow() {
         !busy &&
         !state.selectingFiles &&
         state.recoveryFormat !== "pdf" &&
-        (hasText || hasFile) &&
-        hasDemaskKeys;
+        (state.recoveryBatch !== null || ((hasText || hasFile) && hasDemaskKeys));
     // For demasking, the counts mirror masking; entries whose placeholder is
     // absent from the masked input are reported as "не применено". In file mode
     // the document text is only known to the backend, so the unused list comes
@@ -446,6 +454,8 @@ export function useMaskerWorkflow() {
         update({
             input: value,
             selectedFile: null,
+            recoveryBatch: null,
+            ...(inMaskMode ? {} : { recoveryArchive: null }),
             docxReview: null,
             textBaseName: value ? textBaseName : null,
         });
@@ -553,10 +563,11 @@ export function useMaskerWorkflow() {
             // Staging is explicit: a complete existing draft survives incomplete replacement.
             const existing = state;
             const existingReady =
-                (existing.selectedFile !== null || existing.input.trim().length > 0) &&
-                existing.demaskKeys.trim().length > 0 &&
-                !keysInvalid;
-            if (admitted.kind !== "complete" && existingReady)
+                existing.recoveryBatch !== null ||
+                ((existing.selectedFile !== null || existing.input.trim().length > 0) &&
+                    existing.demaskKeys.trim().length > 0 &&
+                    !keysInvalid);
+            if (admitted.kind !== "complete" && admitted.kind !== "batch" && existingReady)
                 throw new Error(
                     "Для замены готового комплекта выберите новый документ и YAML вместе либо ZIP. Текущий комплект сохранён.",
                 );
@@ -594,6 +605,9 @@ export function useMaskerWorkflow() {
                 demaskKeys: "",
                 recoveryKeysFile: null,
                 recoveryArchive: null,
+                recoveryBatch: null,
+                batchProgress: null,
+                jobStatus: null,
                 recoveryFormat: null,
                 restored: "",
                 restoredFile: null,
@@ -601,14 +615,17 @@ export function useMaskerWorkflow() {
                 error: null,
                 inputTab: "data",
             };
-            if (admitted.kind !== "keys") {
+            if (admitted.kind === "batch") {
+                next.recoveryBatch = admitted;
+                next.recoveryArchive = files[0]!;
+            } else if (admitted.kind !== "keys") {
                 next.recoveryFormat = admitted.format;
                 if (admitted.format === "text") {
                     next.input = await admitted.file.text();
                     next.textBaseName = admitted.file.name.replace(/\.txt$/i, "");
                 } else next.selectedFile = admitted.file;
             }
-            if (admitted.kind !== "document") {
+            if (admitted.kind !== "document" && admitted.kind !== "batch") {
                 if (admitted.keysFormat === "original" && admitted.kind === "complete")
                     next.recoveryFormat = "office";
                 next.demaskKeys = admitted.keys;
@@ -656,6 +673,37 @@ export function useMaskerWorkflow() {
         setStateByMode((current) => ({ ...current, unmask: emptyModeState() }));
     }
 
+    function cancelBatchRecovery() {
+        pollingController.current?.abort();
+        pollingController.current = null;
+        restoreEpoch.current += 1;
+        update({
+            busy: false,
+            restoredFile: null,
+            batchProgress: null,
+            error: "Восстановление пакета отменено.",
+        });
+    }
+
+    async function changeBatchKey(number: string, key: File) {
+        const batch = state.recoveryBatch;
+        if (!batch || busy || state.selectingFiles) return;
+        const epoch = ++admissionEpoch.current.unmask;
+        update({ selectingFiles: true, error: null });
+        try {
+            const next = await replaceBatchKey(batch, number, key);
+            if (epoch === admissionEpoch.current.unmask)
+                update({ recoveryBatch: next, batchProgress: null, restoredFile: null });
+        } catch (cause) {
+            if (epoch === admissionEpoch.current.unmask)
+                update({
+                    error: cause instanceof Error ? cause.message : "Не удалось заменить ключ.",
+                });
+        } finally {
+            if (epoch === admissionEpoch.current.unmask) update({ selectingFiles: false });
+        }
+    }
+
     function onDemaskKeysChange(value: string) {
         restoreEpoch.current += 1;
         let recoveryKeysFile: File | null = null;
@@ -673,6 +721,7 @@ export function useMaskerWorkflow() {
             recoveryFormat,
             recoveryKeysFile,
             recoveryArchive: null,
+            recoveryBatch: null,
             restored: "",
             restoredFile: null,
             demaskUnused: null,
@@ -1611,7 +1660,7 @@ export function useMaskerWorkflow() {
     }
 
     async function handleTextMask() {
-        update({ busy: true });
+        update({ busy: true, jobStatus: null });
         try {
             const response = await fetch("/api/mask", {
                 method: "POST",
@@ -1626,7 +1675,9 @@ export function useMaskerWorkflow() {
             let data: MaskResponse;
             if (response.status === 202) {
                 const accepted = await trackAccepted(response);
-                data = await jobToMaskResponse(accepted, controller.signal);
+                data = await jobToMaskResponse(accepted, controller.signal, (jobStatus) =>
+                    update({ jobStatus }),
+                );
                 endJob();
             } else {
                 data = (await response.json()) as MaskResponse;
@@ -1666,6 +1717,40 @@ export function useMaskerWorkflow() {
             if (epoch === restoreEpoch.current) update(patch);
         };
         restoreUpdate({ error: null });
+        if (state.recoveryBatch) {
+            const controller = new AbortController();
+            pollingController.current = controller;
+            restoreUpdate({
+                busy: true,
+                restored: "",
+                restoredFile: null,
+                batchProgress: { steps: {} },
+                jobStatus: null,
+            });
+            try {
+                const form = new FormData();
+                form.append("file", state.recoveryBatch.archive);
+                const response = await fetch("/api/office/restore-batch-progress", {
+                    method: "POST",
+                    body: form,
+                    signal: controller.signal,
+                });
+                if (!response.ok) throw new Error(await readErrorDetail(response));
+                if (!response.body) throw new Error("Не удалось получить статус пакета.");
+                const blob = await readBatchRecovery(response.body, (batchProgress) =>
+                    restoreUpdate({ batchProgress }),
+                );
+                restoreUpdate({ restoredFile: { blob, name: "originals.zip" } });
+            } catch (error) {
+                if (!controller.signal.aborted)
+                    restoreUpdate({
+                        error: error instanceof Error ? error.message : "Пакет не восстановлен.",
+                    });
+            } finally {
+                if (epoch === restoreEpoch.current) finish();
+            }
+            return;
+        }
         if (!hasText && !hasFile) return;
         // Never send malformed keys to the backend; the editor shows the reason.
         if (!demaskKeys.trim()) {
@@ -1677,7 +1762,7 @@ export function useMaskerWorkflow() {
             return;
         }
 
-        restoreUpdate({ busy: true });
+        restoreUpdate({ busy: true, jobStatus: null });
         try {
             if (inFileMode) {
                 if (recoveryKeysFormat(demaskKeys) === "original") {
@@ -1696,7 +1781,9 @@ export function useMaskerWorkflow() {
                     const accepted = await trackAccepted(response);
                     const controller = new AbortController();
                     pollingController.current = controller;
-                    const result = await waitForJob(accepted, controller.signal);
+                    const result = await waitForJob(accepted, controller.signal, (jobStatus) =>
+                        restoreUpdate({ jobStatus }),
+                    );
                     const original = [...result.entries].find(([name]) =>
                         /^original\.(docx|xlsx|rtf|xlsm|pdf)$/.test(name),
                     );
@@ -1719,7 +1806,9 @@ export function useMaskerWorkflow() {
                     const accepted = await trackAccepted(response);
                     const controller = new AbortController();
                     pollingController.current = controller;
-                    bundle = await jobRestoreBundle(accepted, controller.signal);
+                    bundle = await jobRestoreBundle(accepted, controller.signal, (jobStatus) =>
+                        restoreUpdate({ jobStatus }),
+                    );
                     endJob();
                 } else {
                     bundle = await unpackRestoreArchive(await response.blob());
@@ -1739,7 +1828,9 @@ export function useMaskerWorkflow() {
                     const accepted = await trackAccepted(response);
                     const controller = new AbortController();
                     pollingController.current = controller;
-                    data = await jobToUnmaskResponse(accepted, controller.signal);
+                    data = await jobToUnmaskResponse(accepted, controller.signal, (jobStatus) =>
+                        restoreUpdate({ jobStatus }),
+                    );
                     endJob();
                 } else {
                     data = (await response.json()) as UnmaskResponse;
@@ -1790,15 +1881,6 @@ export function useMaskerWorkflow() {
 
     function onKeysDrop(event: DragEvent<HTMLDivElement>) {
         onDrop(event);
-    }
-
-    function downloadBlob(blob: Blob, name: string) {
-        const url = URL.createObjectURL(blob);
-        const anchor = document.createElement("a");
-        anchor.href = url;
-        anchor.download = name;
-        anchor.click();
-        URL.revokeObjectURL(url);
     }
 
     function downloadMaskedFile() {
@@ -1925,6 +2007,7 @@ export function useMaskerWorkflow() {
         importMaskingFile,
         inMaskMode,
         onModeChange,
+        cancelBatchRecovery,
         input,
         selectedFile,
         maskingFile: stateByMode.mask.selectedFile,
@@ -1950,6 +2033,9 @@ export function useMaskerWorkflow() {
         onReviewExit,
         inFileMode,
         busy: busy || state.selectingFiles,
+        jobStatus: state.jobStatus,
+        batchProgress: state.batchProgress,
+        changeBatchKey,
         selectingFiles: state.selectingFiles,
         recoveryDraft: stateByMode.unmask,
         onRecoveryReset,

@@ -261,6 +261,7 @@ for (const kind of ["docx", "xlsx"] as const)
                 submissions++;
         });
         await page.getByRole("tab", { name: /PDF/ }).click();
+        await page.getByRole("button", { name: "Распознать скан в Word или Excel" }).click();
         await page
             .getByRole("tab", {
                 name: kind === "docx" ? "Word + YAML" : "Excel + YAML",

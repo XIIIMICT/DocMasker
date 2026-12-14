@@ -1,6 +1,6 @@
 "use client";
 
-import { Card, Tabs } from "@heroui/react";
+import { Button, Card, Tabs } from "@heroui/react";
 import { useRef, useState } from "react";
 
 import { Scan as Page, PageEdit, Table2Columns } from "@/shared/ui/icons";
@@ -8,7 +8,7 @@ import { UploadDropzone } from "@/shared/ui/upload-dropzone";
 
 export type PdfDestination = "pdf" | "docx" | "xlsx";
 
-/** One PDF entry point; a destination is chosen before uploading the source. */
+/** PDF redaction is the default; Office conversion opens its own choices. */
 export function PdfEntry({
     destination,
     onDestinationChange,
@@ -31,6 +31,10 @@ export function PdfEntry({
     const isExcel = destination === "xlsx";
     const isConversion = isWord || isExcel;
     const unavailable = (isWord && !wordReady) || (isExcel && !excelReady);
+    function changeDestination(next: PdfDestination) {
+        setError(null);
+        onDestinationChange(next);
+    }
     function choose(files: File[]) {
         setDragging(false);
         const message = busy
@@ -77,36 +81,32 @@ export function PdfEntry({
         >
             <Card.Header>
                 <Page aria-hidden className="text-accent size-7" />
-                <Card.Title>Работа с PDF</Card.Title>
-                <Card.Description>
-                    Выберите, какой результат получить из скана, затем загрузите документ.
-                </Card.Description>
+                <Card.Title>
+                    {isConversion ? "Распознавание скана для Word или Excel" : "Работа с PDF"}
+                </Card.Title>
             </Card.Header>
             <Card.Content className="flex min-w-0 flex-col gap-4">
-                <Tabs
-                    selectedKey={destination}
-                    onSelectionChange={(key) => {
-                        if (key === "pdf" || key === "docx" || key === "xlsx")
-                            onDestinationChange(key);
-                    }}
-                >
-                    <Tabs.ListContainer className="max-w-full">
-                        <Tabs.List aria-label="Что сделать с PDF">
-                            <Tabs.Tab id="pdf" className="gap-2 whitespace-nowrap">
-                                <Page aria-hidden className="size-4 shrink-0" />
-                                PDF <Tabs.Indicator />
-                            </Tabs.Tab>
-                            <Tabs.Tab id="docx" className="gap-2 whitespace-nowrap">
-                                <PageEdit aria-hidden className="size-4 shrink-0" />
-                                Word + YAML <Tabs.Indicator />
-                            </Tabs.Tab>
-                            <Tabs.Tab id="xlsx" className="gap-2 whitespace-nowrap">
-                                <Table2Columns aria-hidden className="size-4 shrink-0" />
-                                Excel + YAML <Tabs.Indicator />
-                            </Tabs.Tab>
-                        </Tabs.List>
-                    </Tabs.ListContainer>
-                </Tabs>
+                {isConversion ? (
+                    <Tabs
+                        selectedKey={destination}
+                        onSelectionChange={(key) => {
+                            if (key === "docx" || key === "xlsx") changeDestination(key);
+                        }}
+                    >
+                        <Tabs.ListContainer className="max-w-full">
+                            <Tabs.List aria-label="Формат после распознавания">
+                                <Tabs.Tab id="docx" className="gap-2 whitespace-nowrap">
+                                    <PageEdit aria-hidden className="size-4 shrink-0" />
+                                    Word + YAML <Tabs.Indicator />
+                                </Tabs.Tab>
+                                <Tabs.Tab id="xlsx" className="gap-2 whitespace-nowrap">
+                                    <Table2Columns aria-hidden className="size-4 shrink-0" />
+                                    Excel + YAML <Tabs.Indicator />
+                                </Tabs.Tab>
+                            </Tabs.List>
+                        </Tabs.ListContainer>
+                    </Tabs>
+                ) : null}
                 <div
                     className="flex flex-col gap-2"
                     role="region"
@@ -146,6 +146,20 @@ export function PdfEntry({
                     <p role="alert" className="text-danger text-sm">
                         {error}
                     </p>
+                ) : null}
+                {isConversion || wordReady || excelReady ? (
+                    <Button
+                        variant="tertiary"
+                        className="self-start text-left whitespace-normal"
+                        isDisabled={busy}
+                        onPress={() =>
+                            changeDestination(isConversion ? "pdf" : wordReady ? "docx" : "xlsx")
+                        }
+                    >
+                        {isConversion
+                            ? "Вернуться к маскировке PDF"
+                            : "Распознать скан в Word или Excel"}
+                    </Button>
                 ) : null}
                 <input
                     ref={input}

@@ -38,6 +38,8 @@ v2 APIs or examples.
 The Next auth proxy buffers upload bodies before BFF forwarding. Preserve the
 explicit envelope in `next.config.ts`; limits and the public-origin regression
 are documented in `docs/OPERATIONS.md`, "PDF upload envelope".
+Numbered Office recovery packages use the shared upload and password protection
+flow described in `docs/RECOVERY_UPLOAD.md`.
 
 ## HeroUI — mandatory reference
 
@@ -108,11 +110,24 @@ Rules:
 - `app/masker-page.tsx` — thin view (header + editor grid + hidden file inputs);
   it calls `features/masking/use-masker-workflow.ts` for all state/handlers and
   renders `shared/ui/panes.tsx`; it owns no business logic. Keep the Word/Excel
-  entry in the header next to «Инструкция»: one Word / Excel tab accepts both
-  `.docx` and `.xlsx` and routes through the existing `fileKind` handler; PDF stays
-  separate. Entry changes must preserve drafts, imported profile/context and
+  entry in the header next to «Инструкция». Its visible label lists the Office
+  extensions enabled in the shared picker, including `.xlsm` and `.rtf` where
+  available. It routes through the existing `fileKind` handler. The separate PDF
+  entry defaults to raster masking and opens Word/Excel OCR choices through a
+  separate action. Entry changes must preserve drafts, imported profile/context and
   independent masking/demasking state. Keep primary HeroUI `Tabs` with the
   built-in indicator and decorative Iconoir icons.
+- The server Office review groups navigation, refresh and retry in its header.
+  Display the fixed parser reason below it and show the saved-decision count
+  only when the document has saved decisions.
+  Bulk accept for spreadsheets fills only pending decisions via the same
+  revisioned save as individual decisions; export still requires confirmation.
+  Keep Office, PDF and ZIP progress on the shared HeroUI progress control.
+  Use real phases and counts, with an indeterminate bar for unknown timing.
+  Keep the accepted stack and apply an individual automatic decision to all
+  exact label/text occurrences in the workbook. Inline marks refer to exact
+  code-point offsets within the selected cell. A boundary edit replaces the
+  automatic decision with an explicit manual mask at that cell only.
 - `features/masking/` — `types.ts` (ModeState, value types, constants,
   `emptyModeState`, `fileKind`), `use-masker-workflow.ts` (state, derived values,
   drag/drop, text/file/job handlers, downloads, scroll-sync refs),
@@ -626,8 +641,11 @@ preferences. See `docs/USER_GUIDE.ru.md`.
 
 ## Scanned PDF MVP (0.3.0)
 
-`features/pdf-ocr/` owns page-local raster review. Keep it separate from Word
-and Excel decisions/keys. Reuse job polling, HeroUI surfaces and review quality
+`features/pdf-ocr/` owns page-local raster review and manual confirmation of
+partial OCR pages. Draw warning coordinates separately from mask proposals,
+and center them in the raster viewport from the page warning. Keep the export
+action and remaining work above the scrolling proposal list. Keep the workflow separate from Word and Excel
+decisions/keys. Reuse job polling, HeroUI surfaces and review quality
 statistics; fetch canonical pages on demand. A region edit is pending, zoom
 never changes source coordinates, and failed pages require explicit manual
 completion. Irreversible PDF without keys remains the default; explicit pixel
@@ -722,7 +740,7 @@ Its entry discovery cards show only server-enabled features and reuse the same
 picker and format/mode handlers. Keep the RTF pilot limitation visible. RTF
 refusal messages use fixed codes and direct users to save Word exports as DOCX.
 Never equate a proposal decision with confirmation or regenerate downloads in
-the browser. Printing must fetch the authorized confirmed result into an isolated
+the browser. Password protection may wrap authorized download bytes locally without regenerating the masked document. Printing must fetch the authorized confirmed result into an isolated
 print frame; never print the source review page. Preserve legacy value-only recovery and distinguish exact-original
 capsules from PDF pixel keys. See `docs/OFFICE_STAGES.md` for the stage contract.
 
@@ -780,3 +798,20 @@ ordinary logo on a light backing, the separate neon logo on dark in game mode.
 Root data-secret CSS selects the image without remounting the workflow. Scoped reading styles live in
 `shared/ui/security-guide.module.css`; preserve all authored inventory text and
 visible limitations when changing presentation. See `docs/HELP_CONTENT.md`.
+
+Keep the strict workspace mounted while switching to recovery. Advertise strict scans only with strict_pdf and mark both review and export. Capture download policy before asynchronous archive creation.
+
+Show the two-hour Office upload deadline in both profiles and review screens. Never imply that the server deletes downloaded copies.
+
+The Office delivery overview uses HeroUI Table, Checkbox, Chip, Card and AlertDialog.
+Row activation opens its masked preview. Checkboxes are for deletion only.
+The owner-scoped overview omits decision text and uses the existing result,
+key, archive and deletion routes. Keep the source review mounted when opening
+the overview from the header. Print confirmed output and send through the
+operator's mail application. See `docs/OFFICE_STAGES.md`.
+
+The ИБ tab opens the corporate connection brief and backlog as subpages of the
+same help dialog. Keep focus on the new heading and restore it to the opening
+button on return. Corporate Markdown downloads use the same authored data as
+the displayed page. Use dated highlights only for verified controls and keep
+work in progress in the independent backlog. See `docs/HELP_CONTENT.md`.

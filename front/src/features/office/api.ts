@@ -1,7 +1,13 @@
 import type { SheetPreview } from "@/features/masking/xlsx-review-data";
+import { beginDownload, type Profile } from "@/features/protection/download";
 import type { ReviewCandidate } from "@/shared/api/docx-review";
+import type { ProcessingSnapshot } from "@/shared/ui/processing-progress";
+
+export type OfficeProcessing = ProcessingSnapshot & { operation: "review" | "confirm" };
 
 export type OfficeFeatures = {
+    strict?: boolean;
+    strict_pdf?: boolean;
     synthetic_only?: boolean;
     confirmation: boolean;
     original_recovery: boolean;
@@ -27,9 +33,12 @@ export type OfficeDocument = {
     revision: number;
     filename: string;
     bytes: number;
+    stored_bytes?: number;
+    download_profile?: Profile;
     selected_types: string[];
     expires_at: string;
     error_code: string | null;
+    processing?: OfficeProcessing;
     locations?: { sheet_index: number; cell: string }[];
     decisions: OfficeDecision[];
     review: { proposals: ReviewCandidate[]; blocks: OfficeBlock[]; sheets?: SheetPreview[] } | null;
@@ -40,7 +49,7 @@ export const statusLabel: Record<string, string> = {
     processing: "Обрабатывается",
     read: "Прочитан",
     ready: "Готов к проверке",
-    confirmed: "Подтверждён",
+    confirmed: "Готов к выгрузке",
     error: "Ошибка",
     skipped: "Пропущен",
     cancelled: "Отменён",
@@ -52,6 +61,10 @@ export function officeFailureMessage(code: string | null): string {
             "Файл повреждён или его содержимое не соответствует поддерживаемому формату.",
         unsupported_content:
             "В документе есть части, которые этот режим не может безопасно сохранить и проверить.",
+        unsupported_word_field:
+            "В документе есть неподдерживаемое поле Word. Сохраните нужный текст поля как обычный текст и загрузите копию документа.",
+        docx_custom_xml:
+            "В документе есть встроенные пользовательские XML-данные. Этот режим отклоняет такие документы, чтобы скрытые данные не попали в результат.",
         unreviewable_content:
             "Часть содержимого нельзя показать для проверки. Документ отклонён целиком.",
         external_relationship: "В документе обнаружены внешние связи. Их загрузка запрещена.",
@@ -100,17 +113,18 @@ export const jsonRequest = (value: unknown, method = "POST"): RequestInit => ({
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(value),
 });
-export async function downloadOffice(path: string, filename: string) {
-    const response = await fetch(`/api/office/${path}`, { cache: "no-store" });
+export async function downloadOffice(
+    path: string,
+    filename: string,
+    init?: RequestInit,
+    minimum?: Profile,
+) {
+    const saveArtifact = beginDownload(minimum);
+    const response = await fetch(`/api/office/${path}`, { ...init, cache: "no-store" });
     if (!response.ok) {
         const error = await response.json();
         throw new Error(error.detail ?? "Файл недоступен.");
     }
     const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = filename;
-    anchor.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    await saveArtifact(blob, filename);
 }

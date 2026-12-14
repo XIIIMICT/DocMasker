@@ -8,9 +8,7 @@ ENV UV_COMPILE_BYTECODE=0 \
 FROM base AS deps
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \
-    uv sync --frozen --no-dev --no-install-project \
-    --allow-insecure-host pypi.org \
-    --allow-insecure-host files.pythonhosted.org
+    uv sync --frozen --no-dev --no-install-project
 
 FROM python:${PYTHON_VERSION}-alpine AS pre-prod
 WORKDIR /app
@@ -40,6 +38,13 @@ USER appuser
 
 FROM pre-prod AS dev
 CMD ["sh", "-c", "exec granian --interface asgi --reload --reload-ignore-dirs logs --reload-ignore-dirs jobs src.main:app --host 0.0.0.0 --port \"$BACKEND_PORT\""]
+
+FROM pre-prod AS pdf-once
+USER root
+RUN apk add --no-cache libseccomp && mkdir -p /office-work && chown 100:101 /office-work
+USER 100:101
+ENV OFFICE_WORK_ROOT=/office-work OFFICE_SINGLE_USE=1 OFFICE_PDF_ONLY=1
+ENTRYPOINT ["/app/.venv/bin/python","-m","src.office.runner_daemon"]
 
 FROM pre-prod AS prod
 CMD ["sh", "-c", "exec granian --interface asgi src.main:app --host 0.0.0.0 --port \"$BACKEND_PORT\""]

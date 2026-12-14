@@ -8,6 +8,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, File, Form, Request, Response, UploadFile
 
+from src.config import get_settings
 from src.errors import ApiError
 from src.jobs.dependencies import artifact_store, job_repository
 from src.jobs.repository import JobNotFoundError, JobQueueFullError
@@ -28,7 +29,8 @@ router = APIRouter(tags=["pdf-review"])
 _MESSAGES = {
     "pdf_invalid_keys": "Ключи PDF повреждены или не поддерживаются. Загрузите отдельный YAML от обратимого PDF.",
     "pdf_keys_mismatch": "Ключи не подходят к этому PDF: файл изменён или выбран другой документ.",
-    "pdf_recovery_limit": "Превышен лимит восстановления PDF: до 20 млн пикселей страниц, 2 млн пикселей масок, 1000 областей и 16 МиБ ключей. Уменьшите документ или области.",
+    "pdf_recovery_limit": "Превышен лимит обратимого PDF: до 160 млн пикселей страниц, 2 млн пикселей масок, 1000 областей и 16 МиБ ключей. Уменьшите документ или области.",
+    "pdf_strict_unavailable": "Одноразовый обработчик PDF недоступен. Повторите позже.",
     "pdf_busy": "Обработка PDF уже выполняется. Повторите позже.",
     "pdf_page_limit": "Допускается от 1 до 40 страниц PDF без пароля.",
     "pdf_pixel_limit": "Страница превышает 10 миллионов пикселей при 200 DPI.",
@@ -79,8 +81,19 @@ def _entries(job_id: str, name: str | None = None) -> bytes | dict[str, bytes]:
         raise ApiError(msg, "Предпросмотр недоступен. Загрузите файл заново.", 404) from error
 
 
+def _require_runner(strict: bool) -> None:
+    if type(strict) is not bool or (strict and not get_settings().strict_pdf_socket):
+        code = "pdf_strict_unavailable"
+        raise ApiError(code, "Одноразовый обработчик PDF недоступен.", 503)
+
+
 def _submit(
-    path: Path, digest: str, include: bool, labels: tuple[str, ...] | None = None, profile: dict | None = None
+    path: Path,
+    digest: str,
+    include: bool,
+    labels: tuple[str, ...] | None = None,
+    profile: dict | None = None,
+    strict: bool = False,
 ) -> JobAccepted:
     with path.open("rb") as stream:
         if stream.read(5) != b"%PDF-":
@@ -93,6 +106,7 @@ def _submit(
             input_digest=digest,
             keys_bytes=json.dumps(
                 {
+                    **({"strict": True} if strict else {}),
                     "include_amounts": include,
                     "pipeline_version": PIPELINE_VERSION,
                     "runtime_digest": runtime_digest(),
@@ -111,9 +125,11 @@ async def review_pdf(
     file: Annotated[UploadFile, File()],
     include_amounts: Annotated[bool, Form()] = False,
     selected_types: Annotated[str | None, Form()] = None,
+    strict: Annotated[bool, Form()] = False,
     profile_snapshot: Annotated[str | None, Form()] = None,
 ) -> JobAccepted:
     try:
+        _require_runner(strict)
         labels = await run_blocking(validate_types, json.loads(selected_types)) if selected_types is not None else None
         profile = await run_blocking(parse_snapshot, profile_snapshot, "pdf", labels)
     except (ValueError, TypeError) as error:
@@ -128,7 +144,7 @@ async def review_pdf(
         msg = "file_too_large"
         raise ApiError(msg, "PDF больше 25 МБ.", 413) from error
     try:
-        return await run_blocking(_submit, staged.path, staged.sha256, include_amounts, labels, profile)
+        return await run_blocking(_submit, staged.path, staged.sha256, include_amounts, labels, profile, strict)
     finally:
         await run_blocking(cleanup, staged)
 
@@ -186,6 +202,7 @@ async def apply_pdf_review(request: Request) -> Response:
     except (ValueError, TypeError) as error:
         msg = "invalid_pdf_review"
         raise ApiError(msg, "Некорректные решения PDF.", 422) from error
+    _require_runner(body.get("strict", False))
     mode = body.get("output_mode", "irreversible")
     if mode not in ("irreversible", "reversible"):
         msg_0 = "invalid_pdf_review"

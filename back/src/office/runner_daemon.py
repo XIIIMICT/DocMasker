@@ -37,13 +37,21 @@ def _execute(directory: Path) -> dict:
     request_path = directory / "request.json"
     if request_path.is_symlink() or request_path.stat().st_size > 4 * 1024**2:
         raise ValueError
-    requested = json.loads(request_path.read_bytes()).get("limits", {})
+    request = json.loads(request_path.read_bytes())
+    if not isinstance(request, dict) or (os.environ.get("OFFICE_SINGLE_USE") == "1") != (request.get("strict") is True):
+        raise ValueError
+    pdf = os.environ.get("OFFICE_PDF_ONLY") == "1"
+    if pdf != (request.get("kind") == "pdf") or (pdf and not request.get("strict")):
+        raise ValueError
+    requested = request.get("limits", {})
     bounds = {
         "seconds": (10, 300, MAX_SECONDS),
         "memory": (256 * 1024**2, 2048 * 1024**2, MEMORY),
         "cpu": (5, 120, 60),
         "disk": (100 * 1024**2, 512 * 1024**2, MAX_DISK),
     }
+    if pdf:
+        bounds.update(seconds=(10, 900, 900), cpu=(5, 600, 600), memory=(256 * 1024**2, 768 * 1024**2, 768 * 1024**2))
     limits = {}
     for key, (minimum, maximum, default) in bounds.items():
         value = requested.get(key, default)
@@ -62,6 +70,7 @@ def _execute(directory: Path) -> dict:
         "PYTHONDONTWRITEBYTECODE": "1",
         "OPENBLAS_NUM_THREADS": "1",
         "OMP_NUM_THREADS": "1",
+        **({"DOCMASKER_NATIVE_CHILD": "1", "OMP_THREAD_LIMIT": "1"} if pdf else {}),
         "SAL_USE_VCLPLUGIN": "svp",
         "SAL_DISABLE_OPENCL": "1",
         "MASKING_CONFIG_DIR": str(directory / "config"),
@@ -167,7 +176,8 @@ def _sweep() -> None:
 
 def main() -> None:
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
-    socket_path = ROOT / "runner.sock"
+    once = os.environ.get("OFFICE_SINGLE_USE") == "1"
+    socket_path = ROOT / ("once.sock" if once else "runner.sock")
     if socket_path.exists():
         socket_path.unlink()
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
@@ -187,6 +197,10 @@ def main() -> None:
                     if credentials[1] != os.getuid():
                         raise ValueError  # noqa: TRY301 - fixed local protocol refusal
                     connection.settimeout(5)
+                    if once:
+                        server.close()
+                        socket_path.unlink(missing_ok=True)
+                        connection.sendall(b"1")
                     identifier = _receive(connection)
                     parsed = uuid.UUID(identifier)
                     if str(parsed) != identifier or parsed.version != 4:
@@ -199,6 +213,8 @@ def main() -> None:
                 except OSError, ValueError, TimeoutError, subprocess.SubprocessError:
                     with contextlib.suppress(OSError):
                         _send(connection, {"ok": False, "code": "native_unavailable"})
+            if once:
+                return
 
 
 if __name__ == "__main__":

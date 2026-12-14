@@ -43,9 +43,29 @@ masking configuration/engine and converter versions. Only the successful
 current fenced confirmation job may publish the already checked artifact.
 Printing fetches the same owner-checked confirmed result and renders only those
 bytes in a separate print frame. The source review DOM is never printed. The
-single-document ZIP contains the sensitive recovery key and is labelled accordingly;
-the batch ZIP remains key-free. Spreadsheet source preview uses the existing
+single-document ZIP and the new numbered package contain sensitive recovery
+keys. The legacy batch result ZIP remains key-free. Spreadsheet source preview uses the existing
 viewer with a visible work area and without inactive result/key tabs.
+
+The XLSX/XLSM review scopes proposals and manual selections to the active
+worksheet. Bulk accept applies pending proposals on that worksheet or across
+the workbook in one revisioned edit, preserving prior accepts and rejections.
+An individual automatic decision applies to exact matches of the same label
+and text throughout the workbook. Accepted groups remain accessible from the
+stack. The selected cell shows all detected ranges inline. Boundaries can be
+corrected in that cell as a separately validated manual mask.
+The operator confirms the whole document separately to start export validation.
+
+Document and batch snapshots expose the active job phase and coarse progress.
+Batch lists read child summaries without loading their full review payloads.
+The UI uses indeterminate progress for steps without a measured percentage.
+Manual review waits for the operator; only a verified export is ready.
+
+`POST /api/office/restore-batch-progress` streams JSON progress lines with the
+numbered archive member and its phase. A terminal `result` line precedes the
+binary ZIP only after all pairs succeed. Errors identify the numbered pair and
+end without archive bytes. Replacing a key changes only the local draft and the
+next attempt validates all pairs again. `/restore-batch` keeps its ZIP response.
 
 The download route never regenerates a file. A decision edit increments the
 revision and revokes confirmation, including in-flight old confirmations.
@@ -53,8 +73,13 @@ Direct generic-job result downloads are blocked for internal review,
 confirmation and batch jobs. A no-match document requires its own explicit
 confirmation; acceptance of individual proposals never confirms a document.
 
-All stages expire **24 hours after upload**, not after their last access.
-Batch children inherit the parent's earlier deadline. Delete-now revokes
+All stages expire **2 hours after upload**, not after their last access.
+Migration 0011 caps existing records at the earlier of the stored deadline
+and upload plus two hours. Rollback never extends access. Read checks and
+worker cleanup both use the database clock. A healthy idle worker sweeps at
+most every 60 seconds. In-flight work, an outage or a busy worker can delay
+physical deletion. Monitor cleanup and keep Office processing enabled until
+its outstanding data is purged. Batch children inherit the parent's earlier deadline. Delete-now revokes
 access first, requests cancellation, and reports pending deletion until an
 active worker acknowledges. Physical deletion is asynchronous on cancellation;
 closing a tab does not delete anything immediately. An opaque expired ledger
@@ -62,31 +87,86 @@ row is not document content. Opaque lock files can remain after content cleanup.
 
 ## Exact-original key
 
-The downloadable UTF-8 YAML uses a strict JSON subset with format
-`kashtanka-original-recovery`, version 1. Its authenticated header contains
-original/result SHA-256, format, length, mapping hash and engine/converter
-versions. It contains the legacy replacement mapping and an AES-256-GCM
-encrypted exact original, derived through HKDF-SHA256 with a fresh salt and
-nonce. It is not a reconstruction from replacement labels.
+The downloadable UTF-8 YAML is a JSON subset. New RTF exports use portable
+version 2 of `kashtanka-original-recovery`. Without configured legacy key files,
+confirmed DOCX and spreadsheets also use v2. The exact masked bytes are HKDF
+input, the YAML contains fresh random salt (share), nonce and AES-256-GCM
+ciphertext of the original. The result digest, format, version, kind, cipher
+and KDF are authenticated as associated data. The original, mappings and a
+server decryption key are absent from the outer header. Never substitute the
+public result digest for the actual file in the KDF. No persistent server key
+is needed for v2. Editing or resaving the result invalidates recovery.
 
-Initialize `ORIGINAL_RECOVERY_KEY_FILE` and
-`ORIGINAL_RECOVERY_BACKUP_FILE` explicitly with
-`python -m src.office.key_admin --primary <private-file> --backup <private-file>`.
-Both must be private regular files outside `JOBS_DIR`, distinct paths/inodes,
-with identical keyrings. Startup refuses missing/different backups; it never
-silently regenerates a key. The historical key IDs must be retained for old
-capsules. Loss of both copies prevents decryption. Keep an independently
-secured offline backup: the application validates two files, not backup-media
-independence or an organization's disaster recovery procedure.
+The result is shareable, not a high-entropy secret. An attacker who can
+reproduce it can use a stolen unprotected YAML. Protect the YAML like the
+original and use a strong password. Whoever possesses the pair can also
+construct a different pair. This is not a signature, malware scan or proof
+of origin. Restore only trusted pairs. Restored bytes may include active
+content, especially in XLSM, and must never be executed automatically.
 
-The mapping itself remains sensitive plaintext, as in legacy YAML. Treat the
-whole capsule like the original. The result hash binds a capsule to its own
-masked file; wrong, damaged or altered pairs fail without publishing plaintext.
-An uploaded pair is owner-scoped for processing, but possession of a correct
-pair intentionally allows recovery: this is a portable recovery capability,
-not an account-bound DRM scheme. The same server keyring is required after
-the source/batch has been deleted. Restoration returns the exact uploaded
-bytes, including original XLSM macros; restored macros are never executed.
+Existing v1 capsules require the historical server keyring. For these deployments
+include `infra/compose.office.legacy-keys.yaml` after the Office overlay, keep
+both existing private volumes and backed-up key IDs. Do not initialize a new
+keyring in place of a missing one. Configuring only one file or mismatched
+copies fails startup. In this compatibility mode DOCX and Excel still issue
+v1. RTF always issues v2. The classic value-only workflow is unchanged.
+
+## Protection profiles and temporary storage
+
+The header selects download protections. Basic defaults to plain files and
+can encrypt both YAML and ZIP. Enhanced requires at least eight characters
+for YAML, leaving the masked document readable in a normal ZIP. Strict mode
+requires twelve characters and protects both ZIP entries and the YAML with
+the same password. Separate masked downloads remain readable. The browser
+wraps complete YAML bytes in `kashtanka-protected-yaml` v1 using Argon2id
+(64 MiB, three iterations, one lane, random 16-byte salt) and AES-256-GCM
+(fresh 12-byte IV). The password is requested per download, never transmitted
+or saved by the app. A password-protected ZIP uses WinZip AES-256, stored
+entries and neutral names. ZIP names and sizes are visible. Its password can
+be tested against the ZIP independently of Argon2id. Prefer generated passwords.
+Use an AES-capable archiver or upload the ZIP directly. Lost passwords cannot
+be recovered. Send the password over a separate channel.
+
+These are operator-selected browser export protections. They do not prevent
+an authenticated caller from using raw API downloads. TLS, expiry and private
+spool access remain necessary. Review files and unwrapped artifacts can remain
+on the service until expiry or explicit deletion. No zero-retention claim.
+Only files, not pasted encrypted YAML, trigger the password prompt.
+
+Strict masking covers individual DOCX, XLSX and enabled RTF imports, plus UTF-8
+TXT (1 MiB and the configured character limit). TXT is masked in one request
+to POST /api/office/strict-text with the raw UTF-8 body, no database result
+and no guarantee of original encoding or byte identity. Batches, pasted text
+and PDF-to-Office conversion are excluded. Include the optional
+`infra/compose.office.strict.yaml` overlay and supervise `infra/office-once.sh`
+on the host using the same project and volume. Start the supervisor first
+to initialize the dedicated volume from the built Office image (100:101).
+No Docker socket or credentials are mounted into the application or parser.
+The optional multipart field `strict=1` is persisted with the review. Each
+native operation, including confirmation, consumes a fresh one-use container
+over a separate Unix socket; ordinary runners reject strict requests. A missing
+socket fails the operation. Container turnover can briefly prevent admission.
+Do not enable the strict overlay without the host supervisor.
+
+For scanned PDF also include infra/compose.pdf.strict.yaml, build pdf-once
+from the same backend Dockerfile and supervise infra/pdf-once.sh separately.
+Both overlay services need their own empty volume with root owned by 100:101,
+mode 0700. Verify ownership before using the stack. Never grant the parser
+privileged access to initialize a volume. The OCR image shares the backend
+Tesseract and language data. Send strict=1 for review and strict=true in the
+export JSON. Each consumes a networkless single-use process tree, with a
+separate socket and a fresh workspace. Ordinary review/export stays unchanged.
+On this overlay every PDF restore uses the disposable runner since the pair
+does not authenticate a user profile. The default PDF export stays irreversible.
+The UI profile is a download and processing choice, not a server-side policy
+for a hostile operator. Retrieval, unwrapping and capsule restoration are
+not covered by the one-use Office parser guarantee.
+
+Run `front/e2e/portable-pair.smoke.spec.ts` with `E2E_PORTABLE_PAIR=true`,
+`AUTH_APP_ORIGIN`, `E2E_BASE_URL` and `E2E_OFFICE_FORMAT_FIXTURES` pointing
+to the synthetic fixture directory on an isolated temporary-login stack.
+Supply synthetic.rtf, synthetic.docx and synthetic.xlsx with a synthetic
+email address, png.rtf and jpeg.rtf with a single image and an email in the body, plus horizontal.rtf, vertical.rtf and nested.rtf from test_rtf_stage2.cases. Set PDF_OCR_ACCEPTANCE_FILE for the three-page amounts scan.
 
 Legacy YAML remains supported and restores values only; the UI states that
 this is not byte-exact recovery. Existing opt-in PDF pixel keys retain their
@@ -97,7 +177,7 @@ replace them or change irreversible PDF's default.
 
 | Format/part | Supported behavior | Refusal or limitation |
 | --- | --- | --- |
-| DOCX body, tables, headers/footers, visible inventoried XML | Existing detector/rewrite, visible proposals and source ranges | Unprocessed content, custom XML/properties, images/objects, fields and external relations refused |
+| DOCX body, tables, headers/footers, visible inventoried XML | Existing detector/rewrite, visible proposals and source ranges | Unprocessed content, custom XML/properties, images/objects and external relations refused; only validated pagination fields admitted |
 | Core author / last modified by | Reversible neutral labels and exact original capsule | Empty/missing values are not invented |
 | DOCX comments/revisions/other properties | Existing sanitization is retained, accepted values independently checked in XML containers/attributes | A part that cannot be inventoried/reviewed is refused |
 | RTF | Single section; cp1251, cp1252, UTF-8 and Unicode; paragraphs, lists, simple tables and verified Stage 2 grids, header/footer variants, supported metadata and masked private layers | Fields/INCLUDEPICTURE, pictures, objects, ambiguous private layers and multiple sections refused |
@@ -110,6 +190,11 @@ replace them or change irreversible PDF's default.
 | Comments, pivots, charts, shapes, images, ActiveX, XLM | Not supported in this strict new import stage | Refuse, do not silently flatten or discard |
 | XLSB/DOC | Not supported | Refuse; do not infer support from extension |
 
+For macro-free XLSX, the workbook content type may be declared in the explicit
+workbook override or in the XML extension default. Both forms pass the same
+Office part and relationship allowlist. Embedded DOCX custom XML gets a distinct
+fixed rejection cause.
+
 Preview and manual ranges refer to the immutable admitted source. Manual
 selection shows the selected fragment and requires an explicit Add-mask
 action. Proposal decisions are stored on the server. Export independently
@@ -117,31 +202,53 @@ searches XML text/containers, attributes and part names for accepted values;
 unresolved remnants block export. ZIP comments, extra fields and source
 timestamps are removed. A repeated accepted value outside the chosen location
 can therefore cause conservative refusal rather than an incomplete success.
+For XLSX/XLSM, a digit substring of an INN or SNILS is treated as incidental
+only inside an unchanged, whole 16-digit OMS number or 20-digit bank account
+in a matching named column. This applies only to ordinary cell text. For a
+shared string every reference must qualify. Edited cells must contain the
+expected masked text, and attributes, formula caches and other XML are still
+checked for accepted values. Retrying an XLSX/XLSM residual-value confirmation
+reuses the same saved decisions and revision.
 
 ## Batch ZIP
+
+Office accepts a ZIP or up to 20 directly selected DOCX, XLSX, RTF and XLSM
+files, with the RTF and XLSM flags enforced by the runner. The browser packs
+direct selections into the same bounded import ZIP. The batch shows the
+detected kind and the result format. RTF exports DOCX and XLSM exports XLSX
+without VBA, while the exact-original keys restore the original format.
+
+The package export requires an explicit selection of confirmed documents.
+It emits flat indexed pairs as `document-NNN.docx|xlsx` and
+`document-NNN.yaml`. The download flow applies the active password policy
+to every key and, for a password-protected archive, to every ZIP entry.
+The common recovery picker identifies this package and shows the original
+formats. The backend authenticates every exact-original pair before it
+publishes one ZIP with all restored files. A failure identifies the indexed
+document and publishes no ZIP. Package input and total expanded entries
+are capped at 100 MiB. See [shared recovery upload](RECOVERY_UPLOAD.md).
 
 One bounded picker/drop handler admits at most 20 entries, a 20 MiB ZIP,
 25 MiB per entry, and 100 MiB of **actual** inflated bytes. Safe paths,
 Unicode/case duplicate detection, links, encrypted entries and nested archives
-are checked. DOCX's own ZIP container is exempt from the nested-archive ban
-and receives its own package checks. CP866 names are decoded for UI only.
+are checked. The Office Open XML container of DOCX, XLSX and XLSM receives
+its own document checks. CP866 names are decoded for UI only.
 OS metadata entries are skipped but still count toward limits.
 
 The PostgreSQL inventory job produces a private manifest. Child IDs are
 persisted before row creation to make reconciliation crash-idempotent. Explicit
 selection starts individual reviews; one document's failure does not confirm
-or fail another. Reload lists server state. Output ZIP contains only current
-confirmed DOCX results as `document-001.docx`, etc., never originals, keys,
-original member names or archive comments. Download each key separately.
+or fail another. Reload lists server state. The legacy result endpoint returns
+only current confirmed DOCX or XLSX results with numbered names. It omits
+originals, keys, original member names and archive comments. Single-document
+keys remain available through the existing individual download.
 
 ## Acceptance status
 
-Enabled stages are discoverable on the entry screen in “Новые возможности”:
-batch ZIP, XLSM import, limited RTF import and exact-original recovery. Actions
-reuse the existing file picker or select the batch workspace; they do not enable
-flags or auto-confirm documents. The recovery action first switches to the common
-multi-file recovery picker. Disabled stages are not advertised. RTF retains its
-visible pilot warning, and approved ordinary/secret themes use their existing tokens.
+The shared Office picker offers the enabled RTF and XLSM imports. The batch
+workspace is a separate action in masking. The common recovery picker works
+in demasking without additional entry cards. The format flags and explicit
+review confirmation still apply.
 
 The local corpus includes an Apple text export and independently constructed
 cp1251/Unicode, table, list and header-variant RTF inputs. Five synthetic macOS Word
@@ -161,3 +268,28 @@ claim of complete detection follows from this pipeline.
 The refined bounded RTF admission, independent field/link barriers, structural
 verification and intentional Word-export refusals are specified in
 [RTF policy](RTF_POLICY.md). This is a conservative subset, not blanket editor support.
+
+### Обзор выгрузки
+
+После подтверждения отдельного Office-документа открывается «Готовые документы».
+Кнопка «Документы» в шапке возвращает к обзору. Список использует активные
+документы текущей сессии, включая дочерние документы ZIP-пакетов. Строка открывает
+маскированный результат или предлагает продолжить проверку. Размер «Занято в
+Office» суммирует файлы активных Office-проверок: оригиналы, артефакты проверки,
+замаскированные файлы и ключи. Размер не включает глобальные задания и очереди.
+
+«Отправить» открывает черновик письма и скачивает только замаскированный файл
+для ручного вложения. «Распечатать» печатает подтверждённый результат. YAML и
+ZIP-комплект выдаются отдельно через действующий профиль защиты. Текущий PDF
+отображается на том же экране из открытого режима проверки. Для PDF кнопка печати
+открывает замаскированный файл в браузерном просмотрщике. Пакетное удаление
+относится к Office. При удалении активной проверки доступ закрывается сразу, а
+содержимое очищается после подтверждённой отмены задания.
+
+
+For native DOCX, complete Word `PAGE` and `NUMPAGES` fields in linked headers
+and footers are preserved. The allowed complex form is one local paragraph
+with a start, a bare instruction or its `MERGEFORMAT` switch, a separator,
+a decimal cache and an end. The engine checks the output field structure
+again alongside the accepted-value check. Other Word fields and malformed
+field records are refused. RTF field admission uses its existing rules.

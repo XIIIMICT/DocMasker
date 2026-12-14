@@ -1,7 +1,7 @@
 "use client";
 
-import { Card, Checkbox, Dropdown, Label, ProgressBar, Tabs, TextArea } from "@heroui/react";
-import { useEffect, useRef, useState } from "react";
+import { Card, Checkbox, Dropdown, Label, Tabs, TextArea } from "@heroui/react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import { profilesEnabled, type ProfileChoice } from "@/features/masking-profiles/model";
 import { ProfileScreen } from "@/features/masking-profiles/profile-screen";
@@ -9,10 +9,17 @@ import { useProfileSetup } from "@/features/masking-profiles/use-profile-setup";
 import { AcceptedProposalsToggle } from "@/features/masking/accepted-proposals-toggle";
 import { ReviewQualitySummary } from "@/features/masking/review-quality-summary";
 import { ReviewTypePicker } from "@/features/masking/review-type-picker";
+import { SessionDocuments, type CurrentPdf } from "@/features/office/session-documents";
+import { downloadArtifact, downloadUrl } from "@/features/protection/download";
 import { cancelJob, waitForJobCompletion, type JobAccepted } from "@/shared/api/jobs";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { Button } from "@/shared/ui/button";
-import { Scan as Page, Download, EditPencil, Plus } from "@/shared/ui/icons";
+import { Scan as Page, EditPencil, Plus } from "@/shared/ui/icons";
+import {
+    ProcessingProgress,
+    scanStages,
+    type ProcessingSnapshot,
+} from "@/shared/ui/processing-progress";
 
 import {
     drawnBox,
@@ -76,11 +83,19 @@ async function checked(response: Response) {
 }
 
 export function PdfWorkspace({
+    strict = false,
     file,
     onChooseAnotherFile,
+    officeEnabled = false,
+    onOfficeReview,
+    onSessionPdf,
 }: {
+    strict?: boolean;
     file: File;
     onChooseAnotherFile: () => void;
+    officeEnabled?: boolean;
+    onOfficeReview?: (id: string) => void;
+    onSessionPdf?: (pdf: CurrentPdf | null) => void;
 }) {
     const profiles = useProfileSetup();
     const [selectedTypes, setSelectedTypes] = useState<string[] | undefined>(undefined);
@@ -89,11 +104,14 @@ export function PdfWorkspace({
     const [candidates, setCandidates] = useState<PdfCandidate[]>([]);
     const [job, setJob] = useState<JobAccepted | null>(null);
     const [busy, setBusy] = useState(false);
-    const [progress, setProgress] = useState(0);
+    const [progress, setProgress] = useState<ProcessingSnapshot | null>(null);
     const [error, setError] = useState<string | null>(null);
     const [step, setStep] = useState("1");
     const [pageNumber, setPageNumber] = useState(1);
     const [selected, setSelected] = useState<string | null>(null);
+    const [selectedWarning, setSelectedWarning] = useState<{ page: number; index: number } | null>(
+        null,
+    );
     const [manualPages, setManualPages] = useState<number[]>([]);
     const [drawing, setDrawing] = useState<"add" | "edit" | null>(null);
     const [draft, setDraft] = useState<Box | null>(null);
@@ -102,19 +120,47 @@ export function PdfWorkspace({
     const [outputMode, setOutputMode] = useState<"irreversible" | "reversible">("irreversible");
     const [resultJob, setResultJob] = useState<JobAccepted | null>(null);
     const [resultUrl, setResultUrl] = useState<string | null>(null);
+    const currentPdf = useMemo<CurrentPdf>(
+        () => ({
+            filename: file.name,
+            status: result ? "confirmed" : busy ? "processing" : error ? "error" : "ready",
+            previewUrl: resultUrl ?? undefined,
+            open: () => setStep(result ? "3" : review ? "2" : "1"),
+            edit: review ? () => setStep("2") : undefined,
+            download: result ? () => downloadArtifact(result, "masked.pdf") : undefined,
+            downloadKeys: resultJob
+                ? () => downloadUrl(`/api/pdf-results/${resultJob.job_id}/keys`, "keys.yaml")
+                : undefined,
+            downloadArchive: resultJob
+                ? () => downloadUrl(resultJob.result_url, "pdf-with-keys.zip")
+                : undefined,
+        }),
+        [file.name, result, resultUrl, busy, error, review, resultJob],
+    );
+    useEffect(() => {
+        onSessionPdf?.(currentPdf);
+    }, [currentPdf, onSessionPdf]);
+    useEffect(() => () => onSessionPdf?.(null), [onSessionPdf]);
     const [imageReady, setImageReady] = useState(false);
     const [acceptedExpanded, setAcceptedExpanded] = useState(false);
     const controller = useRef<AbortController | null>(null);
     const currentJob = useRef<JobAccepted | null>(null);
     const origin = useRef<[number, number] | null>(null);
     const viewport = useRef<HTMLDivElement | null>(null);
+    const warningRegion = useRef<SVGRectElement | null>(null);
     const cardList = useRef<HTMLDivElement | null>(null);
     const [navigationEpoch, setNavigationEpoch] = useState(0);
     const page = review?.pages[pageNumber - 1];
+    const warningRegions = page?.ocr_warning_regions ?? [];
+    const activeWarning = selectedWarning?.page === pageNumber ? selectedWarning.index : null;
+    const nextWarning =
+        activeWarning === null ? 0 : (activeWarning + 1) % (warningRegions.length || 1);
     const pending = candidates.filter((c) => c.decision === "pending").length;
-    const unreviewed =
-        review?.pages.filter((p) => p.ocr_status !== "ready" && !manualPages.includes(p.page))
-            .length ?? 0;
+    const unreviewedPages =
+        review?.pages.filter((p) => p.ocr_status !== "ready" && !manualPages.includes(p.page)) ??
+        [];
+    const unreviewed = unreviewedPages.length;
+    const nextUnchecked = unreviewedPages.find((p) => p.page > pageNumber) ?? unreviewedPages[0];
     const canExport = !!review && !busy && !pending && !unreviewed;
     const selectedCandidate = candidates.find((c) => c.id === selected);
     const activeCandidates = candidates.filter((c) => !c.merged_into);
@@ -140,6 +186,7 @@ export function PdfWorkspace({
         setReview(null);
         setCandidates([]);
         setManualPages([]);
+        setSelectedWarning(null);
         setResult(null);
         setResultJob(null);
         setJob(null);
@@ -161,8 +208,20 @@ export function PdfWorkspace({
     }, [job?.job_id, pageNumber]);
     useEffect(() => {
         const container = viewport.current;
-        const region = selected ? document.getElementById(`pdf-region-${selected}`) : null;
+        const region =
+            activeWarning !== null
+                ? warningRegion.current
+                : selected
+                  ? document.getElementById(`pdf-region-${selected}`)
+                  : null;
         if (imageReady && container && region) {
+            if (activeWarning !== null && window.matchMedia("(width < 64rem)").matches) {
+                container.scrollIntoView({
+                    block: "nearest",
+                    inline: "nearest",
+                    behavior: "instant",
+                });
+            }
             const surface = container.getBoundingClientRect();
             const target = region.getBoundingClientRect();
             container.scrollTo({
@@ -179,7 +238,7 @@ export function PdfWorkspace({
                 behavior: "instant",
             });
         }
-    }, [imageReady, selected, pageNumber, navigationEpoch, zoom]);
+    }, [activeWarning, imageReady, selected, pageNumber, navigationEpoch, zoom]);
 
     function update(items: PdfCandidate[]) {
         setCandidates(items);
@@ -190,8 +249,17 @@ export function PdfWorkspace({
     function select(item: PdfCandidate) {
         setPageNumber(item.page);
         setSelected(item.id);
+        setSelectedWarning(null);
         setNavigationEpoch((n) => n + 1);
         setDrawing(null);
+    }
+
+    function showNextWarning() {
+        setSelected(null);
+        setSelectedWarning({ page: pageNumber, index: nextWarning });
+        setDrawing(null);
+        setDraft(null);
+        setNavigationEpoch((n) => n + 1);
     }
     async function analyze(profile?: ProfileChoice) {
         const labels = profile?.attributes ?? selectedTypes;
@@ -204,10 +272,11 @@ export function PdfWorkspace({
         setReview(null);
         update([]);
         setManualPages([]);
-        setProgress(0);
+        setProgress(null);
         try {
             const form = new FormData();
             form.set("file", file);
+            if (strict) form.set("strict", "1");
             form.set("selected_types", JSON.stringify(labels));
             if (profile?.snapshot) form.set("profile_snapshot", JSON.stringify(profile.snapshot));
             const accepted = (await (
@@ -225,9 +294,7 @@ export function PdfWorkspace({
             }
             setJob(accepted);
             currentJob.current = accepted;
-            await waitForJobCompletion(accepted, request.signal, (status) =>
-                setProgress(status.progress),
-            );
+            await waitForJobCompletion(accepted, request.signal, (status) => setProgress(status));
             const data = (await (
                 await checked(
                     await fetch(`/api/pdf-review/${accepted.job_id}`, {
@@ -238,6 +305,7 @@ export function PdfWorkspace({
             ).json()) as PdfReview;
             if (request.signal.aborted) return;
             setReview(data);
+            setSelectedWarning(null);
             setCandidates(data.pages.flatMap((p) => p.candidates));
             setPageNumber(1);
             setStep("2");
@@ -283,6 +351,7 @@ export function PdfWorkspace({
         const request = new AbortController();
         controller.current = request;
         setBusy(true);
+        setProgress(null);
         setError(null);
         try {
             const response = await checked(
@@ -298,6 +367,7 @@ export function PdfWorkspace({
                         decisions: candidates,
                         manual_reviewed: manualPages,
                         output_mode: outputMode,
+                        ...(strict ? { strict: true } : {}),
                     }),
                 }),
             );
@@ -310,7 +380,7 @@ export function PdfWorkspace({
                 }
                 currentJob.current = accepted;
                 await waitForJobCompletion(accepted, request.signal, (status) =>
-                    setProgress(status.progress),
+                    setProgress(status),
                 );
                 pdf = await (
                     await checked(
@@ -392,6 +462,40 @@ export function PdfWorkspace({
 
     return (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3" data-testid="pdf-workspace">
+            {busy || review || error ? (
+                <ProcessingProgress
+                    stages={scanStages}
+                    step={
+                        result
+                            ? 4
+                            : review
+                              ? busy || error
+                                  ? 3
+                                  : 2
+                              : progress?.phase === "detection" || progress?.phase === "archive"
+                                ? 1
+                                : 0
+                    }
+                    label={
+                        result
+                            ? "Готово к скачиванию"
+                            : error && !busy
+                              ? "Обработка остановлена"
+                              : review
+                                ? busy
+                                    ? "Формируем PDF"
+                                    : `Осталось решений: ${pending} · Страниц на проверке: ${unreviewed}`
+                                : progress?.phase === "detection"
+                                  ? "Распознаём страницы"
+                                  : "Проверяем PDF"
+                    }
+                    value={progress?.progress || undefined}
+                    working={busy}
+                    state={
+                        error && !busy ? "error" : review && !busy && !result ? "review" : "active"
+                    }
+                />
+            ) : null}
             {profilesEnabled ? (
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3">
                     <span className="text-muted text-sm">
@@ -481,15 +585,6 @@ export function PdfWorkspace({
                             PDF с отдельными ключами восстановления. Поискового OCR-слоя в
                             результате нет. Ошибки OCR требуют ручной проверки страницы.
                         </p>
-                        {busy ? (
-                            <ProgressBar value={progress || undefined} isIndeterminate={!progress}>
-                                <Label>Готовим предпросмотр…</Label>
-                                <ProgressBar.Output />
-                                <ProgressBar.Track>
-                                    <ProgressBar.Fill />
-                                </ProgressBar.Track>
-                            </ProgressBar>
-                        ) : null}
                         <Button
                             onPress={() =>
                                 profilesEnabled ? profiles.setOpen(true) : void analyze()
@@ -513,82 +608,36 @@ export function PdfWorkspace({
                     </Card.Content>
                 </Card>
             ) : step === "3" && resultUrl ? (
-                <div className="grid min-h-0 flex-1 gap-3 overflow-auto lg:grid-cols-[minmax(0,2fr)_minmax(19rem,1fr)] lg:overflow-hidden">
-                    <Card className="min-h-[65vh] p-2">
-                        <iframe
-                            src={resultUrl}
-                            title="Замаскированный PDF"
-                            className="h-full min-h-[65vh] w-full"
-                        />
-                    </Card>
-                    <Card>
-                        <Card.Header>
-                            <Card.Title>Итоговый PDF</Card.Title>
-                            <Card.Description>
-                                Принятые области закрыты на уровне пикселей. Непринятые значения
-                                остаются видимыми.
-                            </Card.Description>
-                        </Card.Header>
-                        <Card.Content className="flex flex-col gap-4">
-                            <ReviewQualitySummary
-                                proposals={activeCandidates.map((c) => ({
-                                    label: c.label,
-                                    dictionary_match: c.dictionary_match,
-                                    decision: c.decision,
-                                    origin: c.origin,
-                                    manuallyCorrected:
-                                        c.review_kind === "manual" && c.origin !== "manual",
-                                }))}
-                            />
-                            <Button
-                                onPress={() => {
-                                    const link = document.createElement("a");
-                                    link.href = resultUrl;
-                                    link.download = "masked.pdf";
-                                    link.click();
-                                }}
-                            >
-                                <Download aria-hidden className="size-4" />
-                                Скачать PDF
-                            </Button>
-                            {resultJob ? (
-                                <>
-                                    <a
-                                        className="text-accent underline"
-                                        href={`/api/pdf-results/${resultJob.job_id}/keys`}
-                                        download="keys.yaml"
-                                    >
-                                        Скачать YAML отдельно
-                                    </a>
-                                    <a
-                                        className="text-accent underline"
-                                        href={resultJob.result_url}
-                                        download="pdf-with-keys.zip"
-                                    >
-                                        Скачать PDF и YAML в ZIP
-                                    </a>
-                                    <p className="text-warning text-sm">
-                                        YAML содержит скрытые изображения. Храните его отдельно от
-                                        PDF. Восстанавливаются пиксели подготовленных страниц, а не
-                                        исходный PDF, цвет, подписи или OCR-слой.
-                                    </p>
-                                </>
-                            ) : (
+                <SessionDocuments
+                    pdf={{
+                        ...currentPdf,
+                        details: (
+                            <details>
+                                <summary className="cursor-pointer text-sm">
+                                    Итоги проверки PDF
+                                </summary>
+                                <ReviewQualitySummary
+                                    proposals={activeCandidates.map((candidate) => ({
+                                        label: candidate.label,
+                                        dictionary_match: candidate.dictionary_match,
+                                        decision: candidate.decision,
+                                        origin: candidate.origin,
+                                        manuallyCorrected:
+                                            candidate.review_kind === "manual" &&
+                                            candidate.origin !== "manual",
+                                    }))}
+                                />
                                 <p className="text-muted text-sm">
-                                    Необратимый PDF: ключей восстановления нет.
+                                    Принятые области закрыты на уровне пикселей. Непринятые значения
+                                    остаются видимыми. Проверьте весь результат перед передачей.
                                 </p>
-                            )}
-                            <p className="text-muted text-sm">
-                                Новый PDF содержит только изображения страниц. Исходный OCR-слой,
-                                метаданные и вложения не копируются. Проверьте весь результат перед
-                                передачей.
-                            </p>
-                            <Button variant="tertiary" onPress={() => setStep("2")}>
-                                Вернуться к проверке
-                            </Button>
-                        </Card.Content>
-                    </Card>
-                </div>
+                            </details>
+                        ),
+                    }}
+                    officeEnabled={officeEnabled}
+                    onBack={onChooseAnotherFile}
+                    onReview={onOfficeReview ?? (() => {})}
+                />
             ) : page && review && job ? (
                 <div className="grid min-h-0 flex-1 gap-3 overflow-auto lg:grid-cols-[minmax(0,2fr)_minmax(20rem,1fr)] lg:overflow-hidden">
                     <Card className="flex min-h-0 min-w-0 flex-col p-3">
@@ -675,12 +724,32 @@ export function PdfWorkspace({
                         ) : null}
                         {page.ocr_status !== "ready" ? (
                             <div className="bg-warning/10 mb-3 rounded-lg p-3">
-                                <p className="text-sm">
-                                    {page.ocr_status === "error"
-                                        ? "OCR не прочитал страницу. Она не проверена автоматически."
-                                        : "Автоматический поиск выключен."}{" "}
-                                    Проверьте страницу вручную, добавьте нужные маски.
-                                </p>
+                                {warningRegions.length ? (
+                                    <button
+                                        type="button"
+                                        className="block w-full cursor-pointer rounded-sm text-left text-sm focus-visible:outline-2 focus-visible:outline-offset-2"
+                                        onClick={showNextWarning}
+                                    >
+                                        <span className="block">
+                                            OCR объединил текст из разных строк таблицы. Сверьте
+                                            выделенные места со сканом и добавьте нужные маски.
+                                        </span>
+                                        <span className="mt-1 block font-medium underline">
+                                            {warningRegions.length === 1
+                                                ? "Показать участок на скане"
+                                                : `Показать участок ${nextWarning + 1} из ${warningRegions.length}`}
+                                        </span>
+                                    </button>
+                                ) : (
+                                    <p className="text-sm">
+                                        {page.ocr_status === "error"
+                                            ? "OCR не прочитал страницу. Она не проверена автоматически."
+                                            : page.ocr_status === "partial"
+                                              ? "OCR объединил текст из разных строк таблицы."
+                                              : "Автоматический поиск выключен."}{" "}
+                                        Проверьте страницу вручную, добавьте нужные маски.
+                                    </p>
+                                )}
                                 <Checkbox
                                     isSelected={manualPages.includes(pageNumber)}
                                     onChange={(value) => {
@@ -766,6 +835,26 @@ export function PdfWorkspace({
                                         setDraft(null);
                                     }}
                                 >
+                                    <g pointerEvents="none" aria-hidden="true">
+                                        {warningRegions.map(([x1, y1, x2, y2], index) => (
+                                            <rect
+                                                key={index}
+                                                ref={index === activeWarning ? warningRegion : null}
+                                                data-testid="pdf-ocr-warning-region"
+                                                data-active={index === activeWarning}
+                                                x={x1}
+                                                y={y1}
+                                                width={x2 - x1}
+                                                height={y2 - y1}
+                                                fill="var(--warning)"
+                                                fillOpacity={index === activeWarning ? 0.24 : 0.05}
+                                                stroke="var(--warning)"
+                                                strokeWidth={index === activeWarning ? 3 : 2}
+                                                strokeDasharray="6 4"
+                                                vectorEffect="non-scaling-stroke"
+                                            />
+                                        ))}
+                                    </g>
                                     {activeCandidates
                                         .filter((c) => c.page === pageNumber)
                                         .map((c) => (
@@ -868,6 +957,73 @@ export function PdfWorkspace({
                                 </div>
                             ) : null}
                         </Card.Header>
+                        <section className="flex shrink-0 flex-col gap-2 px-4 pb-3">
+                            <fieldset
+                                className="flex w-full flex-col gap-2 text-sm"
+                                disabled={busy}
+                            >
+                                <legend className="font-medium">Способ сохранения PDF</legend>
+                                {(
+                                    [
+                                        ["irreversible", "Необратимый PDF"],
+                                        ["reversible", "PDF с ключами восстановления"],
+                                    ] as const
+                                ).map(([mode, label]) => (
+                                    <label key={mode} className="flex items-start gap-2">
+                                        <input
+                                            type="radio"
+                                            name="pdf-output-mode"
+                                            value={mode}
+                                            checked={outputMode === mode}
+                                            onChange={() => {
+                                                setOutputMode(mode);
+                                                setResult(null);
+                                                setResultJob(null);
+                                            }}
+                                        />
+                                        {label}
+                                    </label>
+                                ))}
+                                {outputMode === "reversible" ? (
+                                    <p className="text-warning">
+                                        YAML содержит изображения скрытых областей. Храните ключи
+                                        отдельно: с ними можно восстановить пиксели подготовленных
+                                        страниц. SHA-256 связывает пару файлов, но не шифрует и не
+                                        подтверждает автора.
+                                    </p>
+                                ) : (
+                                    <p className="text-muted">
+                                        Без YAML и возможности восстановления.
+                                    </p>
+                                )}
+                            </fieldset>
+                            <p id="pdf-export-status" role="status" className="text-muted text-sm">
+                                Осталось решений: {pending} · Непроверенных страниц: {unreviewed}
+                            </p>
+                            {nextUnchecked && nextUnchecked.page !== pageNumber ? (
+                                <Button
+                                    size="sm"
+                                    variant="tertiary"
+                                    className="self-start"
+                                    isDisabled={busy}
+                                    onPress={() => {
+                                        setPageNumber(nextUnchecked.page);
+                                        setDrawing(null);
+                                        setDraft(null);
+                                    }}
+                                >
+                                    Проверить страницу {nextUnchecked.page}
+                                </Button>
+                            ) : null}
+                            <Button
+                                className="w-full"
+                                aria-describedby="pdf-export-status"
+                                isDisabled={!canExport}
+                                onPress={() => void generate()}
+                            >
+                                {busy ? "Формируем PDF…" : "Сформировать PDF"}
+                            </Button>
+                        </section>
                         <Card.Content
                             ref={cardList}
                             className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto"
@@ -1063,57 +1219,6 @@ export function PdfWorkspace({
                                 </p>
                             ) : null}
                         </Card.Content>
-                        <Card.Footer className="flex flex-col gap-2">
-                            <fieldset
-                                className="flex w-full flex-col gap-2 text-sm"
-                                disabled={busy}
-                            >
-                                <legend className="font-medium">Способ сохранения PDF</legend>
-                                {(
-                                    [
-                                        ["irreversible", "Необратимый PDF"],
-                                        ["reversible", "PDF с ключами восстановления"],
-                                    ] as const
-                                ).map(([mode, label]) => (
-                                    <label key={mode} className="flex items-start gap-2">
-                                        <input
-                                            type="radio"
-                                            name="pdf-output-mode"
-                                            value={mode}
-                                            checked={outputMode === mode}
-                                            onChange={() => {
-                                                setOutputMode(mode);
-                                                setResult(null);
-                                                setResultJob(null);
-                                            }}
-                                        />
-                                        {label}
-                                    </label>
-                                ))}
-                                {outputMode === "reversible" ? (
-                                    <p className="text-warning">
-                                        YAML содержит изображения скрытых областей. Храните ключи
-                                        отдельно: с ними можно восстановить пиксели подготовленных
-                                        страниц. SHA-256 связывает пару файлов, но не шифрует и не
-                                        подтверждает автора.
-                                    </p>
-                                ) : (
-                                    <p className="text-muted">
-                                        Без YAML и возможности восстановления.
-                                    </p>
-                                )}
-                            </fieldset>
-                            <p className="text-muted text-sm">
-                                Осталось решений: {pending} · Непроверенных страниц: {unreviewed}
-                            </p>
-                            <Button
-                                className="w-full"
-                                isDisabled={!canExport}
-                                onPress={() => void generate()}
-                            >
-                                {busy ? "Формируем PDF…" : "Сформировать PDF"}
-                            </Button>
-                        </Card.Footer>
                     </Card>
                 </div>
             ) : null}

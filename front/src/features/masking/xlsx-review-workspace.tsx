@@ -11,6 +11,7 @@ import {
 import { ProfileScreen } from "@/features/masking-profiles/profile-screen";
 import { useProfileSetup } from "@/features/masking-profiles/use-profile-setup";
 import { mergePdfMoneyHints, type PdfMoneyHints } from "@/features/pdf-ocr/import-review";
+import { downloadArtifact as downloadBlob } from "@/features/protection/download";
 import { createReviewSession } from "@/shared/api/docx-review";
 import { waitForJob, type JobAccepted, type JobStatus } from "@/shared/api/jobs";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
@@ -76,15 +77,6 @@ const DECISION_STATUS = {
     accepted: { text: "Принято", color: "success" },
     rejected: { text: "Отклонено", color: "default" },
 } as const;
-
-function downloadBlob(blob: Blob, filename: string) {
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = filename;
-    anchor.click();
-    window.setTimeout(() => URL.revokeObjectURL(url), 0);
-}
 
 class WorkbookRequestError extends Error {
     constructor(

@@ -1,5 +1,20 @@
 # Shared recovery upload
 
+The same picker also accepts the numbered Office package described in
+[Office stages](OFFICE_STAGES.md#batch-zip). It unwraps protected keys in the
+browser and sends a normalized ZIP with up to 20 numbered document/YAML pairs
+and no encrypted ZIP entries to `POST /api/office/restore-batch`. The
+password stays in the browser. The normalized ZIP is limited to 100 MiB.
+The server returns one ZIP on success or a fixed error with the affected
+package entry number and cause. It never publishes individual restored
+artifacts for a failed package. Legacy single-pair ZIP and PDF routing
+retain their separate limits.
+
+The returned `originals.zip` contains the restored files without another
+password prompt, just as individual restoration returns an unlocked original.
+It contains no YAML. The recovery result is sensitive and the download
+interface identifies it as such.
+
 The common demasking file input and source pane accept one DOCX/XLSX/PDF/TXT
 document plus one YAML/YML in either order, or one application download ZIP.
 Manual text/YAML stays editable. Admission never starts restoration: Office/text
@@ -18,7 +33,7 @@ Office keys up to 1 MiB, PDF or outer recovery ZIP up to 128 MiB, PDF keys up to
 16 MiB. ZIP admission permits at most 8 flat members and 145 MiB total expansion:
 exactly one document and one keys member, optionally `manifest.json` up to 1 MiB.
 It refuses directories/paths, duplicate names, extra unsupported members,
-multi-disk/ZIP64 or encrypted archives, unsupported compression, overlapping
+multi-disk/ZIP64 archives, unsupported ZIP encryption or compression, overlapping
 payloads, inconsistent headers, bad CRCs and dishonest expanded sizes. No
 extraction to disk or generic archive browsing occurs. Streaming extraction is
 paused/rejected before exceeding the prechecked member bound.

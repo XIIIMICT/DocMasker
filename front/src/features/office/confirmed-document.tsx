@@ -4,7 +4,10 @@ import { useEffect, useRef, useState } from "react";
 
 import type { ProfileChoice } from "@/features/masking-profiles/model";
 import { ProfileScreen } from "@/features/masking-profiles/profile-screen";
+import { AcceptedProposalsToggle } from "@/features/masking/accepted-proposals-toggle";
 import { openReviewEmail } from "@/features/masking/review-email";
+import { XlsxRangeEditor } from "@/features/masking/xlsx-range-editor";
+import type { Profile } from "@/features/protection/download";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { Button } from "@/shared/ui/button";
 import { codePointSlice } from "@/shared/ui/docx-coordinates";
@@ -20,22 +23,33 @@ import {
     type OfficeBlock,
     type OfficeDocument,
 } from "./api";
+import { CellMatches } from "./cell-matches";
+import { OfficeProgress } from "./office-progress";
 import { printOfficeResult } from "./print-result";
 import { OfficeSpreadsheet } from "./spreadsheet-preview";
 
 /** Server revisions own decisions and downloads; browser state is presentation only. */
 export function ConfirmedDocument({
     file,
+    strict = false,
     documentId,
+    profile = "basic",
+    onReady,
     onBack,
 }: {
+    strict?: boolean;
     file?: File;
     documentId?: string;
+    profile?: Profile;
+    onReady?: (id: string) => void;
     onBack: () => void;
 }) {
     const [document, setDocument] = useState<OfficeDocument | null>(null);
     const [source, setSource] = useState<Blob | null>(null);
     const [selected, setSelected] = useState<string | null>(null);
+    const [selectedSheet, setSelectedSheet] = useState("");
+    const [acceptedExpanded, setAcceptedExpanded] = useState(false);
+    const [editingCell, setEditingCell] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const [label, setLabel] = useState("organization");
@@ -46,6 +60,13 @@ export function ConfirmedDocument({
         end: number;
     } | null>(null);
     const active = useRef(true);
+    const routeAfterConfirmation = useRef(false);
+    useEffect(() => {
+        if (document?.state === "confirmed" && routeAfterConfirmation.current && onReady) {
+            routeAfterConfirmation.current = false;
+            onReady(document.id);
+        }
+    }, [document?.state, document?.id, onReady]);
     const printHost = useRef<HTMLDivElement>(null);
     const printController = useRef<AbortController | null>(null);
     useEffect(() => {
@@ -125,6 +146,8 @@ export function ConfirmedDocument({
         if (!file) return;
         const form = new FormData();
         form.append("file", file);
+        if (strict) form.append("strict", "1");
+        if (profile !== "basic") form.append("download_profile", profile);
         form.append("selected_types", JSON.stringify(choice.attributes));
         const value = await officeRequest<OfficeDocument>("documents", {
             method: "POST",
@@ -145,17 +168,123 @@ export function ConfirmedDocument({
         }
     }
     const automatic = document?.review?.proposals ?? [];
+    const automaticIds = new Set(automatic.map((item) => item.id));
     const proposals = [
         ...automatic,
         ...(document?.decisions.filter(
-            (item) =>
-                item.review_kind === "manual" &&
-                !automatic.some((candidate) => candidate.id === item.id),
+            (item) => item.review_kind === "manual" && !automaticIds.has(item.id),
         ) ?? []),
     ];
     const byId = new Map(document?.decisions.map((item) => [item.id, item]));
+    const spreadsheet = document?.kind === "xlsx" || document?.kind === "xlsm";
+    const sheets = document?.review?.sheets;
+    const activeSheet =
+        sheets?.find((sheet) => sheet.name === selectedSheet)?.name ?? sheets?.[0]?.name;
+    const sheetPrefix = activeSheet ? `${activeSheet}!` : null;
+    const onActiveSheet = (part: string) =>
+        !spreadsheet ||
+        sheetPrefix === null ||
+        part.slice(0, part.lastIndexOf("!") + 1) === sheetPrefix;
+    const visibleProposals = proposals.filter((item) => onActiveSheet(item.part));
     const pending = proposals.filter((item) => !byId.has(item.id));
-    const shown = proposals.find((item) => item.id === selected) ?? pending[0] ?? proposals[0];
+    const visiblePending = pending.filter((item) => onActiveSheet(item.part));
+    const shown =
+        visibleProposals.find((item) => item.id === selected) ??
+        visiblePending[0] ??
+        visibleProposals[0];
+    const groupKey = (item: (typeof proposals)[number]) =>
+        JSON.stringify(automaticIds.has(item.id) ? [item.label, item.text] : [item.id]);
+    const workbookGroups = new Map<string, typeof proposals>();
+    if (spreadsheet)
+        for (const item of proposals) {
+            const key = groupKey(item);
+            const group = workbookGroups.get(key);
+            if (group) group.push(item);
+            else workbookGroups.set(key, [item]);
+        }
+    const copies = shown ? (workbookGroups.get(groupKey(shown)) ?? [shown]) : [];
+    const acceptedGroups = new Map<string, (typeof proposals)[number]>();
+    if (spreadsheet)
+        for (const item of proposals) {
+            if (!byId.get(item.id)?.accepted) continue;
+            const key = groupKey(item);
+            if (!acceptedGroups.has(key) || onActiveSheet(item.part)) acceptedGroups.set(key, item);
+        }
+    const cellMatches =
+        shown && spreadsheet
+            ? visibleProposals
+                  .filter(
+                      (item) =>
+                          item.part === shown.part && item.container_text === shown.container_text,
+                  )
+                  .sort((a, b) => a.start - b.start || b.end - a.end)
+            : [];
+    function selectProposal(item: (typeof proposals)[number]) {
+        if (spreadsheet) setSelectedSheet(item.part.slice(0, item.part.lastIndexOf("!")));
+        setSelected(item.id);
+        setManualSelection(null);
+    }
+    function decide(items: typeof proposals, accepted: boolean | null) {
+        if (!document || items.length === 0) return;
+        const ids = new Set(items.map((item) => item.id));
+        const kept = document.decisions.filter((item) => !ids.has(item.id));
+        void perform(async () => {
+            await save([
+                ...kept,
+                ...(accepted === null
+                    ? []
+                    : items.map((item): OfficeDecision => ({
+                          ...item,
+                          accepted,
+                          review_kind: automaticIds.has(item.id) ? "automatic" : "manual",
+                      }))),
+            ]);
+            setSelected(null);
+            setAcceptedExpanded(false);
+        });
+    }
+    function acceptPending(items: typeof pending) {
+        decide(items, true);
+    }
+    function addManualMask(
+        block: OfficeBlock,
+        start: number,
+        end: number,
+        type: string,
+        edited: (typeof proposals)[number] | null,
+    ) {
+        if (!document) return;
+        const previous = document.decisions.filter((item) => item.id !== edited?.id);
+        if (edited && automaticIds.has(edited.id))
+            previous.push({ ...edited, accepted: false, review_kind: "automatic" });
+        const item: OfficeDecision = {
+            id: `manual-${crypto.randomUUID()}`,
+            ...block,
+            container_text: block.text,
+            label: type,
+            text: codePointSlice(block.text, start, end),
+            start,
+            end,
+            node_ranges: [],
+            mask_ranges: [],
+            accepted: true,
+            review_kind: "manual",
+        };
+        void perform(async () => {
+            await save([...previous, item]);
+            setEditingCell(null);
+            if (spreadsheet) setSelected(item.id);
+        });
+    }
+    const editableBlock =
+        spreadsheet && shown
+            ? document?.review?.blocks.find(
+                  (block) =>
+                      block.category === "cell" &&
+                      block.part === shown.part &&
+                      block.text === shown.container_text,
+              )
+            : undefined;
     if (!document && file)
         return (
             <ProfileScreen
@@ -173,73 +302,98 @@ export function ConfirmedDocument({
             />
         );
     const locked = busy || Boolean(processing);
-    const spreadsheet = document?.kind === "xlsx" || document?.kind === "xlsm";
+    const failed = document?.state === "error";
+    const canRestart =
+        document &&
+        document.error_code !== "unsupported_word_field" &&
+        ["found", "error", "cancelled"].includes(document.state);
     return (
         <section
             className="flex min-h-0 min-w-0 flex-1 flex-col gap-3 overflow-auto p-3"
             aria-label="Серверное подтверждение Office"
         >
-            <header className="flex flex-wrap items-center justify-between gap-2">
-                <div>
-                    <h1 className="text-xl font-semibold">
+            <header className="bg-surface flex flex-wrap items-center justify-between gap-3 rounded-xl p-3">
+                <div className="min-w-0 flex-1 basis-64">
+                    <h1 className="text-xl font-semibold [overflow-wrap:anywhere]">
                         {document?.filename ?? "Сохранённая проверка"}
                     </h1>
                     <p role="status">
-                        {statusLabel[document?.state ?? "queued"]} · решения сохранены на сервере
+                        {statusLabel[document?.state ?? "queued"]}
+                        {document?.decisions.length
+                            ? ` · Сохранено решений: ${document.decisions.length}`
+                            : null}
                     </p>
                 </div>
-                <Button onPress={onBack}>Назад к документам</Button>
-                {document && (
-                    <Button
-                        isDisabled={busy}
-                        onPress={() =>
-                            void perform(async () =>
-                                setDocument(await officeRequest(`documents/${document.id}`)),
-                            )
-                        }
-                    >
-                        Обновить состояние
+                <div
+                    className="flex max-w-full flex-wrap items-center gap-2"
+                    role="group"
+                    aria-label="Действия с документом"
+                >
+                    <Button variant="tertiary" onPress={onBack}>
+                        Назад к документам
                     </Button>
-                )}
+                    {document && (
+                        <Button
+                            variant="tertiary"
+                            isDisabled={busy}
+                            onPress={() =>
+                                void perform(async () =>
+                                    setDocument(await officeRequest(`documents/${document.id}`)),
+                                )
+                            }
+                        >
+                            Обновить состояние
+                        </Button>
+                    )}
+                    {canRestart && (
+                        <Button
+                            isDisabled={locked}
+                            onPress={() =>
+                                void perform(async () => {
+                                    await officeRequest(
+                                        `documents/${document.id}/retry`,
+                                        jsonRequest({ revision: document.revision }),
+                                    );
+                                    setDocument(await officeRequest(`documents/${document.id}`));
+                                })
+                            }
+                        >
+                            {failed ? "Повторить обработку" : "Запустить обработку"}
+                        </Button>
+                    )}
+                </div>
             </header>
+            <OfficeProgress
+                status={document?.state ?? "queued"}
+                processing={document?.processing}
+                remaining={pending.length}
+            />
             {error && (
                 <p role="alert" className="text-danger">
                     {error}
                 </p>
             )}
-            {document?.state === "error" && (
-                <p role="alert">{officeFailureMessage(document.error_code)}</p>
-            )}
-            {document?.state === "error" && document.error_code === "formula_target" && (
-                <p role="alert">
-                    Замена затрагивает формулу или вход расчёта.{" "}
-                    {document.locations
-                        ?.map((item) => `Лист ${item.sheet_index}, ${item.cell}`)
-                        .join("; ")}
-                    . Отмените эту замену перед повторным подтверждением.
-                </p>
+            {failed && (
+                <div
+                    role="alert"
+                    className="border-danger/25 bg-danger/5 space-y-2 rounded-xl border p-3"
+                >
+                    <p>{officeFailureMessage(document.error_code)}</p>
+                    {document.error_code === "formula_target" && (
+                        <p>
+                            {document.locations
+                                ?.map((item) => `Лист ${item.sheet_index}, ${item.cell}`)
+                                .join("; ")}{" "}
+                            Отмените эту замену перед повторным подтверждением.
+                        </p>
+                    )}
+                </div>
             )}
             {document?.kind === "xlsm" && (
                 <p className="text-warning">
                     На выходе XLSX без VBA. Точный исходный XLSM, включая макросы, возвращается
                     только отдельным ключом.
                 </p>
-            )}
-            {document && ["found", "error", "cancelled"].includes(document.state) && (
-                <Button
-                    isDisabled={locked}
-                    onPress={() =>
-                        void perform(async () => {
-                            await officeRequest(
-                                `documents/${document.id}/retry`,
-                                jsonRequest({ revision: document.revision }),
-                            );
-                            setDocument(await officeRequest(`documents/${document.id}`));
-                        })
-                    }
-                >
-                    Запустить обработку
-                </Button>
             )}
             {document?.review && (
                 <div className="grid min-h-[30rem] flex-1 gap-3 lg:grid-cols-2">
@@ -251,6 +405,12 @@ export function ConfirmedDocument({
                             <OfficeSpreadsheet
                                 document={document}
                                 source={source}
+                                activeSheet={activeSheet ?? ""}
+                                onSheetChange={(sheet) => {
+                                    setSelectedSheet(sheet);
+                                    setSelected(null);
+                                    setManualSelection(null);
+                                }}
                                 selectedId={shown?.id ?? null}
                                 onSelect={setSelected}
                             />
@@ -279,10 +439,74 @@ export function ConfirmedDocument({
                         )}
                     </div>
                     <div className="bg-surface min-w-0 space-y-3 rounded-xl p-3">
-                        <p>
-                            Осталось решений: {pending.length} из {proposals.length}. Принятие
-                            предложения не подтверждает документ.
-                        </p>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                            <p aria-live="polite">
+                                {spreadsheet && activeSheet && <strong>{activeSheet} · </strong>}
+                                Осталось решений: {visiblePending.length} из{" "}
+                                {visibleProposals.length}
+                                {spreadsheet && pending.length !== visiblePending.length && (
+                                    <span className="text-muted">
+                                        {" "}
+                                        · В книге осталось {pending.length}
+                                    </span>
+                                )}
+                            </p>
+                            {spreadsheet && document.state === "ready" && pending.length > 0 && (
+                                <div className="flex flex-wrap gap-2">
+                                    {visiblePending.length > 0 && (sheets?.length ?? 0) > 1 && (
+                                        <Button
+                                            variant="tertiary"
+                                            isDisabled={locked}
+                                            onPress={() => acceptPending(visiblePending)}
+                                        >
+                                            Принять на листе ({visiblePending.length})
+                                        </Button>
+                                    )}
+                                    <Button
+                                        variant="secondary"
+                                        isDisabled={locked}
+                                        onPress={() => acceptPending(pending)}
+                                    >
+                                        Принять во всей книге ({pending.length})
+                                    </Button>
+                                </div>
+                            )}
+                        </div>
+                        {acceptedGroups.size > 0 && (
+                            <div className="review-accepted-stack">
+                                <AcceptedProposalsToggle
+                                    count={acceptedGroups.size}
+                                    expanded={acceptedExpanded}
+                                    onToggle={() => setAcceptedExpanded(!acceptedExpanded)}
+                                />
+                                {acceptedExpanded && (
+                                    <ul className="max-h-64 overflow-auto">
+                                        {Array.from(acceptedGroups.values(), (item) => (
+                                            <li key={item.id}>
+                                                <button
+                                                    className="w-full p-2 text-left"
+                                                    onClick={() => selectProposal(item)}
+                                                >
+                                                    {item.text} · {item.part}
+                                                    <span className="text-muted block text-xs">
+                                                        Принято вхождений:{" "}
+                                                        {
+                                                            workbookGroups
+                                                                .get(groupKey(item))
+                                                                ?.filter(
+                                                                    (match) =>
+                                                                        byId.get(match.id)
+                                                                            ?.accepted,
+                                                                ).length
+                                                        }
+                                                    </span>
+                                                </button>
+                                            </li>
+                                        ))}
+                                    </ul>
+                                )}
+                            </div>
+                        )}
                         {shown && (
                             <article className="border-border space-y-2 rounded-xl border p-3">
                                 <p className="text-muted text-sm">
@@ -290,48 +514,48 @@ export function ConfirmedDocument({
                                     {LABEL_CATALOGUE.find((item) => item.id === shown.label)?.title}
                                 </p>
                                 <p className="[overflow-wrap:anywhere] whitespace-pre-wrap">
-                                    {shown.container_text}
+                                    {spreadsheet ? (
+                                        <CellMatches
+                                            value={shown.container_text}
+                                            matches={cellMatches}
+                                            selectedId={shown.id}
+                                            decisions={byId}
+                                            onSelect={selectProposal}
+                                        />
+                                    ) : (
+                                        shown.container_text
+                                    )}
                                 </p>
-                                <strong>{shown.text}</strong>
+                                <strong className="[overflow-wrap:anywhere]">{shown.text}</strong>
+                                {copies.length > 1 && (
+                                    <p className="text-muted text-sm">
+                                        Вхождений в книге: {copies.length}. Решение применяется ко
+                                        всем.
+                                    </p>
+                                )}
                                 <div className="flex flex-wrap gap-2">
                                     {([true, false] as const).map((accepted) => (
                                         <Button
                                             key={String(accepted)}
                                             isDisabled={locked}
-                                            onPress={() =>
-                                                void perform(async () => {
-                                                    await save([
-                                                        ...(document?.decisions.filter(
-                                                            (item) => item.id !== shown.id,
-                                                        ) ?? []),
-                                                        {
-                                                            ...shown,
-                                                            accepted,
-                                                            review_kind: "automatic",
-                                                        },
-                                                    ]);
-                                                    setSelected(
-                                                        pending.find((item) => item.id !== shown.id)
-                                                            ?.id ?? null,
-                                                    );
-                                                })
-                                            }
+                                            onPress={() => decide(copies, accepted)}
                                         >
                                             {accepted ? "Принять" : "Отклонить"}
                                         </Button>
                                     ))}
+                                    {editableBlock && (
+                                        <Button
+                                            variant="tertiary"
+                                            isDisabled={locked}
+                                            onPress={() => setEditingCell(shown.id)}
+                                        >
+                                            Уточнить фрагмент в ячейке
+                                        </Button>
+                                    )}
                                     {byId.has(shown.id) && (
                                         <Button
                                             isDisabled={locked}
-                                            onPress={() =>
-                                                void perform(() =>
-                                                    save(
-                                                        document.decisions.filter(
-                                                            (item) => item.id !== shown.id,
-                                                        ),
-                                                    ),
-                                                )
-                                            }
+                                            onPress={() => decide(copies, null)}
                                         >
                                             Отменить решение
                                         </Button>
@@ -339,31 +563,53 @@ export function ConfirmedDocument({
                                 </div>
                             </article>
                         )}
+                        {shown && editableBlock && editingCell === shown.id && (
+                            <XlsxRangeEditor
+                                value={editableBlock.text}
+                                range={shown}
+                                neighbors={cellMatches.filter(
+                                    (item) =>
+                                        item.id !== shown.id &&
+                                        byId.get(item.id)?.accepted !== false,
+                                )}
+                                onSave={({ start, end }) =>
+                                    addManualMask(editableBlock, start, end, shown.label, shown)
+                                }
+                                onClose={() => setEditingCell(null)}
+                            />
+                        )}
                         <details>
                             <summary>Предложения и сохранённые решения</summary>
                             <ul>
-                                {proposals.map((item) => (
-                                    <li key={item.id}>
-                                        <button
-                                            className="p-2 text-left"
-                                            onClick={() => setSelected(item.id)}
-                                        >
-                                            {byId.has(item.id)
-                                                ? byId.get(item.id)!.accepted
-                                                    ? "✓"
-                                                    : "×"
-                                                : "○"}{" "}
-                                            {item.text}
-                                        </button>
-                                    </li>
-                                ))}
+                                {visibleProposals
+                                    .filter((item) => !spreadsheet || !byId.get(item.id)?.accepted)
+                                    .map((item) => (
+                                        <li key={item.id}>
+                                            <button
+                                                className="p-2 text-left"
+                                                onClick={() => setSelected(item.id)}
+                                            >
+                                                {byId.has(item.id)
+                                                    ? byId.get(item.id)!.accepted
+                                                        ? "✓"
+                                                        : "×"
+                                                    : "○"}{" "}
+                                                {item.text}
+                                            </button>
+                                        </li>
+                                    ))}
                             </ul>
                         </details>
                         <details>
-                            <summary>Все части документа · ручное выделение пропуска</summary>
+                            <summary>
+                                {spreadsheet && activeSheet
+                                    ? "Текущий лист"
+                                    : "Все части документа"}
+                                {" · ручное выделение пропуска"}
+                            </summary>
                             <p className="text-muted">
-                                Выделите фрагмент в нужном поле. Колонтитулы и свойства показаны
-                                отдельно.
+                                Выделите фрагмент в нужном поле.
+                                {!spreadsheet && " Колонтитулы и свойства показаны отдельно."}
                             </p>
                             <label>
                                 Тип данных{" "}
@@ -380,36 +626,38 @@ export function ConfirmedDocument({
                                     ))}
                                 </select>
                             </label>
-                            {document.review.blocks.map((block, index) => (
-                                <div key={`${block.part}:${block.container_index}`}>
-                                    <p className="text-muted text-xs">
-                                        {block.part} · участок {index + 1}
-                                    </p>
-                                    <textarea
-                                        className="border-border w-full rounded border p-2"
-                                        aria-label={`Участок ${index + 1}`}
-                                        value={block.text}
-                                        readOnly
-                                        onSelect={(event) => {
-                                            const target = event.currentTarget;
-                                            const start = Array.from(
-                                                block.text.slice(0, target.selectionStart),
-                                            ).length;
-                                            const end = Array.from(
-                                                block.text.slice(0, target.selectionEnd),
-                                            ).length;
-                                            setManualSelection(
-                                                end > start &&
-                                                    !locked &&
-                                                    (block.paragraph_index !== null ||
-                                                        block.category === "cell")
-                                                    ? { block, start, end }
-                                                    : null,
-                                            );
-                                        }}
-                                    />
-                                </div>
-                            ))}
+                            {document.review.blocks
+                                .filter((block) => onActiveSheet(block.part))
+                                .map((block, index) => (
+                                    <div key={`${block.part}:${block.container_index}`}>
+                                        <p className="text-muted text-xs">
+                                            {block.part} · участок {index + 1}
+                                        </p>
+                                        <textarea
+                                            className="border-border w-full rounded border p-2"
+                                            aria-label={`Участок ${index + 1}`}
+                                            value={block.text}
+                                            readOnly
+                                            onSelect={(event) => {
+                                                const target = event.currentTarget;
+                                                const start = Array.from(
+                                                    block.text.slice(0, target.selectionStart),
+                                                ).length;
+                                                const end = Array.from(
+                                                    block.text.slice(0, target.selectionEnd),
+                                                ).length;
+                                                setManualSelection(
+                                                    end > start &&
+                                                        !locked &&
+                                                        (block.paragraph_index !== null ||
+                                                            block.category === "cell")
+                                                        ? { block, start, end }
+                                                        : null,
+                                                );
+                                            }}
+                                        />
+                                    </div>
+                                ))}
                             {manualSelection && (
                                 <div className="space-y-2 rounded-xl border p-3">
                                     <p>
@@ -426,22 +674,15 @@ export function ConfirmedDocument({
                                         isDisabled={locked || document.selected_types.length === 0}
                                         onPress={() => {
                                             const { block, start, end } = manualSelection;
-                                            const item = {
-                                                id: `manual-${crypto.randomUUID()}`,
-                                                ...block,
-                                                container_text: block.text,
-                                                label: document.selected_types.includes(label)
-                                                    ? label
-                                                    : document.selected_types[0],
-                                                text: codePointSlice(block.text, start, end),
+                                            addManualMask(
+                                                block,
                                                 start,
                                                 end,
-                                                node_ranges: [],
-                                                mask_ranges: [],
-                                                accepted: true,
-                                                review_kind: "manual" as const,
-                                            };
-                                            void perform(() => save([...document.decisions, item]));
+                                                document.selected_types.includes(label)
+                                                    ? label
+                                                    : document.selected_types[0],
+                                                null,
+                                            );
                                         }}
                                     >
                                         Добавить маску
@@ -461,7 +702,9 @@ export function ConfirmedDocument({
                         <>
                             <p className="text-muted text-sm">
                                 {proposals.length
-                                    ? "Подтверждение создаёт и проверяет итоговый файл. Любая правка снимает подтверждение."
+                                    ? pending.length
+                                        ? "Чтобы подтвердить документ, примите или отклоните оставшиеся предложения."
+                                        : "Подтверждение создаёт и проверяет итоговый файл. Любая правка снимает подтверждение."
                                     : "Совпадений нет. Это не гарантия отсутствия чувствительных данных. Проверьте все части документа."}
                             </p>
                             <Button
@@ -475,6 +718,7 @@ export function ConfirmedDocument({
                                                 allow_no_matches: proposals.length === 0,
                                             }),
                                         );
+                                        routeAfterConfirmation.current = true;
                                         setDocument(
                                             await officeRequest(`documents/${document.id}`),
                                         );
@@ -500,6 +744,8 @@ export function ConfirmedDocument({
                                         await downloadOffice(
                                             `documents/${document.id}/keys`,
                                             "keys.yaml",
+                                            undefined,
+                                            document.download_profile,
                                         );
                                         setKeyRequested(true);
                                     })
@@ -525,6 +771,8 @@ export function ConfirmedDocument({
                                         await downloadOffice(
                                             `documents/${document.id}/archive`,
                                             "document-and-keys.zip",
+                                            undefined,
+                                            document.download_profile,
                                         );
                                         setKeyRequested(true);
                                     })
@@ -594,7 +842,7 @@ export function ConfirmedDocument({
                         Удалить сейчас
                     </Button>
                     <p className="text-muted text-xs">
-                        Хранение — 24 часа от загрузки. Срок не продлевается при открытии.
+                        Хранение — 2 часа от загрузки. Срок не продлевается при открытии.
                     </p>
                 </footer>
             )}

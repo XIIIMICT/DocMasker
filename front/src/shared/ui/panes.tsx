@@ -4,6 +4,10 @@ import { ButtonGroup, Tabs, TextArea, Tooltip } from "@heroui/react";
 import { type DragEvent, type RefObject, useEffect, useMemo, useRef, useState } from "react";
 
 import {
+    BatchRecoveryProgress,
+    type BatchRecoveryState,
+} from "@/features/masking/batch-recovery-progress";
+import {
     entityPlaceholders,
     expandWordLeft,
     expandWordRight,
@@ -21,6 +25,7 @@ import {
     RTF_IMPORT,
     XLSM_IMPORT,
 } from "@/features/masking/types";
+import type { JobStatus } from "@/shared/api/jobs-types";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { placeholdersFromKeys, valuesFromKeys } from "@/shared/api/mask";
 import { type MaskStats, statsBreakdown, totalText } from "@/shared/mask-stats";
@@ -28,6 +33,7 @@ import { Button } from "@/shared/ui/button";
 import { DocxViewer } from "@/shared/ui/docx-viewer";
 import { GameIcon } from "@/shared/ui/game-icon";
 import { Archive, Download, Key } from "@/shared/ui/icons";
+import { ProcessingProgress, restoreStages } from "@/shared/ui/processing-progress";
 import { UploadDropzone } from "@/shared/ui/upload-dropzone";
 
 export function DocIcon() {
@@ -901,7 +907,11 @@ export function UnmaskResultPane({
             ) : restoredFile && !restoredFile.name.toLowerCase().endsWith(".docx") ? (
                 <DocPreviewShell
                     title={restoredFile.name}
-                    subtitle="Оригинал восстановлен. Скачайте файл; макросы и активное содержимое здесь не запускаются."
+                    subtitle={
+                        restoredFile.name === "originals.zip"
+                            ? "ZIP содержит исходные документы без пароля. Он может содержать конфиденциальные данные."
+                            : "Оригинал восстановлен. Макросы и активное содержимое здесь не запускаются."
+                    }
                 />
             ) : restoredFile ? (
                 <DocxViewer
@@ -954,6 +964,7 @@ export function MaskInputPane({
     selectedFile,
     inFileMode,
     busy,
+    jobStatus,
     maskEnabled,
     activeJob,
     drag,
@@ -970,6 +981,7 @@ export function MaskInputPane({
     selectedFile: File | null;
     inFileMode: boolean;
     busy: boolean;
+    jobStatus?: JobStatus | null;
     maskEnabled: boolean;
     activeJob: boolean;
     drag: DragHandlers;
@@ -1079,6 +1091,23 @@ export function MaskInputPane({
                     disabled={busy || inFileMode}
                 />
             )}
+            {busy && (
+                <ProcessingProgress
+                    stages={["Проверка", "Анализ", "Маскировка", "Результат"]}
+                    step={
+                        jobStatus?.phase === "detection"
+                            ? 1
+                            : jobStatus?.phase === "rewrite"
+                              ? 2
+                              : jobStatus?.phase === "archive"
+                                ? 3
+                                : 0
+                    }
+                    label="Маскируем данные"
+                    working
+                    value={jobStatus?.progress || undefined}
+                />
+            )}
             <div className="editor-pane__actions">
                 <ButtonGroup fullWidth className="mask-input__actions">
                     {activeJob || inFileMode ? (
@@ -1122,6 +1151,9 @@ export function DemaskInputPane({
     selectedFile,
     inFileMode,
     busy,
+    jobStatus,
+    batchProgress,
+    onReplaceBatchKey,
     unmaskEnabled,
     activeJob,
     keysInvalid,
@@ -1135,6 +1167,9 @@ export function DemaskInputPane({
     onDataFilePress,
     recoveryKeysFile,
     recoveryArchive,
+    recoveryBatch,
+    recoveryError,
+    onCancelBatch,
     recoveryIsPdf,
     selectingFiles,
     onRecoveryReset,
@@ -1146,6 +1181,9 @@ export function DemaskInputPane({
     selectedFile: File | null;
     inFileMode: boolean;
     busy: boolean;
+    jobStatus?: JobStatus | null;
+    batchProgress?: BatchRecoveryState | null;
+    onReplaceBatchKey?: (number: string, key: File) => void;
     unmaskEnabled: boolean;
     activeJob: boolean;
     keysInvalid: boolean;
@@ -1159,6 +1197,9 @@ export function DemaskInputPane({
     onDataFilePress: () => void;
     recoveryKeysFile: File | null;
     recoveryArchive: File | null;
+    recoveryBatch?: import("@/features/masking/recovery-upload").RecoveryBatch | null;
+    recoveryError?: string | null;
+    onCancelBatch?: () => void;
     recoveryIsPdf: boolean;
     selectingFiles: boolean;
     onRecoveryReset: () => void;
@@ -1222,7 +1263,7 @@ export function DemaskInputPane({
             <div className="recovery-upload-summary">
                 <UploadDropzone
                     label="Перетащите документ и YAML или ZIP"
-                    description="Документ Word, Excel, PDF или TXT вместе с YAML либо один ZIP-комплект"
+                    description="Документ и YAML либо ZIP с одной или несколькими парами"
                     buttonLabel="Документ и YAML или ZIP-комплект"
                     onChoose={onDataFilePress}
                     dragging={dragging}
@@ -1251,6 +1292,22 @@ export function DemaskInputPane({
                                 : "Восстановление начнётся только по отдельному нажатию кнопки."}
                     </p>
                 </div>
+                {recoveryBatch ? (
+                    <ul className="my-2 space-y-1 text-sm" aria-label="Исходные форматы в пакете">
+                        {recoveryBatch.documents.map(({ name, kind }) => {
+                            const prefix = `Файл ${name.split(".")[0]}: `;
+                            const error = recoveryError?.startsWith(prefix)
+                                ? recoveryError.slice(prefix.length)
+                                : null;
+                            return (
+                                <li key={name}>
+                                    {name} → {kind.toUpperCase()}
+                                    {error ? <p className="text-danger">{error}</p> : null}
+                                </li>
+                            );
+                        })}
+                    </ul>
+                ) : null}
             </div>
             {inputTab === "keys" ? (
                 <div className="keys-editor">
@@ -1278,7 +1335,7 @@ export function DemaskInputPane({
                 />
             ) : inFileMode && selectedFile ? (
                 <DocxViewer blob={selectedFile} surfaceRef={sourceDocRef} />
-            ) : (
+            ) : recoveryBatch ? null : (
                 <TextArea
                     ref={inputTextRef}
                     aria-label="Данные для демаскировки"
@@ -1289,8 +1346,31 @@ export function DemaskInputPane({
                     disabled={busy || inFileMode}
                 />
             )}
+            {recoveryBatch && batchProgress ? (
+                <BatchRecoveryProgress
+                    batch={recoveryBatch}
+                    progress={batchProgress}
+                    busy={busy && !selectingFiles}
+                    replaceKey={onReplaceBatchKey}
+                />
+            ) : busy && !recoveryIsPdf && !selectingFiles ? (
+                <ProcessingProgress
+                    stages={restoreStages}
+                    step={
+                        jobStatus?.phase === "archive" ? 3 : jobStatus?.phase === "rewrite" ? 2 : 0
+                    }
+                    label="Восстанавливаем данные"
+                    working
+                    value={jobStatus?.progress || undefined}
+                />
+            ) : null}
             <div className="editor-pane__actions">
                 <ButtonGroup fullWidth className="demask-input__actions">
+                    {recoveryBatch && busy && !selectingFiles ? (
+                        <Button variant="danger" onPress={onCancelBatch} fullWidth>
+                            Отменить восстановление
+                        </Button>
+                    ) : null}
                     {activeJob ? (
                         <Button variant="danger" onPress={onDataFilePress} fullWidth>
                             Отменить задание
@@ -1312,7 +1392,11 @@ export function DemaskInputPane({
                             aria-disabled={!unmaskEnabled}
                             className={!unmaskEnabled ? "action-disabled" : undefined}
                         >
-                            {busy ? "Восстанавливаем…" : "Восстановить данные"}
+                            {busy
+                                ? "Восстанавливаем…"
+                                : recoveryBatch
+                                  ? "Восстановить пакет"
+                                  : "Восстановить данные"}
                         </Button>
                     ) : null}
                 </ButtonGroup>

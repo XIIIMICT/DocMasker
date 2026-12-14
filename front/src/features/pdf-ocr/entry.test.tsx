@@ -56,6 +56,8 @@ test("PDF output has an explicit irreversible explanation and uploads the source
     const view = render(
         <PdfEntry
             destination="pdf"
+            wordReady
+            excelReady
             onDestinationChange={() => {}}
             onFile={(file) => {
                 uploaded.push(file);
@@ -65,6 +67,9 @@ test("PDF output has an explicit irreversible explanation and uploads the source
     expect(view.getByRole("region", { name: "Выбранное действие PDF" }).textContent).toContain(
         "По умолчанию PDF необратим",
     );
+    expect(view.getByRole("button", { name: "Распознать скан в Word или Excel" })).toBeTruthy();
+    expect(view.queryByRole("tab", { name: "Word + YAML" })).toBeNull();
+    expect(view.queryByRole("tab", { name: "Excel + YAML" })).toBeNull();
     expect(view.getByRole("button", { name: "Выбрать PDF" }).hasAttribute("disabled")).toBe(false);
     const file = new File(["synthetic"], "synthetic.pdf", { type: "application/pdf" });
     fireEvent.change(view.container.querySelector('input[type="file"]')!, {

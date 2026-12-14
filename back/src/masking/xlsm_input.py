@@ -95,9 +95,17 @@ def _read_xml(archive: zipfile.ZipFile, name: str, root_tag: str) -> ET.Element:
 def _types(archive: zipfile.ZipFile) -> tuple[ET.Element, ET.Element]:
     types = _read_xml(archive, _CT, f"{{{_CT_NS}}}Types")
     book = [item for item in types if item.tag == f"{{{_CT_NS}}}Override" and item.get("PartName") == f"/{_WB}"]
-    if len(book) != 1 or book[0].get("ContentType") not in {_XLSX, _XLSM}:
-        raise ExcelInputError("Тип содержимого книги Excel не поддерживается.")
-    return types, book[0]
+    if len(book) == 1 and book[0].get("ContentType") in {_XLSX, _XLSM}:
+        return types, book[0]
+    if not book:
+        defaults = [
+            item
+            for item in types
+            if item.tag == f"{{{_CT_NS}}}Default" and item.get("Extension", "").casefold() == "xml"
+        ]
+        if len(defaults) == 1 and defaults[0].get("ContentType") == _XLSX:
+            return types, defaults[0]
+    raise ExcelInputError("Тип содержимого книги Excel не поддерживается.")
 
 
 def _relations(archive: zipfile.ZipFile, names: set[str]) -> dict[str, ET.Element]:
@@ -212,6 +220,20 @@ def _normalize_sheet_types(types: ET.Element, book: ET.Element, *, has_vba: bool
     if bool(vba_count) != has_vba:
         raise ExcelInputError("В книге XLSM не согласовано описание компонента VBA.")
     return ET.tostring(types, encoding="utf-8", xml_declaration=True)
+
+
+def validate_simple_xlsx(source: bytes, max_bytes: int) -> None:
+    """Apply the Office import allowlist directly to a macro-free workbook."""
+    try:
+        with _checked_zip(source, max_bytes) as archive:
+            names = _check_limits(archive, max_bytes)
+            if _classify(archive, names) != "xlsx":
+                raise ExcelInputError("Ожидается книга формата XLSX без макросов.")
+            if any(not _SAFE_PART.fullmatch(name) for name in names):
+                raise ExcelInputError("Книга XLSX содержит неподдерживаемые части.")
+            _remove_vba(_relations(archive, names), names)
+    except _ERRORS as error:
+        raise ExcelInputError("Не удалось проверить пакет книги Excel.") from error
 
 
 def normalize_xlsm_to_xlsx(source: bytes, max_bytes: int) -> bytes:

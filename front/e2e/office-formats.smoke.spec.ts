@@ -111,28 +111,45 @@ for (const kind of ["rtf", "xlsm"] as const)
             await expect(
                 workspace.getByRole("tab", { name: "Итоговый XLSX", exact: true }),
             ).toHaveCount(0);
-        }
-
-        for (let count = 0; count < 30; count++) {
-            if (/Осталось решений: 0 из/.test(await workspace.innerText())) break;
-            await workspace.getByRole("button", { name: "Принять", exact: true }).click();
+            await expect(workspace.locator("article mark").first()).toBeVisible();
+            await workspace
+                .getByRole("button", { name: /^Принять во всей книге \(\d+\)$/ })
+                .click();
             await expect(
-                workspace.getByRole("button", { name: "Принять", exact: true }),
+                workspace.getByRole("button", { name: /Принятые предложения/ }),
+            ).toBeVisible();
+            await expect(
+                workspace.getByRole("button", { name: "Скачать документ", exact: true }),
+            ).toHaveCount(0);
+            await expect(
+                workspace.getByRole("button", { name: "Подтвердить документ", exact: true }),
             ).toBeEnabled();
+        } else {
+            for (let count = 0; count < 30; count++) {
+                if (/Осталось решений: 0 из/.test(await workspace.innerText())) break;
+                await workspace.getByRole("button", { name: "Принять", exact: true }).click();
+                await expect(
+                    workspace.getByRole("button", { name: "Принять", exact: true }),
+                ).toBeEnabled();
+            }
         }
         await workspace.getByRole("button", { name: "Подтвердить документ", exact: true }).click();
-        await expect(workspace.locator("header").getByRole("status")).toContainText("Подтверждён", {
+        const overview = page.getByRole("region", { name: "Обзор выгрузки" });
+        await expect(overview.getByRole("heading", { name: "Готовые документы" })).toBeVisible({
             timeout: 45000,
         });
+        await expect(
+            overview.getByRole("row").filter({ hasText: `synthetic.${kind}` }),
+        ).toContainText("Готов к выгрузке");
         const [keyDownload] = await Promise.all([
             page.waitForEvent("download"),
-            workspace.getByRole("button", { name: "Скачать ключ", exact: true }).click(),
+            overview.getByRole("button", { name: "Скачать YAML", exact: true }).click(),
         ]);
         const keyPath = info.outputPath("keys.yaml");
         await keyDownload.saveAs(keyPath);
         const [maskedDownload] = await Promise.all([
             page.waitForEvent("download"),
-            workspace.getByRole("button", { name: "Скачать документ", exact: true }).click(),
+            overview.getByRole("button", { name: "Скачать документ", exact: true }).click(),
         ]);
         const maskedPath = info.outputPath("document.docx");
         await maskedDownload.saveAs(maskedPath);
@@ -147,11 +164,14 @@ for (const kind of ["rtf", "xlsm"] as const)
         expect(xml).not.toContain("Иван Петров");
         expect(Object.keys(masked.files).some((name) => /vba/i.test(name))).toBe(false);
         if (kind === "xlsm")
+            await expect(overview.getByLabel("Замаскированная книга Excel")).toBeVisible();
+        await page.screenshot({ path: info.outputPath("confirmed-1440.png"), fullPage: true });
+        await overview.getByRole("button", { name: "Вернуться к проверке" }).click();
+        if (kind === "xlsm")
             await expect(workspace.locator(".xlsx-review__silurus-viewer")).toHaveCount(1);
         await expect(
             workspace.getByRole("button", { name: "Отменить решение", exact: true }),
         ).toBeEnabled();
-        await page.screenshot({ path: info.outputPath("confirmed-1440.png"), fullPage: true });
         await workspace.getByRole("button", { name: "Отменить решение", exact: true }).click();
         await expect(workspace.locator("header").getByRole("status")).toContainText(
             "Готов к проверке",

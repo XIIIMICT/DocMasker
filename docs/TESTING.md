@@ -472,7 +472,7 @@ The reversible contract, malformed/resource matrix and pixel guarantee live
 in [PDF recovery](PDF_RECOVERY.md). Keep the unchanged exporter regressions.
 
 `pdf-recovery.smoke.spec.ts` requires PDF_OCR_ACCEPTANCE_FILE,
-PDF_RECOVERY_ARTIFACTS and PDF_RECOVERY_PATH plus temporary local authentication.
+PDF_RECOVERY_ARTIFACTS and temporary local authentication.
 It uses the actual PDF entry/drop, real review, separate downloads and restored
 download, and refuses foreign keys. A standalone recovery test path is only a
 component-level parent substitute: common pair/ZIP picker/drop integration must

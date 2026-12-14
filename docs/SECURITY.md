@@ -126,10 +126,12 @@ All test credentials/data are synthetic. A local Git-history secret finding
 must be triaged without printing its value; do not rotate production credentials
 or rewrite history under a local audit authorization.
 
-Known retained build-time TLS bypasses are not safe trust configuration:
-backend `uv --allow-insecure-host` and frontend build/dev
-`NODE_TLS_REJECT_UNAUTHORIZED=0`. The prod frontend stage does not inherit the
-latter. Replacing these with a trusted CA is an unresolved deployment/build item.
+The backend and frontend Dockerfiles install dependencies with normal TLS
+certificate verification and frozen lockfiles. For an approved corporate
+proxy, configure registry trust with its approved CA in the build environment
+and validate both a successful trusted fetch and a rejected untrusted one.
+Use uv's CA bundle settings or Bun's registry CA configuration as appropriate
+to the build worker. Keep private trust configuration outside Git.
 The current setuptools pin also has two dependency advisories; upgrading beyond
 80 breaks the Natasha/pymorphy2 runtime (`pkg_resources`). See the audit for
 reachability limits and the required dependency migration, not a blind bump.

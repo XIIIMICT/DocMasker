@@ -9,8 +9,9 @@ manual. Back, dismissal, Escape and reopening preserve the document, output and
 unfinished review. Focus returns to the header opener. Small decorative line
 icons supplement labels; phone layouts use readable cards and internal scrolling.
 
-Use the shared **Word / Excel** entry to pick or drop `.docx` or `.xlsx`; the
-existing format review opens automatically and retains the actual format and
+Use the shared **Word / Excel** entry to pick or drop a file. The tab lists
+available formats, including `.xlsm` and `.rtf` when enabled. The format-specific
+review opens automatically and retains the actual format and
 filename. PDF / scans remains a separate entry. Text input and `.txt` still work.
 Switching entries/modes preserves independent drafts; unsupported files show an
 error without clearing a valid draft.
@@ -77,7 +78,8 @@ Redaction is **irreversible**: no YAML or recovery. Keep your original if you
 need the source version. Failed OCR pages require explicit manual review.
 See [the PDF MVP contract and limits](PDF_OCR_MVP.md).
 
-Inside PDF choose **Word + YAML** or **Excel + YAML** to correct recognized
+In the PDF section, open **Recognize the scan in Word or Excel** and choose
+**Word + YAML** or **Excel + YAML** to correct recognized
 text/simple tables and accept the recognized text. You can accept all ready
 pages together; failed OCR pages require manual review. Conversion starts
 existing format analysis using the already chosen profile, without a second picker. Keys restore the corrected new document, never the

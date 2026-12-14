@@ -32,6 +32,52 @@ async function archive(
 }
 const docBytes = new Uint8Array([0x50, 0x4b, 3, 4, 0]);
 
+function originalKeys(kind: string) {
+    return JSON.stringify({
+        header: {
+            format: "kashtanka-original-recovery",
+            version: 2,
+            kind,
+            cipher: "aes-256-gcm",
+            kdf: "hkdf-sha256-office",
+            result_sha256: "a".repeat(64),
+        },
+        share: "synthetic",
+        ciphertext: "synthetic",
+    });
+}
+
+test("indexed package previews original RTF and XLSM in the common picker", async () => {
+    const zip = await archive({
+        "document-001.docx": docBytes,
+        "document-001.yaml": originalKeys("rtf"),
+        "document-002.xlsx": docBytes,
+        "document-002.yaml": originalKeys("xlsm"),
+    });
+    const result = await admitRecoveryFiles([zip]);
+    expect(result.kind).toBe("batch");
+    if (result.kind === "batch")
+        expect(result.documents).toEqual([
+            { name: "document-001.docx", kind: "rtf" },
+            { name: "document-002.xlsx", kind: "xlsm" },
+        ]);
+});
+
+test("one damaged package pair identifies the affected member", async () => {
+    const zip = await archive({
+        "document-001.docx": docBytes,
+        "document-001.yaml": originalKeys("docx"),
+        "document-002.xlsx": docBytes,
+        "document-002.yaml": "damaged",
+    });
+    await expect(admitRecoveryFiles([zip])).rejects.toThrow("document-002.xlsx");
+});
+
+test("an indexed document name alone does not reroute a legacy single pair", async () => {
+    const zip = await archive({ "document-001.docx": docBytes, "other.yaml": yaml });
+    expect((await admitRecoveryFiles([zip])).kind).toBe("complete");
+});
+
 for (const extension of ["docx", "xlsx"]) {
     test(`${extension} pair accepts different basenames and keeps Office files out of outer ZIP routing`, async () => {
         const document = office(`source.${extension}`);

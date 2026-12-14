@@ -173,3 +173,28 @@ def test_oversized_decisions_are_refused_before_connect(tmp_path, monkeypatch):
     with pytest.raises(OfficeNativeError, match="invalid_document"):
         isolated.run(b"synthetic", {"action": "confirm", "decisions": "x" * (4 * 1024**2)})
     assert not any(path.is_dir() for path in tmp_path.iterdir())
+
+
+@pytest.mark.parametrize("configured", [True, False])
+def test_strict_missing_never_contacts_normal_runner(tmp_path, monkeypatch, configured):
+    regular = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    with regular:
+        normal = tmp_path / "runner.sock"
+        regular.bind(str(normal))
+        regular.listen()
+        regular.settimeout(0)
+        settings = SimpleNamespace(
+            office_runner_socket=str(normal),
+            strict_runner_socket=str(tmp_path / "once.sock") if configured else None,
+            masking_config_dir=str(tmp_path),
+            office_job_seconds=10,
+            office_job_memory_mb=256,
+            office_job_cpu_seconds=5,
+            office_job_disk_mb=100,
+        )
+        monkeypatch.setattr(isolated, "get_settings", lambda: settings)
+        with pytest.raises(OfficeNativeError, match="native_unavailable"):
+            isolated.run(b"synthetic", {"action": "review", "strict": True})
+        with pytest.raises(BlockingIOError):
+            regular.accept()
+        assert list(tmp_path.iterdir()) == [normal]
