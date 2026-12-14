@@ -85,7 +85,8 @@ async function openDocument(
         mimeType: "application/pdf",
         buffer: Buffer.from("%PDF-synthetic-workflow"),
     });
-    await page.getByRole("button", { name: "Распознать PDF", exact: true }).click();
+    const profile = page.getByRole("region", { name: "Профиль маскирования", exact: true });
+    await profile.getByRole("button", { name: "Начать анализ", exact: true }).click();
     await expect(page.getByRole("button", { name: bulkTitle, exact: true })).toBeEnabled();
 }
 
