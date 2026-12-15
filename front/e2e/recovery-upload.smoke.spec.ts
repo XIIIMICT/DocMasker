@@ -29,7 +29,7 @@ async function drop(page: Page, target: Locator, files: Upload[]) {
 
 async function download(page: Page, button: Locator) {
     await expect(button).toBeEnabled({ timeout: 60000 });
-    const promise = page.waitForEvent("download");
+    const promise = page.waitForEvent("download", { timeout: 30000 });
     await button.click();
     return readFile((await (await promise).path())!);
 }
@@ -228,7 +228,9 @@ for (const kind of ["docx", "xlsx"] as const)
         const keys = await download(page, page.getByRole("button", { name: /^Только ключи/ }));
         const archive = await download(
             page,
-            page.getByRole("button", { name: /ZIP/ }).filter({ visible: true }).last(),
+            page.getByRole("button", {
+                name: new RegExp(String.raw`^${kind.toUpperCase()} \+ ключи в ZIP`),
+            }),
         );
         await writeFile(info.outputPath(`masked.${kind}`), masked);
         await writeFile(info.outputPath("keys.yaml"), keys);

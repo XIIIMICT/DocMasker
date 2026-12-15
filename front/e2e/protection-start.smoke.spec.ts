@@ -207,6 +207,7 @@ test.describe("security profile entry with HeroUI", () => {
 });
 
 test("poster appearance is an optional browser preference", async ({ page }) => {
+    await page.addInitScript(() => localStorage.setItem("kashtanka.palette", "default"));
     await page.goto("/login");
     const toggle = page.getByRole("button", { name: "Плакатная тема" });
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
