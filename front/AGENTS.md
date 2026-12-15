@@ -40,6 +40,8 @@ explicit envelope in `next.config.ts`; limits and the public-origin regression
 are documented in `docs/OPERATIONS.md`, "PDF upload envelope".
 Numbered Office recovery packages use the shared upload and password protection
 flow described in `docs/RECOVERY_UPLOAD.md`.
+Keep ZIP encryption, YAML-only protection and unlocking in the shared password
+dialog. Use the still shield for reduced motion and for unlocking.
 
 ## HeroUI — mandatory reference
 

@@ -15,7 +15,7 @@ for (const profile of ["basic", "enhanced", "strict"] as const) {
         test.skip(!process.env.AUTH_APP_ORIGIN, "Requires local temporary entry");
         const origin = process.env.AUTH_APP_ORIGIN!;
         const docx = await readFile(new URL("./fixtures/sample.docx", import.meta.url));
-        const key = "test: synthetic-restore-value";
+        const key = "Организации:\n  - Учебная организация\n";
         const input = new JSZip();
         input.file("document.docx", docx);
         input.file("keys.yaml", key);
@@ -35,11 +35,6 @@ for (const profile of ["basic", "enhanced", "strict"] as const) {
             download_profile: profile,
         };
 
-        const login = await context.request.post("/api/auth/temporary", {
-            headers: { Origin: origin },
-            maxRedirects: 0,
-        });
-        expect(login.status()).toBe(303);
         await page.route("**/api/office/features", (route) =>
             route.fulfill({
                 json: {
@@ -62,7 +57,7 @@ for (const profile of ["basic", "enhanced", "strict"] as const) {
             expect(route.request().postData()).toBeNull();
             return route.fulfill({ contentType: "application/zip", body: archive });
         });
-        await page.goto("/");
+        await page.goto("/login");
         await page.addLocatorHandler(
             page.getByRole("button", { name: "Закрыть инструкцию" }),
             (button) => button.click(),
@@ -71,7 +66,7 @@ for (const profile of ["basic", "enhanced", "strict"] as const) {
             profile
         ];
         await page.getByRole("radiogroup").getByText(profileLabel, { exact: true }).click();
-        await page.getByRole("button", { name: "Подтвердить профиль", exact: true }).click();
+        await page.getByRole("button", { name: "Войти", exact: true }).click();
         if (profile === "basic") {
             await page.locator('input[accept*=".docx"]').setInputFiles({
                 name: "synthetic.docx",
@@ -103,7 +98,13 @@ for (const profile of ["basic", "enhanced", "strict"] as const) {
         page.on("download", (download) => downloads.push(download.suggestedFilename()));
 
         await downloadZip.click();
-        await modal.getByRole("button", { name: "Отмена" }).click();
+        await expect(modal.getByRole("heading", { name: "Защитить ZIP паролем" })).toBeVisible();
+        const emblem = modal.locator("picture img");
+        await expect
+            .poll(() => emblem.evaluate((img: HTMLImageElement) => img.currentSrc))
+            .toMatch(/roschim-shield-motion\.webp$/);
+        if (profile === "basic") await page.keyboard.press("Escape");
+        else await modal.getByRole("button", { name: "Отмена" }).click();
         await expect(modal).toBeHidden();
         expect(downloads).toEqual([]);
 
@@ -113,12 +114,31 @@ for (const profile of ["basic", "enhanced", "strict"] as const) {
         const manual = "Synthetic-Password-123!";
         let password = manual;
         if (profile === "basic") {
-            await modal.getByLabel("Длина пароля").selectOption("32");
+            await page.setViewportSize({ width: 390, height: 844 });
+            await page.emulateMedia({ reducedMotion: "reduce" });
+            await expect
+                .poll(() => emblem.evaluate((img: HTMLImageElement) => img.currentSrc))
+                .toMatch(/roschim-shield-still\.webp$/);
+            await expect(submit).toBeInViewport();
+            await modal.getByRole("button", { name: "Генератор пароля" }).click();
+            await expect
+                .poll(() =>
+                    modal
+                        .locator('[data-slot="modal-body"]')
+                        .evaluate((body) => body.scrollWidth <= body.clientWidth + 1),
+                )
+                .toBe(true);
+            await modal.getByRole("button", { name: /Длина пароля/ }).click();
+            await page.getByRole("option", { name: "32 символов" }).click();
             await modal.getByText("Разрешить спецсимволы", { exact: true }).click();
             await modal.getByRole("button", { name: "Сгенерировать пароль" }).click();
             password = await passwordInput.inputValue();
             expect(password).toHaveLength(32);
             await expect(repeat).toHaveValue(password);
+            await expect(passwordInput).toHaveAttribute("type", "password");
+            await modal.getByRole("button", { name: "Показать пароль" }).click();
+            await expect(passwordInput).toHaveAttribute("type", "text");
+            await modal.getByRole("button", { name: "Скрыть пароль" }).click();
             await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin });
             await modal.getByRole("button", { name: "Скопировать пароль" }).click();
             await expect(modal.getByText("Пароль скопирован")).toBeVisible();
@@ -171,6 +191,14 @@ for (const profile of ["basic", "enhanced", "strict"] as const) {
         const ordinaryEvent = page.waitForEvent("download");
         await page.getByRole("button", { name: "Скачать ZIP-комплект", exact: true }).click();
         if (profile !== "basic") {
+            await expect(
+                modal.getByRole("heading", {
+                    name:
+                        profile === "enhanced"
+                            ? "Защитить ключи восстановления"
+                            : "Защитить ZIP паролем",
+                }),
+            ).toBeVisible();
             await passwordInput.fill(manual);
             await repeat.fill(manual);
             await submit.click();
@@ -182,6 +210,28 @@ for (const profile of ["basic", "enhanced", "strict"] as const) {
             const files = await JSZip.loadAsync(ordinary);
             const yaml = await files.file("keys.yaml")!.async("string");
             expect(JSON.parse(yaml).format).toBe("kashtanka-protected-yaml");
+        }
+        if (profile === "basic") {
+            await page.getByRole("button", { name: /Режим: Маскировка/ }).click();
+            await page.getByRole("menuitemradio", { name: "Демаскировка", exact: true }).click();
+            await page
+                .getByLabel("Документ и YAML или ZIP-комплект", { exact: true })
+                .setInputFiles({
+                    name: "protected.zip",
+                    mimeType: "application/zip",
+                    buffer: bytes,
+                });
+            await expect(
+                modal.getByRole("heading", { name: "Открыть защищённый файл" }),
+            ).toBeVisible();
+            await expect(repeat).toHaveCount(0);
+            await expect(passwordInput).toBeEmpty();
+            await passwordInput.fill(password);
+            await modal.getByRole("button", { name: "Открыть", exact: true }).click();
+            await expect(modal).toBeHidden();
+            await expect(
+                page.getByRole("button", { name: "Восстановить данные", exact: true }),
+            ).toBeEnabled();
         }
     });
 }

@@ -5,8 +5,13 @@ import { useCallback, useLayoutEffect, useRef, useState } from "react";
 
 import { Button } from "@/shared/ui/button";
 
-import { generatePassword } from "./crypto";
-import { registerProtection, type Profile, type RequestPassword } from "./download";
+import {
+    registerProtection,
+    type PasswordRequest,
+    type Profile,
+    type RequestPassword,
+} from "./download";
+import { PasswordDialog, type GeneratorOptions } from "./password-dialog";
 import { ProfileChoice } from "./profile-choice";
 
 export function ProtectionSettings({
@@ -26,17 +31,14 @@ export function ProtectionSettings({
 }) {
     const [settingsOpen, setSettingsOpen] = useState(false);
     const [optional, setOptional] = useState(false);
-    const [request, setRequest] = useState<{ minimum: number; opening: boolean } | null>(null);
-    const [visible, show] = useState(false);
-    const [generatedLength, setGeneratedLength] = useState<16 | 24 | 32>(24);
-    const [symbols, setSymbols] = useState(false);
-    const [password, change] = useState("");
-    const [repeat, confirm] = useState("");
-    const [notice, setNotice] = useState("");
-    const dialog = useRef<HTMLDialogElement>(null);
+    const [request, setRequest] = useState<PasswordRequest | null>(null);
+    const [generator, setGenerator] = useState<GeneratorOptions>({
+        length: 24,
+        symbols: false,
+    });
     const pending = useRef<((value: string | null) => void) | null>(null);
     const ask = useCallback<RequestPassword>(
-        (minimum, opening) =>
+        (next) =>
             new Promise((resolve, reject) => {
                 if (pending.current) {
                     reject(new DOMException("", "AbortError"));
@@ -44,7 +46,7 @@ export function ProtectionSettings({
                 }
                 pending.current = (value) =>
                     value === null ? reject(new DOMException("", "AbortError")) : resolve(value);
-                setRequest({ minimum, opening });
+                setRequest(next);
             }),
         [],
     );
@@ -59,21 +61,12 @@ export function ProtectionSettings({
         },
         [],
     );
-    useLayoutEffect(() => {
-        if (request) dialog.current?.showModal();
-    }, [request]);
     function finish(value: string | null) {
-        pending.current?.(value);
+        const complete = pending.current;
         pending.current = null;
-        dialog.current?.close();
         setRequest(null);
-        change("");
-        confirm("");
-        show(false);
-        setNotice("");
+        complete?.(value);
     }
-    const length = Array.from(password).length;
-    const valid = request && length >= request.minimum && (request.opening || password === repeat);
     return (
         <>
             <Popover isOpen={settingsOpen} onOpenChange={setSettingsOpen}>
@@ -135,147 +128,14 @@ export function ProtectionSettings({
                     </Popover.Dialog>
                 </Popover.Content>
             </Popover>
-            <dialog
-                ref={dialog}
-                onCancel={(e) => {
-                    e.preventDefault();
-                    finish(null);
-                }}
-                aria-label="Пароль файла"
-                className="bg-background text-foreground m-auto w-96 max-w-[94vw] rounded-2xl p-5 shadow-xl backdrop:bg-black/50"
-            >
-                {request && (
-                    <form
-                        className="grid gap-3"
-                        onSubmit={(e) => {
-                            e.preventDefault();
-                            if (valid) finish(password);
-                        }}
-                    >
-                        <strong>
-                            {request.opening
-                                ? "Открыть защищённый файл"
-                                : "Защитить скачиваемый файл"}
-                        </strong>
-                        {!request.opening && (
-                            <p className="text-sm">
-                                Не менее {request.minimum} символов. Сохраните пароль отдельно. Если
-                                вы его забудете, восстановить файл не получится.
-                            </p>
-                        )}
-                        <input
-                            aria-label="Пароль"
-                            className="bg-default rounded-lg p-3"
-                            maxLength={256}
-                            placeholder="Пароль"
-                            autoComplete="off"
-                            type={visible ? "text" : "password"}
-                            value={password}
-                            onChange={(e) => {
-                                change(e.target.value);
-                                setNotice("");
-                            }}
-                        />
-                        {!request.opening && (
-                            <>
-                                <input
-                                    aria-label="Повторите пароль"
-                                    className="bg-default rounded-lg p-3"
-                                    maxLength={256}
-                                    placeholder="Повторите пароль"
-                                    autoComplete="off"
-                                    type={visible ? "text" : "password"}
-                                    value={repeat}
-                                    onChange={(e) => confirm(e.target.value)}
-                                />
-                                <span role="status" className="text-sm">
-                                    {repeat && password !== repeat
-                                        ? "Пароли не совпадают"
-                                        : length < request.minimum
-                                          ? "Слишком короткий"
-                                          : length < 16 || new Set(password).size < 8
-                                            ? "Рекомендуем сгенерировать надёжный пароль"
-                                            : "Длинный пароль"}
-                                </span>
-                                <div className="flex flex-wrap items-center gap-3 text-sm">
-                                    <label className="flex items-center gap-2">
-                                        Длина пароля
-                                        <select
-                                            className="bg-default rounded-lg p-2"
-                                            value={generatedLength}
-                                            onChange={(e) => {
-                                                const length = Number(e.target.value);
-                                                if (length === 16 || length === 24 || length === 32)
-                                                    setGeneratedLength(length);
-                                            }}
-                                        >
-                                            <option value="16">16</option>
-                                            <option value="24">24</option>
-                                            <option value="32">32</option>
-                                        </select>
-                                    </label>
-                                    <Checkbox isSelected={symbols} onChange={setSymbols}>
-                                        <Checkbox.Content>
-                                            <Checkbox.Control>
-                                                <Checkbox.Indicator />
-                                            </Checkbox.Control>
-                                            Разрешить спецсимволы
-                                        </Checkbox.Content>
-                                    </Checkbox>
-                                </div>
-                                <button
-                                    type="button"
-                                    className="text-accent"
-                                    onClick={() => {
-                                        const s = generatePassword(generatedLength, symbols);
-                                        change(s);
-                                        confirm(s);
-                                        show(true);
-                                        setNotice("");
-                                    }}
-                                >
-                                    Сгенерировать пароль
-                                </button>
-                                <button
-                                    type="button"
-                                    disabled={!password}
-                                    onClick={async () => {
-                                        try {
-                                            await navigator.clipboard.writeText(password);
-                                            setNotice("Пароль скопирован");
-                                        } catch {
-                                            setNotice("Скопируйте пароль вручную");
-                                        }
-                                    }}
-                                >
-                                    Скопировать пароль
-                                </button>
-                                <span role="status">{notice}</span>
-                            </>
-                        )}
-                        <label>
-                            <input
-                                type="checkbox"
-                                checked={visible}
-                                onChange={(e) => show(e.target.checked)}
-                            />{" "}
-                            Показать пароль
-                        </label>
-                        <div className="flex justify-between">
-                            <button type="button" onClick={() => finish(null)}>
-                                Отмена
-                            </button>
-                            <button
-                                type="submit"
-                                disabled={!valid}
-                                className="bg-accent text-accent-foreground rounded-full px-4 py-2 disabled:opacity-40"
-                            >
-                                {request.opening ? "Открыть" : "Зашифровать и скачать"}
-                            </button>
-                        </div>
-                    </form>
-                )}
-            </dialog>
+            {request && (
+                <PasswordDialog
+                    request={request}
+                    generator={generator}
+                    onGeneratorChange={setGenerator}
+                    onFinish={finish}
+                />
+            )}
         </>
     );
 }

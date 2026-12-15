@@ -15,6 +15,10 @@ password prompt, just as individual restoration returns an unlocked original.
 It contains no YAML. The recovery result is sensitive and the download
 interface identifies it as such.
 
+Password prompts use one dialog across export and recovery. It names the
+protected artifact, provides password generation and copying for export, and
+shows a static shield on unlock or when reduced motion is enabled.
+
 The common demasking file input and source pane accept one DOCX/XLSX/PDF/TXT
 document plus one YAML/YML in either order, or one application download ZIP.
 Manual text/YAML stays editable. Admission never starts restoration: Office/text

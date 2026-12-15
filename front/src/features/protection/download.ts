@@ -2,7 +2,8 @@ import { protectArchive } from "./archive";
 import { protectKeys } from "./crypto";
 
 export type Profile = "basic" | "enhanced" | "strict";
-export type RequestPassword = (minimum: number, opening: boolean) => Promise<string>;
+export type PasswordRequest = { minimum: number; action: "open" | "zip" | "keys" };
+export type RequestPassword = (request: PasswordRequest) => Promise<string>;
 let current: { profile: Profile; protect: boolean; ask: RequestPassword } | undefined;
 export function registerProtection(settings: NonNullable<typeof current>) {
     current = settings;
@@ -12,7 +13,7 @@ export function registerProtection(settings: NonNullable<typeof current>) {
 }
 export function promptUnlock() {
     if (!current) throw new Error("Для открытия нужен пароль.");
-    return current.ask(1, true);
+    return current.ask({ minimum: 1, action: "open" });
 }
 // Capture the policy before the asynchronous fetch. Never downgrade an in-flight export.
 export function beginDownload(minimum: Profile = "basic", encryptZip = false) {
@@ -30,14 +31,15 @@ export function beginDownload(minimum: Profile = "basic", encryptZip = false) {
             (encryptZip || settings.protect || settings.profile !== "basic" || minimum !== "basic")
         ) {
             const strict = settings.profile === "strict" || minimum === "strict";
-            const password = await settings.ask(strict ? 12 : 8, false);
+            const wholeArchive =
+                isZip &&
+                (strict || encryptZip || (settings.protect && settings.profile === "basic"));
+            const password = await settings.ask({
+                minimum: strict ? 12 : 8,
+                action: wholeArchive ? "zip" : "keys",
+            });
             blob = isZip
-                ? await protectArchive(
-                      blob,
-                      password,
-                      strict || encryptZip || (settings.protect && settings.profile === "basic"),
-                      name === "office-batch.zip",
-                  )
+                ? await protectArchive(blob, password, wholeArchive, name === "office-batch.zip")
                 : await protectKeys(blob, password);
             if (blob.size > (isZip ? 128 : 56) * 1024 ** 2)
                 throw new Error("Файл слишком большой.");
