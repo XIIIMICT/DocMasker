@@ -1,10 +1,13 @@
+import { Card, Link } from "@heroui/react";
 import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 
+import { LoginProfilePicker } from "@/features/protection/login-profile-picker";
 import { temporaryAccessEnabled } from "@/shared/auth/access-mode";
 import { sessionCookieName, verifySessionToken } from "@/shared/auth/telegram";
 import { Button } from "@/shared/ui/button";
 import { PaletteChooser } from "@/shared/ui/palette-provider";
+import { PosterAppearance } from "@/shared/ui/poster-appearance";
 import { LoginMascot } from "@/shared/ui/secret-provider";
 import { SecretSnow } from "@/shared/ui/secret-snow";
 
@@ -87,6 +90,9 @@ export async function LoginScreen({
                                 className="auth-neon-panel__telegram"
                             />
                         )}
+                        <Card className="poster-login-protection">
+                            <LoginProfilePicker />
+                        </Card>
                         {!temporary ? (
                             <p className="auth-neon-panel__note">
                                 При первом входе нужно одобрение администратора в Telegram.
@@ -101,17 +107,36 @@ export async function LoginScreen({
     return (
         <AuthScreen>
             <SecretSnow />
-            <section className="auth-card" aria-labelledby="auth-title">
-                <PaletteChooser />
-                <LoginMascot />
-                <p className="auth-card__eyebrow">Маскировка документов</p>
-                <h1 id="auth-title">«Каштанка»</h1>
-                <p className="auth-card__description">
-                    {temporary
-                        ? "Проверяйте и обезличивайте документы в тестовой версии приложения."
-                        : "Войдите через Telegram, чтобы работать с документами и файлами маскировки."}
-                </p>
-                <p className="auth-card__test-notice" role="note">
+            <div className="poster-login-layout">
+                <Card className="auth-card poster-login-card" aria-labelledby="auth-title">
+                    <div className="login-appearance">
+                        <PaletteChooser />
+                        <PosterAppearance />
+                    </div>
+                    <LoginMascot />
+                    <p className="auth-card__eyebrow">Маскировка документов</p>
+                    <h1 id="auth-title">«Каштанка»</h1>
+                    <p className="auth-card__description">
+                        {temporary
+                            ? "Проверяйте и обезличивайте документы в тестовой версии приложения."
+                            : "Войдите через Telegram, чтобы работать с документами и файлами маскировки."}
+                    </p>
+                    {temporary ? enter : <TelegramWidget botUsername={botUsername} />}
+                    {message ? (
+                        <p className="auth-card__error" role="alert">
+                            {message}
+                        </p>
+                    ) : null}
+                    {!temporary ? (
+                        <p className="auth-card__note">
+                            При первом входе нужно одобрение администратора в Telegram.
+                        </p>
+                    ) : null}
+                </Card>
+                <Card className="poster-login-protection">
+                    <LoginProfilePicker />
+                </Card>
+                <p className="auth-card__test-notice login-notice" role="note">
                     <strong>ТЕСТОВЫЙ РЕСУРС:</strong> сервис находится вне корпоративной сети.
                     Приложение предназначено для проверки функциональности. Используйте только
                     абстрактные (вымышленные) данные. Загружая документы, вы действуете на свой
@@ -119,18 +144,15 @@ export async function LoginScreen({
                     <br />
                     {dataHandlingNotice}
                 </p>
-                {message ? (
-                    <p className="auth-card__error" role="alert">
-                        {message}
-                    </p>
-                ) : null}
-                {temporary ? enter : <TelegramWidget botUsername={botUsername} />}
-                {!temporary ? (
-                    <p className="auth-card__note">
-                        При первом входе нужно одобрение администратора в Telegram.
-                    </p>
-                ) : null}
-            </section>
+            </div>
+            <Link
+                className="auth-tower-credit"
+                href="https://commons.wikimedia.org/wiki/File:Moscow,_Bagration_Bridge_and_Tower_2000_(396).jpg"
+                target="_blank"
+                rel="noopener noreferrer"
+            >
+                Фото: karel291 · CC BY 3.0
+            </Link>
         </AuthScreen>
     );
 }

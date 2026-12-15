@@ -72,6 +72,10 @@ inline custom editing and an undoable profile switch are shared across formats.
 `sameAttributes` derives manual state from actual sets, independent of order.
 Empty or unsupported sets cannot start analysis. No Automatic/Manual switch,
 second reader, new detector or automatic acceptance is introduced.
+On a brief connection failure or a 502, 503 or 504 response, the catalogue
+GET is retried up to three times. If it stays unavailable, the screen offers
+an in-place retry and keeps the document and its processing profile selected.
+Analysis waits for the catalogue to load successfully.
 
 Draft profile settings and applied configuration have separate lifetimes.
 Opening settings during review changes neither decisions nor downloads.

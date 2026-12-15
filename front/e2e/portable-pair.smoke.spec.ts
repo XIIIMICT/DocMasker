@@ -152,9 +152,11 @@ for (const kind of ["txt", "pdf"] as const) {
         await page.goto("/");
         const button = (name: string) => page.getByRole("button", { name, exact: true });
         await button("Закрыть инструкцию").click();
-        await page.locator("summary").filter({ hasText: "ИБ ·" }).click();
-        await expect(page.locator('option[value="strict"]')).toBeEnabled();
-        await page.getByLabel("Профиль информационной безопасности").selectOption("strict");
+        const profileChoice = page.getByRole("radiogroup", {
+            name: "Профиль информационной безопасности",
+        });
+        await profileChoice.getByText("Строгий", { exact: true }).click();
+        await button("Подтвердить профиль").click();
         const password = crypto.randomUUID();
         const picker = 'input[type=file][accept*=".docx"]';
         async function download(name: string) {
@@ -172,10 +174,15 @@ for (const kind of ["txt", "pdf"] as const) {
                 mimeType: "text/plain",
                 buffer: Buffer.from("Адрес probe@example.org"),
             });
-            await button("Замаскировать TXT").click();
-            await expect(page.getByLabel("Результат маскировки")).toHaveValue(/Адрес \[/, {
-                timeout: 30000,
-            });
+            await button("Начать анализ").click();
+            await page.getByRole("button", { name: /^Принять всё/ }).click();
+            await button("Подтвердить документ").click();
+            await expect(page.getByRole("textbox", { name: "Результат", exact: true })).toHaveValue(
+                /Адрес \[/,
+                {
+                    timeout: 30000,
+                },
+            );
         } else {
             await page.setInputFiles(picker, fixture!);
             await button("Снять выбор").click();
@@ -205,9 +212,13 @@ for (const kind of ["txt", "pdf"] as const) {
             expect((await apply).postDataJSON().strict).toBe(true);
             await expect(button("Скачать YAML")).toBeVisible({ timeout: 30000 });
         }
-        const yaml = await download(kind === "txt" ? "Скачать YAML" : "Скачать YAML");
+        const yaml = await download(
+            kind === "txt" ? "Скачать ключи восстановления (.yaml)" : "Скачать YAML",
+        );
         expect(JSON.parse(yaml.toString()).format).toBe("kashtanka-protected-yaml");
-        const zip = await download(kind === "txt" ? "Скачать ZIP" : "Скачать ZIP-комплект");
+        const zip = await download(
+            kind === "txt" ? "Скачать ZIP с паролем" : "Скачать ZIP-комплект",
+        );
         expect(Boolean(zip[6]! & 1)).toBe(true);
         {
             await page.getByRole("button", { name: /Режим: Маскировка/ }).click();

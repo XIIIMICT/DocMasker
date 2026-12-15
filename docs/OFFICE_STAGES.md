@@ -59,6 +59,15 @@ stack. The selected cell shows all detected ranges inline. Boundaries can be
 corrected in that cell as a separately validated manual mask.
 The operator confirms the whole document separately to start export validation.
 
+Word and converted RTF show the accepted stack above the current suggestion.
+Selecting an entry opens its source highlight. Exact matches of an automatic
+proposal share a decision within the same data type. Monetary occurrences and
+manual marks keep individual decisions. An operator can adjust the bounds of
+one occurrence within an editable paragraph. The manual replacement preserves
+the decisions on other occurrences and supersedes the original overlapping mask.
+“Принять всё” accepts pending proposals in one saved revision and preserves
+earlier rejections and manual edits.
+
 Document and batch snapshots expose the active job phase and coarse progress.
 Batch lists read child summaries without loading their full review payloads.
 The UI uses indeterminate progress for steps without a measured percentage.
@@ -137,10 +146,15 @@ on the service until expiry or explicit deletion. No zero-retention claim.
 Only files, not pasted encrypted YAML, trigger the password prompt.
 
 Strict masking covers individual DOCX, XLSX and enabled RTF imports, plus UTF-8
-TXT (1 MiB and the configured character limit). TXT is masked in one request
-to POST /api/office/strict-text with the raw UTF-8 body, no database result
-and no guarantee of original encoding or byte identity. Batches, pasted text
-and PDF-to-Office conversion are excluded. Include the optional
+TXT (1 MiB and the configured character limit). Uploaded TXT has the same
+review in all three profiles. Basic detection uses POST /api/mask; enhanced
+and strict use POST /api/office/strict-text with the raw UTF-8 body and the
+bound isolated runner. The browser checks that the result and keys reproduce
+the original spans, keeps the review in memory and gates the downloads on
+explicit confirmation. The footer offers “Подтвердить документ” after the
+last decision and then shows the document, YAML and ZIP actions there. The exported text uses the same keys format and makes
+no guarantee of preserving original encoding or byte identity. Pasted text
+and PDF-to-Office conversion do not use the protected TXT path. Include the optional
 `infra/compose.office.strict.yaml` overlay and supervise `infra/office-once.sh`
 on the host using the same project and volume. Start the supervisor first
 to initialize the dedicated volume from the built Office image (100:101).

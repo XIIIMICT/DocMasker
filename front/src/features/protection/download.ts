@@ -15,29 +15,31 @@ export function promptUnlock() {
     return current.ask(1, true);
 }
 // Capture the policy before the asynchronous fetch. Never downgrade an in-flight export.
-export function beginDownload(minimum: Profile = "basic") {
+export function beginDownload(minimum: Profile = "basic", encryptZip = false) {
     const settings = current;
     return async (blob: Blob, name: string) => {
         const sensitive =
             /\.(ya?ml|zip)$/i.test(name) && name !== "documents.zip" && name !== "originals.zip";
+        const isZip = /\.zip$/i.test(name);
+        if (encryptZip && (!sensitive || !isZip)) throw new Error("Ожидается ZIP с ключами.");
         if (sensitive && (!settings || settings !== current))
             throw new DOMException("", "AbortError");
         if (
             sensitive &&
             settings &&
-            (settings.protect || settings.profile !== "basic" || minimum !== "basic")
+            (encryptZip || settings.protect || settings.profile !== "basic" || minimum !== "basic")
         ) {
             const strict = settings.profile === "strict" || minimum === "strict";
             const password = await settings.ask(strict ? 12 : 8, false);
-            blob = /\.zip$/i.test(name)
+            blob = isZip
                 ? await protectArchive(
                       blob,
                       password,
-                      strict || settings.profile === "basic",
+                      strict || encryptZip || (settings.protect && settings.profile === "basic"),
                       name === "office-batch.zip",
                   )
                 : await protectKeys(blob, password);
-            if (blob.size > (/\.zip$/i.test(name) ? 128 : 56) * 1024 ** 2)
+            if (blob.size > (isZip ? 128 : 56) * 1024 ** 2)
                 throw new Error("Файл слишком большой.");
         }
         if (sensitive && current !== settings) throw new DOMException("", "AbortError");
@@ -52,8 +54,8 @@ export function beginDownload(minimum: Profile = "basic") {
         }
     };
 }
-export function downloadArtifact(blob: Blob, name: string) {
-    void beginDownload()(blob, name).catch(reportFailure);
+export function downloadArtifact(blob: Blob, name: string, encryptZip = false) {
+    void beginDownload("basic", encryptZip)(blob, name).catch(reportFailure);
 }
 export function reportFailure(error: unknown) {
     if (error instanceof DOMException && error.name === "AbortError") return;
@@ -61,8 +63,13 @@ export function reportFailure(error: unknown) {
         "Не удалось защитить файл. Скачивание отменено. Проверьте размер комплекта и поддержку шифрования в браузере.",
     );
 }
-export async function downloadUrl(url: string, name: string, minimum: Profile = "basic") {
-    const saveArtifact = beginDownload(minimum);
+export async function downloadUrl(
+    url: string,
+    name: string,
+    minimum: Profile = "basic",
+    encryptZip = false,
+) {
+    const saveArtifact = beginDownload(minimum, encryptZip);
     const response = await fetch(url, { cache: "no-store" });
     if (!response.ok) throw new Error("Файл недоступен.");
     await saveArtifact(await response.blob(), name);

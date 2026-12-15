@@ -1,0 +1,315 @@
+/* The postcard treatment layers visual tokens over the ordinary HeroUI palette. */
+html[data-poster="on"][data-theme="default"]:not([data-secret="on"]) {
+    --poster-paper: #f5ebd9;
+    --poster-panel: #fff8eb;
+    --poster-ink: #172f2b;
+    --poster-teal: #22564c;
+    --poster-rust: #a23e2d;
+    --poster-rule: #c9b394;
+    --poster-muted: #645547;
+    --poster-display: Georgia, "Times New Roman", serif;
+    --poster-hatch: repeating-linear-gradient(
+        127deg,
+        transparent 0 4px,
+        color-mix(in srgb, var(--poster-rust) 3%, transparent) 5px 6px
+    );
+    --background: var(--poster-paper);
+    --surface: var(--poster-panel);
+    --surface-secondary: #f3e5cf;
+    --surface-tertiary: #eedec4;
+    --foreground: var(--poster-ink);
+    --muted: var(--poster-muted);
+    --border: var(--poster-rule);
+    --default: #eaddc7;
+    --overlay: var(--poster-panel);
+    --segment: var(--poster-panel);
+    --field-background: var(--poster-panel);
+    --field-foreground: var(--poster-ink);
+    --field-placeholder: var(--poster-muted);
+    --accent: var(--poster-teal);
+    --accent-foreground: #fff8ec;
+    --focus: var(--poster-teal);
+    --danger: #a8322b;
+    --warning: #824916;
+}
+
+html.dark[data-poster="on"][data-theme="default"]:not([data-secret="on"]) {
+    --poster-paper: #24211f;
+    --poster-panel: #302923;
+    --poster-ink: #fbedd9;
+    --poster-teal: #9acabd;
+    --poster-rust: #e89976;
+    --poster-rule: #705847;
+    --poster-muted: #d3bda5;
+    --default: #473b30;
+    --surface-secondary: #392f28;
+    --surface-tertiary: #44372e;
+    --accent-foreground: #1d3129;
+    --danger: #fd9a88;
+    --warning: #f4bc7c;
+}
+
+@media screen {
+    html[data-poster="on"]:not([data-secret="on"], [data-theme="corporate"]) .auth-screen {
+        justify-items: center;
+        background:
+            linear-gradient(143deg, var(--poster-rust) 0 6%, transparent 6.1%),
+            linear-gradient(323deg, var(--poster-teal) 0 5%, transparent 5.1%), var(--poster-hatch),
+            var(--poster-paper);
+    }
+
+    html[data-poster="on"]:not([data-secret="on"], [data-theme="corporate"]) .auth-screen::before {
+        inset: 12px;
+        border: 1px solid var(--poster-rule);
+        background: none;
+        pointer-events: none;
+    }
+
+    html[data-poster="on"]:not([data-secret="on"], [data-theme="corporate"]) .app-header {
+        border-top: 3px solid var(--poster-rust);
+        border-bottom: 1px solid var(--poster-rule);
+        background: var(--poster-panel);
+    }
+
+    html[data-poster="on"]:not([data-secret="on"], [data-theme="corporate"]) .app-shell--entry {
+        background: var(--poster-hatch), var(--poster-paper);
+    }
+
+    html[data-poster="on"]:not([data-secret="on"], [data-theme="corporate"])
+        .app-header
+        :is(h1, .brand-title),
+    html[data-poster="on"]:not([data-secret="on"], [data-theme="corporate"]) .masker-body h2 {
+        font-family: var(--poster-display);
+    }
+}
+
+/* Keep the sign-in form clear of the main building on wide screens. */
+.auth-screen.auth-screen--tower {
+    justify-items: start;
+    padding-inline: clamp(1rem, 4vw, 6rem);
+    background-image:
+        linear-gradient(90deg, rgb(15 29 44 / 40%), transparent 78%), url("/auth-tower-2000.webp"),
+        url("/auth-day.jpg");
+    background-position:
+        center,
+        right center,
+        right center;
+    background-repeat: no-repeat;
+    background-size: cover;
+}
+
+.auth-screen--tower::before {
+    background: rgb(13 23 35 / 12%);
+}
+
+.auth-tower-credit {
+    position: absolute;
+    inset: auto 1rem 0.75rem auto;
+    padding: 0.25rem 0.6rem;
+    border-radius: var(--radius-pill, 999px);
+    background: rgb(13 23 35 / 85%);
+    color: white;
+    font-size: 0.69rem;
+}
+
+html[data-poster="on"]:not([data-secret="on"], [data-theme="corporate"]) .auth-tower-credit,
+html[data-secret="on"] .auth-tower-credit {
+    display: none;
+}
+
+.poster-login-layout {
+    display: grid;
+    width: min(100%, 55rem);
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    gap: clamp(0.65rem, 1.6vw, 1.3rem);
+    align-items: start;
+}
+
+.poster-login-layout .poster-login-card {
+    display: flex;
+    width: 100%;
+    max-width: none;
+    align-items: center;
+    padding: clamp(1rem, 2vw, 1.6rem);
+    background: var(--surface);
+}
+
+.poster-login-layout .poster-login-card .auth-card__dog {
+    width: clamp(6.5rem, 11vw, 10.5rem);
+}
+
+html[data-poster="on"]:not([data-secret="on"], [data-theme="corporate"]) .poster-login-card h1 {
+    padding: 0.3rem 0.35rem;
+    border-block: 1px solid var(--poster-rust, var(--border));
+    color: var(--accent);
+    font-family: var(--poster-display);
+    font-size: clamp(2.2rem, 4vw, 3.4rem);
+    font-weight: 750;
+}
+
+.login-appearance {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.5rem;
+}
+
+.poster-login-protection {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+    padding: clamp(1rem, 2vw, 1.35rem);
+    border: 1px solid var(--border);
+    border-radius: 1.65rem;
+    gap: 0.9rem;
+}
+
+.poster-login-protection [data-slot="card-header"] {
+    gap: 0.45rem;
+}
+
+.poster-login-protection [data-slot="card-title"] {
+    font-family: var(--poster-display, inherit);
+    font-size: 1.35rem;
+    font-weight: 720;
+}
+
+.auth-card__test-notice.login-notice {
+    background: color-mix(in srgb, var(--warning) 9%, var(--surface));
+    text-align: left;
+}
+
+.poster-profiles {
+    width: 100%;
+    gap: 0.6rem;
+}
+
+.poster-profile {
+    display: flex;
+    width: 100%;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-panel);
+    background: var(--surface);
+}
+
+.poster-profile[data-selected="true"] {
+    border-color: var(--accent);
+    background: var(--accent-subtle);
+}
+
+.poster-profile__content {
+    display: grid;
+    width: 100%;
+    min-height: 4.65rem;
+    grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+    gap: 0.85rem;
+    align-items: center;
+    padding: 0.7rem 0.85rem;
+}
+
+.poster-profile__text {
+    display: grid;
+    gap: 0.15rem;
+    color: var(--muted);
+    font-size: 0.88rem;
+    line-height: 1.4;
+}
+
+.poster-profile__text strong {
+    color: var(--foreground);
+    font-family: var(--poster-display, inherit);
+    font-size: 1.14rem;
+}
+
+@media (width < 45rem) {
+    .poster-login-layout {
+        max-width: 29rem;
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .poster-login-protection {
+        grid-column: auto;
+        grid-row: auto;
+    }
+
+    .auth-screen.auth-screen--tower {
+        justify-items: center;
+    }
+}
+
+.poster-profile-start {
+    width: min(100%, 41rem);
+    margin: clamp(0.75rem, 5vh, 3rem) auto;
+    border-radius: var(--radius-panel);
+}
+
+.poster-settings-popover {
+    width: min(44rem, calc(100vw - 1.5rem));
+    max-height: min(40rem, calc(100dvh - 2rem));
+    overflow-y: auto;
+    overscroll-behavior: contain;
+}
+
+.poster-profiles--columns {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    align-items: stretch;
+}
+
+.poster-profiles--columns .poster-profile__content {
+    grid-template-columns: auto minmax(0, 1fr);
+    grid-template-areas: "portrait portrait" "radio text";
+    gap: 0.6rem;
+    align-items: start;
+    align-content: start;
+    padding: 0.5rem;
+}
+
+.poster-profiles--columns .poster-profile__text {
+    grid-area: text;
+}
+
+.poster-profiles--columns .poster-profile__portrait {
+    grid-area: portrait;
+}
+
+.poster-profiles--columns [data-slot="radio-control"] {
+    grid-area: radio;
+    margin-block-start: 0.15rem;
+}
+
+.poster-profile__portrait {
+    position: relative;
+    display: block;
+    overflow: hidden;
+    aspect-ratio: 1;
+    border-radius: var(--radius);
+    background: var(--surface-secondary);
+    isolation: isolate;
+}
+
+.poster-profile__portrait img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+}
+
+@media (width < 43rem) {
+    .poster-profiles--columns {
+        grid-template-columns: minmax(0, 1fr);
+    }
+
+    .poster-profiles--columns .poster-profile__content {
+        grid-template-columns: 4.5rem minmax(0, 1fr) auto;
+        grid-template-areas: "portrait text radio";
+        align-items: center;
+    }
+}
+
+.poster-profile [data-slot="radio-control"] {
+    border: 1px solid var(--border);
+}
+
+.poster-profile[data-selected="true"] [data-slot="radio-control"] {
+    border-color: var(--accent);
+}

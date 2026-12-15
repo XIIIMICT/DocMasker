@@ -6,11 +6,13 @@ import { useState } from "react";
 import type { ProfileChoice } from "@/features/masking-profiles/model";
 import { BatchPreview } from "@/features/masking/batch-preview";
 import { DocxReviewWorkspace } from "@/features/masking/docx-review-workspace";
+import { TextFileReview } from "@/features/masking/text-file-review";
 import { ACCEPTED_EXTENSIONS, DOCX_MIME, fileKind, XLSX_MIME } from "@/features/masking/types";
 import { useMaskerWorkflow } from "@/features/masking/use-masker-workflow";
 import { XlsxReviewWorkspace } from "@/features/masking/xlsx-review-workspace";
 import { BatchWorkspace } from "@/features/office/batch-workspace";
 import { ConfirmedDocument } from "@/features/office/confirmed-document";
+import { OfficeProgress } from "@/features/office/office-progress";
 import { SessionDocuments, type CurrentPdf } from "@/features/office/session-documents";
 import { useOfficeFeatures } from "@/features/office/use-features";
 import { PdfEntry, type PdfDestination } from "@/features/pdf-ocr/entry";
@@ -21,6 +23,8 @@ import {
     type PdfImportContext,
 } from "@/features/pdf-to-docx/pdf-to-docx-workspace";
 import type { Profile } from "@/features/protection/download";
+import { clearProfileIntent } from "@/features/protection/profile-intent";
+import { ProfileStart, useProfileStart } from "@/features/protection/profile-start";
 import { ProtectionSettings } from "@/features/protection/settings";
 import { StrictOffice } from "@/features/protection/strict";
 import { Brand } from "@/shared/ui/brand";
@@ -31,10 +35,12 @@ import { Scan as Page } from "@/shared/ui/icons";
 import { PaletteChooser } from "@/shared/ui/palette-provider";
 import {
     DemaskInputPane,
+    MaskDownloadActions,
     MaskInputPane,
     MaskResultPane,
     UnmaskResultPane,
 } from "@/shared/ui/panes";
+import { PosterAppearance } from "@/shared/ui/poster-appearance";
 import { useSecret } from "@/shared/ui/secret-provider";
 import { SecretSnow } from "@/shared/ui/secret-snow";
 import { SupportButton } from "@/shared/ui/support-button";
@@ -72,10 +78,13 @@ function ConfirmedSource({
 
 export function MaskerPage({ supportMail }: { supportMail: string }) {
     const secret = useSecret();
-    const [protection, setProtection] = useState<Profile>("basic");
     const w = useMaskerWorkflow();
-    const isolated = protection !== "basic";
     const officeFeatures = useOfficeFeatures();
+    const profileStart = useProfileStart(officeFeatures);
+    const { protection } = profileStart;
+    const profileRequired = profileStart.pending || profileStart.required;
+    const [isolatedFileActive, setIsolatedFileActive] = useState(false);
+    const isolated = protection !== "basic";
     const officeEnabled = officeFeatures.confirmation && officeFeatures.original_recovery;
     const [currentPdf, setCurrentPdf] = useState<CurrentPdf | null>(null);
     const [documents, setDocuments] = useState<{ id?: string; review?: string } | null>(null);
@@ -129,6 +138,11 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
     const pdfShown = w.inMaskMode && shownFormat === "pdf";
     const batchShown = w.inMaskMode && shownFormat === "batch";
     const inReview = reviewActive || xlsxActive || pdfActive || confirmedActive;
+    const textFileActive = w.inMaskMode && shownFormat === "office" && w.textFileName !== null;
+    const textReview = textFileActive && w.correctionBaseline !== null;
+
+    const pendingText =
+        w.corrections?.filter((item) => !(item.id in w.textReviewDecisions)).length ?? 0;
 
     return (
         <div
@@ -148,17 +162,18 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                 <WelcomeGuide />
                 <ProtectionSettings
                     profile={protection}
-                    setProfile={setProtection}
+                    setProfile={profileStart.confirm}
+                    awaitingProfile={profileRequired}
                     enhancedAvailable={!!officeFeatures.enhanced}
-                    strictAvailable={
-                        !!officeFeatures.strict &&
-                        w.inMaskMode &&
-                        !inReview &&
-                        !w.maskingFile &&
-                        !pdfFile &&
-                        !batchShown
+                    strictAvailable={!!officeFeatures.strict}
+                    locked={
+                        profileRequired ||
+                        isolatedFileActive ||
+                        textFileActive ||
+                        w.busy ||
+                        w.activeJob !== null ||
+                        (!isolated && (inReview || !!w.maskingFile || !!pdfFile || batchShown))
                     }
-                    locked={!isolated && (inReview || !!w.maskingFile || !!pdfFile || batchShown)}
                 />
                 {!isolated && !inReview && !documentsShown ? (
                     <Tabs
@@ -274,7 +289,8 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                     ) : null}
                     <PaletteChooser />
                     <ThemeSwitcher />
-                    <form action="/api/auth/logout" method="post">
+                    <PosterAppearance compact />
+                    <form action="/api/auth/logout" method="post" onSubmit={clearProfileIntent}>
                         <button className="auth-signout" type="submit">
                             Выйти
                         </button>
@@ -329,11 +345,26 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                     )}
                 </main>
             )}
-            {isolated ? (
+            {profileRequired && !documentsShown && (
+                <main className="masker-body overflow-auto">
+                    <ProfileStart
+                        intent={profileStart.intent}
+                        available={profileStart.available}
+                        pending={profileStart.pending}
+                        onConfirm={profileStart.confirm}
+                    />
+                </main>
+            )}
+            {isolated && !profileRequired ? (
                 <main
                     className="masker-body overflow-auto"
-                    style={w.inMaskMode ? undefined : { display: "none" }}
+                    style={w.inMaskMode && !textFileActive ? undefined : { display: "none" }}
                 >
+                    {w.error && !textFileActive && w.inMaskMode && (
+                        <p className="text-danger" role="alert">
+                            {w.error}
+                        </p>
+                    )}
                     <StrictOffice
                         key={protection}
                         profile={protection}
@@ -348,10 +379,15 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                         onReady={openDocuments}
                         onOfficeReview={openOfficeReview}
                         onSessionPdf={setCurrentPdf}
+                        onFileActiveChange={setIsolatedFileActive}
+                        onTextFile={(file) => {
+                            setDocumentFormat("office");
+                            void w.loadTextMaskingFile(file, protection);
+                        }}
                     />
                 </main>
             ) : null}
-            {(!isolated || !w.inMaskMode) && (
+            {!profileRequired && (!isolated || !w.inMaskMode || textFileActive) && (
                 <main className={`masker-body${inReview ? " masker-body--review" : ""}`}>
                     {xlsxFile ? (
                         <div
@@ -527,7 +563,46 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                 : "contents"
                         }
                     >
-                        <div className="editor-grid">
+                        {textFileActive && (
+                            <header className="bg-surface flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl p-3">
+                                <div>
+                                    <h1 className="text-xl font-semibold [overflow-wrap:anywhere]">
+                                        {w.textFileName}.txt
+                                    </h1>
+                                    <p className="text-muted text-sm">
+                                        TXT ·{" "}
+                                        {
+                                            {
+                                                basic: "Базовый",
+                                                enhanced: "Повышенный",
+                                                strict: "Строгий",
+                                            }[protection]
+                                        }{" "}
+                                        профиль
+                                    </p>
+                                </div>
+                                {textReview && (
+                                    <Button variant="tertiary" onPress={chooseAnotherFile}>
+                                        Выбрать другой файл
+                                    </Button>
+                                )}
+                            </header>
+                        )}
+                        {textFileActive && (textReview || w.busy || w.error) && (
+                            <OfficeProgress
+                                status={
+                                    w.error
+                                        ? "error"
+                                        : w.textReviewConfirmed
+                                          ? "confirmed"
+                                          : textReview
+                                            ? "ready"
+                                            : "processing"
+                                }
+                                remaining={pendingText}
+                            />
+                        )}
+                        <div className={textReview ? "editor-grid overflow-auto" : "editor-grid"}>
                             {w.inMaskMode ? (
                                 inReview ? null : (
                                     <MaskInputPane
@@ -540,13 +615,18 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                         jobStatus={w.jobStatus}
                                         maskEnabled={w.maskEnabled}
                                         activeJob={w.activeJob !== null}
-                                        drag={w.drag}
+                                        drag={isolated || textReview ? undefined : w.drag}
                                         corrections={w.corrections}
                                         keys={w.keys}
                                         onTextChange={w.onTextChange}
                                         onSelectionChange={w.onInputSelect}
-                                        onFileActionPress={w.onMaskFileActionPress}
-                                        onMask={w.handleMask}
+                                        onFileActionPress={
+                                            isolated ? chooseAnotherFile : w.onMaskFileActionPress
+                                        }
+                                        onMask={() => w.handleMask(protection)}
+                                        textFileName={textFileActive ? w.textFileName : null}
+                                        isolatedText={isolated}
+                                        reviewingText={textReview}
                                     />
                                 )
                             ) : (
@@ -586,39 +666,53 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                             <div className="editor-pane">
                                 {w.inMaskMode ? (
                                     inReview ? null : (
-                                        <MaskResultPane
-                                            error={w.error}
-                                            resultTab={w.resultTab}
-                                            onResultTabChange={(key) =>
-                                                w.update({ resultTab: key })
-                                            }
-                                            stats={w.stats}
-                                            keys={w.keys}
-                                            maskedNothing={w.maskedNothing}
-                                            showResultPreview={w.showResultPreview}
-                                            maskedFile={w.maskedFile}
-                                            inFileMode={w.inFileMode}
-                                            input={w.input}
-                                            result={w.result}
-                                            resultTextRef={w.resultTextRef}
-                                            maskedDocRef={w.maskedDocRef}
-                                            canDownloadResult={w.canDownloadResult}
-                                            canDownloadKeys={w.canDownloadKeys}
-                                            corrections={w.corrections}
-                                            selectedEntityId={w.selectedEntityId}
-                                            selection={w.selection}
-                                            canResetCorrections={w.correctionBaseline !== null}
-                                            onSelectEntity={w.onSelectEntity}
-                                            onChangeEntityLabel={w.onChangeEntityLabel}
-                                            onRemoveEntity={w.onRemoveEntity}
-                                            onApplySelection={w.onApplySelection}
-                                            onChangeRange={w.onChangeRange}
-                                            onAddEntity={w.onAddEntity}
-                                            onResetCorrections={w.onResetCorrections}
-                                            onDownloadResult={w.downloadResult}
-                                            onDownloadKeys={w.downloadKeys}
-                                            onDownloadArchive={w.downloadMaskArchive}
-                                        />
+                                        <>
+                                            {textReview && (
+                                                <div hidden={w.textReviewConfirmed}>
+                                                    <TextFileReview review={w} />
+                                                </div>
+                                            )}
+                                            {(!textReview || w.textReviewConfirmed) && (
+                                                <MaskResultPane
+                                                    error={w.error}
+                                                    resultTab={w.resultTab}
+                                                    onResultTabChange={(key) =>
+                                                        w.update({ resultTab: key })
+                                                    }
+                                                    stats={w.stats}
+                                                    keys={w.keys}
+                                                    maskedNothing={w.maskedNothing}
+                                                    showResultPreview={w.showResultPreview}
+                                                    maskedFile={w.maskedFile}
+                                                    inFileMode={w.inFileMode}
+                                                    input={w.input}
+                                                    result={w.result}
+                                                    resultTextRef={w.resultTextRef}
+                                                    maskedDocRef={w.maskedDocRef}
+                                                    canDownloadResult={w.canDownloadResult}
+                                                    canDownloadKeys={w.canDownloadKeys}
+                                                    corrections={
+                                                        textFileActive ? null : w.corrections
+                                                    }
+                                                    selectedEntityId={w.selectedEntityId}
+                                                    selection={w.selection}
+                                                    canResetCorrections={
+                                                        w.correctionBaseline !== null
+                                                    }
+                                                    onSelectEntity={w.onSelectEntity}
+                                                    onChangeEntityLabel={w.onChangeEntityLabel}
+                                                    onRemoveEntity={w.onRemoveEntity}
+                                                    onApplySelection={w.onApplySelection}
+                                                    onChangeRange={w.onChangeRange}
+                                                    onAddEntity={w.onAddEntity}
+                                                    onResetCorrections={w.onResetCorrections}
+                                                    onDownloadResult={w.downloadResult}
+                                                    onDownloadKeys={w.downloadKeys}
+                                                    onDownloadArchive={w.downloadMaskArchive}
+                                                    showDownloads={!textReview}
+                                                />
+                                            )}
+                                        </>
                                     )
                                 ) : w.recoveryDraft.recoveryFormat === "pdf" ? (
                                     w.error ? (
@@ -673,6 +767,44 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                 </div>
                             </div>
                         </div>
+                        {textReview && (
+                            <footer className="bg-surface relative z-10 flex shrink-0 flex-wrap items-center justify-between gap-3 rounded-xl p-3">
+                                {w.textReviewConfirmed ? (
+                                    <>
+                                        <Button
+                                            variant="tertiary"
+                                            onPress={() => w.update({ textReviewConfirmed: false })}
+                                        >
+                                            Вернуться к рецензии
+                                        </Button>
+                                        {w.canDownloadResult && (
+                                            <MaskDownloadActions
+                                                compact
+                                                canDownloadResult={w.canDownloadResult}
+                                                canDownloadKeys={w.canDownloadKeys}
+                                                onDownloadResult={w.downloadResult}
+                                                onDownloadKeys={w.downloadKeys}
+                                                onDownloadArchive={w.downloadMaskArchive}
+                                            />
+                                        )}
+                                    </>
+                                ) : (
+                                    <>
+                                        <p className="text-muted text-sm" role="status">
+                                            {pendingText
+                                                ? "Примите или отклоните оставшиеся предложения."
+                                                : "Все предложения проверены. Подтвердите документ, чтобы скачать результат."}
+                                        </p>
+                                        <Button
+                                            isDisabled={pendingText > 0}
+                                            onPress={w.confirmTextReview}
+                                        >
+                                            Подтвердить документ
+                                        </Button>
+                                    </>
+                                )}
+                            </footer>
+                        )}
                     </div>
 
                     <input
@@ -690,7 +822,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                 : "Документ и YAML или ZIP-комплект"
                         }
                         hidden
-                        onChange={w.onFileSelected}
+                        onChange={w.inMaskMode && isolated ? undefined : w.onFileSelected}
                     />
                 </main>
             )}

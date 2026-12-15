@@ -121,8 +121,9 @@ export async function downloadOffice(
     filename: string,
     init?: RequestInit,
     minimum?: Profile,
+    encryptZip = false,
 ) {
-    const saveArtifact = beginDownload(minimum);
+    const saveArtifact = beginDownload(minimum, encryptZip);
     const response = await fetch(`/api/office/${path}`, { ...init, cache: "no-store" });
     if (!response.ok) {
         const error = await response.json();

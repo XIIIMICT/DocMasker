@@ -21,7 +21,7 @@ export type CurrentPdf = {
     details?: ReactNode;
     download?: () => void;
     downloadKeys?: () => Promise<void>;
-    downloadArchive?: () => Promise<void>;
+    downloadArchive?: (encryptZip?: boolean) => Promise<void>;
 };
 
 function remaining(expires: string, now: number) {
@@ -548,12 +548,13 @@ function OfficeResult({ row, onReview }: { row: OfficeDocument; onReview: () => 
             keys={() =>
                 downloadOffice(`${path}/keys`, "keys.yaml", undefined, row.download_profile)
             }
-            archive={() =>
+            archive={(encryptZip) =>
                 downloadOffice(
                     `${path}/archive`,
                     "document-and-keys.zip",
                     undefined,
                     row.download_profile,
+                    encryptZip,
                 )
             }
             extra={
@@ -657,7 +658,7 @@ function ResultCard({
     send: () => void | Promise<void>;
     print: () => void | Promise<void>;
     keys?: () => Promise<void>;
-    archive?: () => Promise<void>;
+    archive?: (encryptZip?: boolean) => Promise<void>;
     extra?: ReactNode;
     downloadLabel: string;
     printLabel?: string;
@@ -713,13 +714,22 @@ function ResultCard({
                                 </Button>
                             )}
                             {archive && (
-                                <Button
-                                    variant="secondary"
-                                    isDisabled={busy}
-                                    onPress={() => void run(archive)}
-                                >
-                                    Скачать ZIP-комплект
-                                </Button>
+                                <>
+                                    <Button
+                                        variant="secondary"
+                                        isDisabled={busy}
+                                        onPress={() => void run(() => archive())}
+                                    >
+                                        Скачать ZIP-комплект
+                                    </Button>
+                                    <Button
+                                        variant="secondary"
+                                        isDisabled={busy}
+                                        onPress={() => void run(() => archive(true))}
+                                    >
+                                        Скачать ZIP с паролем
+                                    </Button>
+                                </>
                             )}
                         </div>
                     </div>

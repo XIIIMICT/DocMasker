@@ -27,7 +27,12 @@ import {
     type DocxReviewProposal,
     type ModeState,
 } from "@/features/masking/types";
-import { downloadArtifact as downloadBlob, type Profile } from "@/features/protection/download";
+import {
+    beginDownload,
+    downloadArtifact as downloadBlob,
+    reportFailure,
+    type Profile,
+} from "@/features/protection/download";
 import {
     applyReviewDecisions,
     createReviewSession,
@@ -361,7 +366,7 @@ export function useMaskerWorkflow() {
     const hasFile = selectedFile !== null;
     // Exactly one input mode is active; a selected DOCX takes precedence.
     const inFileMode = hasFile;
-    const maskEnabled = !busy && (hasText || hasFile);
+    const maskEnabled = !busy && !state.selectingFiles && (hasText || hasFile);
     // Demasking needs both an input (text or DOCX) and valid keys. The keys are
     // validated on the client so an invalid file never reaches the backend; the
     // editor is marked invalid while non-empty and malformed.
@@ -408,9 +413,13 @@ export function useMaskerWorkflow() {
     // keys tab / downloads stay disabled.
     const maskedNothing = error === null && stats !== null && stats.total === 0;
     // The result tab holds the masked artifact once a run has produced one.
+    const canDeliverText = textBaseName === null || state.textReviewConfirmed;
     const canDownloadResult =
-        error === null && !maskedNothing && (inFileMode ? maskedFile !== null : result.length > 0);
-    const canDownloadKeys = error === null && keys.length > 0;
+        canDeliverText &&
+        error === null &&
+        !maskedNothing &&
+        (inFileMode ? maskedFile !== null : result.length > 0);
+    const canDownloadKeys = canDeliverText && error === null && keys.length > 0;
     // The demasking result can be downloaded once a run produced one.
     const canDownloadRestored = error === null && (restoredFile !== null || restored.length > 0);
 
@@ -430,6 +439,8 @@ export function useMaskerWorkflow() {
             restoredFile: null,
             demaskUnused: null,
             corrections: null,
+            textReviewDecisions: {},
+            textReviewConfirmed: false,
             correctionBaseline: null,
             selectedEntityId: null,
             selection: null,
@@ -790,23 +801,49 @@ export function useMaskerWorkflow() {
             });
             return;
         }
-        // `.txt`: read its contents into the editable input TextArea (it is not
-        // shown as a file — it is just the input text).
+        await loadTextMaskingFile(file);
+    }
+
+    async function loadTextMaskingFile(file: File, profile: Profile = "basic") {
+        const epoch = ++admissionEpoch.current.mask;
+        setStateByMode((current) => ({
+            ...current,
+            mask: { ...current.mask, selectingFiles: true, error: null },
+        }));
+        let error = "Не удалось прочитать текстовый файл.";
         try {
-            const text = await file.text();
+            if (profile !== "basic" && file.size > 1024 ** 2) {
+                error = "TXT больше 1 МиБ.";
+                throw new Error(error);
+            }
+            const bytes = await file.arrayBuffer();
+            error = "Не удалось прочитать TXT. Сохраните файл в UTF-8.";
+            const text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+            if (epoch !== admissionEpoch.current.mask) return;
             docxReviewEpoch.current += 1;
             docxAnalysisRequest.current?.abort();
             docxReviewSession.current = null;
             setDocxReviewSessionId(null);
-            resetResult();
-            update({
-                selectedFile: null,
-                docxReview: null,
-                textBaseName: file.name.replace(/\.txt$/i, ""),
-                input: text,
-            });
+            dragDepth.current = 0;
+            setStateByMode((current) => ({
+                ...current,
+                mask: {
+                    ...emptyModeState(),
+                    input: text,
+                    textBaseName: file.name.replace(/\.txt$/i, ""),
+                },
+            }));
         } catch {
-            update({ error: "Не удалось прочитать текстовый файл." });
+            if (epoch !== admissionEpoch.current.mask) return;
+            setStateByMode((current) => ({
+                ...current,
+                mask: {
+                    ...current.mask,
+                    selectingFiles: false,
+                    dragging: false,
+                    error,
+                },
+            }));
         }
     }
 
@@ -841,10 +878,12 @@ export function useMaskerWorkflow() {
         void applyFiles(Array.from(event.dataTransfer.files));
     }
 
-    async function handleMask() {
-        if (busy) return;
+    async function handleMask(profile: Profile = "basic") {
+        if (busy || state.selectingFiles) return;
         update({ error: null });
         if (!hasText && !hasFile) return;
+
+        if (profile !== "basic" && (hasFile || textBaseName === null)) return;
 
         if (hasFile) {
             if (selectedFile && fileKind(selectedFile) === "xlsx") {
@@ -897,7 +936,7 @@ export function useMaskerWorkflow() {
                 await startDocxReview();
             }
         } else {
-            await handleTextMask();
+            await handleTextMask(profile);
         }
     }
 
@@ -1184,6 +1223,7 @@ export function useMaskerWorkflow() {
     }
 
     function onReviewExit() {
+        admissionEpoch.current.mask += 1;
         docxReviewEpoch.current += 1;
         docxAnalysisRequest.current?.abort();
         setStateByMode((current) => ({ ...current, mask: emptyModeState() }));
@@ -1659,14 +1699,37 @@ export function useMaskerWorkflow() {
         downloadBlob(maskedFile.result, maskedFile.resultName);
     }
 
-    async function handleTextMask() {
-        update({ busy: true, jobStatus: null });
+    async function handleTextMask(profile: Profile) {
+        update({
+            busy: true,
+            jobStatus: null,
+            textReviewConfirmed: false,
+            textReviewDecisions: {},
+            ...(textBaseName !== null
+                ? {
+                      correctionBaseline: null,
+                      corrections: null,
+                      result: "",
+                      keys: "",
+                      stats: null,
+                  }
+                : {}),
+        });
         try {
-            const response = await fetch("/api/mask", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ text: input }),
-            });
+            const response = await fetch(
+                profile === "basic" ? "/api/mask" : "/api/office/strict-text",
+                {
+                    method: "POST",
+                    headers:
+                        profile === "basic"
+                            ? { "Content-Type": "application/json" }
+                            : {
+                                  "Content-Type": "application/octet-stream",
+                                  "X-Processing-Profile": profile,
+                              },
+                    body: profile === "basic" ? JSON.stringify({ text: input }) : input,
+                },
+            );
             if (!response.ok) {
                 throw new Error(await readErrorDetail(response));
             }
@@ -1683,12 +1746,23 @@ export function useMaskerWorkflow() {
                 data = (await response.json()) as MaskResponse;
             }
             const stats = statsFromAggregate(data.stats);
+            const entities = deriveEntities(input, data.text, data.keys);
+            if (
+                textBaseName !== null &&
+                (entities === null ||
+                    entities.length !== data.stats.total ||
+                    remask(input, entities).result !== data.text)
+            ) {
+                throw new Error(
+                    "Не удалось сверить фрагменты с исходным TXT. Выгрузка недоступна.",
+                );
+            }
             update({
                 result: data.text,
                 keys: data.keys,
                 stats,
                 correctionBaseline: { result: data.text, keys: data.keys, stats },
-                corrections: deriveEntities(input, data.text, data.keys),
+                corrections: entities,
                 selectedEntityId: null,
                 selection: null,
             });
@@ -1708,6 +1782,36 @@ export function useMaskerWorkflow() {
         } finally {
             finish();
         }
+    }
+
+    function decideTextOccurrences(ids: string[], accepted: boolean | null) {
+        const decisions = { ...state.textReviewDecisions };
+        for (const id of ids) {
+            if (accepted === null) delete decisions[id];
+            else decisions[id] = accepted;
+        }
+        update({ textReviewDecisions: decisions, textReviewConfirmed: false });
+    }
+
+    function confirmTextReview() {
+        if (
+            textBaseName === null ||
+            !corrections ||
+            !correctionBaseline ||
+            corrections.some((item) => !(item.id in state.textReviewDecisions))
+        )
+            return;
+        const accepted = corrections.filter((item) => state.textReviewDecisions[item.id]);
+        const outcome = remask(input, accepted);
+        if (outcome.stats.total !== accepted.length) {
+            update({ error: "Не удалось сверить выбранные маски. Выгрузка недоступна." });
+            return;
+        }
+        update({
+            ...outcome,
+            keys: accepted.length ? outcome.keys : "",
+            textReviewConfirmed: true,
+        });
     }
 
     async function handleUnmask(protection: Profile = "basic") {
@@ -1905,6 +2009,7 @@ export function useMaskerWorkflow() {
 
     /** Download the masked artifact, whichever mode produced it. */
     function downloadResult() {
+        if (textBaseName !== null && !state.textReviewConfirmed) return;
         if (inFileMode) {
             downloadMaskedFile();
         } else {
@@ -1928,6 +2033,7 @@ export function useMaskerWorkflow() {
 
     /** Keys download: in file mode the name comes from the archive, else derived. */
     function downloadKeys() {
+        if (textBaseName !== null && !state.textReviewConfirmed) return;
         if (keys.length === 0) return;
         if (maskedFile) {
             downloadBlob(maskedFile.keys, maskedFile.keysName);
@@ -1940,7 +2046,7 @@ export function useMaskerWorkflow() {
         );
     }
 
-    async function downloadMaskArchive() {
+    async function downloadMaskArchive(encryptZip = false) {
         if (!canDownloadResult || !canDownloadKeys) return;
         const base = textBaseName ?? "текст";
         const bundle = maskedFile
@@ -1953,6 +2059,7 @@ export function useMaskerWorkflow() {
                   keys: new Blob([keys], { type: "application/yaml;charset=utf-8" }),
                   keysName: `${base} (ключи демаскировки).yaml`,
               };
+        const save = beginDownload("basic", encryptZip);
         try {
             const archive = await createMaskedDownloadArchive(bundle);
             const documentBase =
@@ -1960,7 +2067,7 @@ export function useMaskerWorkflow() {
                     .split(/[\\/]/)
                     .at(-1)
                     ?.replace(/\.[^.]+$/, "") || "замаскированный документ";
-            downloadBlob(archive, `${documentBase} (документ и ключи).zip`);
+            void save(archive, `${documentBase} (документ и ключи).zip`).catch(reportFailure);
         } catch {
             update(
                 { error: "Не удалось подготовить архив для скачивания." },
@@ -2010,6 +2117,12 @@ export function useMaskerWorkflow() {
 
     return {
         mode,
+        loadTextMaskingFile,
+        textFileName: stateByMode.mask.textBaseName,
+        textReviewConfirmed: state.textReviewConfirmed,
+        textReviewDecisions: state.textReviewDecisions,
+        decideTextOccurrences,
+        confirmTextReview,
         importMaskingFile,
         inMaskMode,
         onModeChange,

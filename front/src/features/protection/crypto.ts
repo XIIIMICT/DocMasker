@@ -47,10 +47,20 @@ async function derive(password: string, salt: Uint8Array) {
         bytes.fill(0);
     }
 }
-export function generatePassword() {
-    return encode(crypto.getRandomValues(new Uint8Array(18)))
-        .replaceAll("+", "-")
-        .replaceAll("/", "_");
+export function generatePassword(length: 16 | 24 | 32 = 24, symbols = false) {
+    const alphabet =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789" +
+        (symbols ? "!@#$%&*+-_=?" : "");
+    const limit = 256 - (256 % alphabet.length);
+    let password = "";
+    while (password.length < length) {
+        for (const byte of crypto.getRandomValues(new Uint8Array(length))) {
+            if (byte >= limit) continue;
+            password += alphabet[byte % alphabet.length];
+            if (password.length === length) break;
+        }
+    }
+    return password;
 }
 export async function protectKeys(file: Blob, password: string) {
     if (!file.size || file.size > maxPlain || Array.from(password).length < 8) throw invalid();

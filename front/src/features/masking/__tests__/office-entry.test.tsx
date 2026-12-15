@@ -83,7 +83,7 @@ test("unreadable text upload leaves the valid draft intact", async () => {
     const hook = renderHook(useMaskerWorkflow);
     act(() => hook.result.current.update({ input: "valid draft", keys: "saved", result: "saved" }));
     const file = new File(["synthetic"], "broken.txt");
-    file.text = () => Promise.reject(new Error("synthetic failure"));
+    file.arrayBuffer = () => Promise.reject(new Error("synthetic failure"));
     await act(async () => choose(hook, file));
     expect(hook.result.current.input).toBe("valid draft");
     expect(hook.result.current.keys).toBe("saved");

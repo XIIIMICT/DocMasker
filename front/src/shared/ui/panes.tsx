@@ -540,6 +540,7 @@ export function MaskResultPane({
     onDownloadResult,
     onDownloadKeys,
     onDownloadArchive,
+    showDownloads = true,
 }: {
     error: string | null;
     resultTab: string;
@@ -569,7 +570,8 @@ export function MaskResultPane({
     onResetCorrections: () => void;
     onDownloadResult: () => void;
     onDownloadKeys: () => void;
-    onDownloadArchive: () => void;
+    onDownloadArchive: (encryptZip?: boolean) => void;
+    showDownloads?: boolean;
 }) {
     const [menu, setMenu] = useState<EntityMenuState | null>(null);
     return (
@@ -654,38 +656,78 @@ export function MaskResultPane({
                     onChangeRange={onChangeRange}
                 />
             ) : null}
-            <div className="editor-pane__actions">
-                <ButtonGroup fullWidth className="mask-result__downloads">
-                    <Button
-                        variant="primary"
-                        onPress={onDownloadResult}
-                        fullWidth
-                        {...disabledProps(!canDownloadResult)}
-                    >
-                        <Download aria-hidden="true" />
-                        Скачать замаскированный файл
-                    </Button>
-                    <Button
-                        variant="tertiary"
-                        onPress={onDownloadKeys}
-                        fullWidth
-                        {...disabledProps(!canDownloadKeys)}
-                    >
-                        <Key aria-hidden="true" />
-                        Скачать ключи восстановления (.yaml)
-                    </Button>
-                    <Button
-                        variant="secondary"
-                        onPress={onDownloadArchive}
-                        fullWidth
-                        {...disabledProps(!canDownloadResult || !canDownloadKeys)}
-                    >
-                        <Archive aria-hidden="true" />
-                        Скачать комплект (документ + YAML)
-                    </Button>
-                </ButtonGroup>
-            </div>
+            {showDownloads && (
+                <div className="editor-pane__actions">
+                    <MaskDownloadActions
+                        canDownloadResult={canDownloadResult}
+                        canDownloadKeys={canDownloadKeys}
+                        onDownloadResult={onDownloadResult}
+                        onDownloadKeys={onDownloadKeys}
+                        onDownloadArchive={onDownloadArchive}
+                    />
+                </div>
+            )}
         </>
+    );
+}
+
+export function MaskDownloadActions({
+    canDownloadResult,
+    canDownloadKeys,
+    onDownloadResult,
+    onDownloadKeys,
+    onDownloadArchive,
+    compact = false,
+}: {
+    canDownloadResult: boolean;
+    canDownloadKeys: boolean;
+    onDownloadResult: () => void;
+    onDownloadKeys: () => void;
+    onDownloadArchive: (encryptZip?: boolean) => void;
+    compact?: boolean;
+}) {
+    return (
+        <ButtonGroup
+            fullWidth={!compact}
+            className={compact ? "flex flex-wrap" : "mask-result__downloads"}
+        >
+            <Button
+                variant="primary"
+                onPress={onDownloadResult}
+                fullWidth={!compact}
+                {...disabledProps(!canDownloadResult)}
+            >
+                <Download aria-hidden="true" />
+                Скачать замаскированный файл
+            </Button>
+            <Button
+                variant="tertiary"
+                onPress={onDownloadKeys}
+                fullWidth={!compact}
+                {...disabledProps(!canDownloadKeys)}
+            >
+                <Key aria-hidden="true" />
+                Скачать ключи восстановления (.yaml)
+            </Button>
+            <Button
+                variant="secondary"
+                onPress={() => onDownloadArchive()}
+                fullWidth={!compact}
+                {...disabledProps(!canDownloadResult || !canDownloadKeys)}
+            >
+                <Archive aria-hidden="true" />
+                Скачать комплект (документ + YAML)
+            </Button>
+            <Button
+                variant="secondary"
+                onPress={() => onDownloadArchive(true)}
+                fullWidth={!compact}
+                {...disabledProps(!canDownloadResult || !canDownloadKeys)}
+            >
+                <Archive aria-hidden="true" />
+                Скачать ZIP с паролем
+            </Button>
+        </ButtonGroup>
     );
 }
 
@@ -974,6 +1016,9 @@ export function MaskInputPane({
     onSelectionChange,
     onFileActionPress,
     onMask,
+    textFileName,
+    isolatedText = false,
+    reviewingText = false,
 }: {
     input: string;
     inputTextRef: RefObject<HTMLTextAreaElement | null>;
@@ -984,15 +1029,18 @@ export function MaskInputPane({
     jobStatus?: JobStatus | null;
     maskEnabled: boolean;
     activeJob: boolean;
-    drag: DragHandlers;
+    drag?: DragHandlers;
     corrections: MaskedEntity[] | null;
     keys: string;
     onTextChange: (value: string) => void;
     onSelectionChange: (start: number, end: number) => void;
     onFileActionPress: () => void;
     onMask: () => void;
+    textFileName?: string | null;
+    isolatedText?: boolean;
+    reviewingText?: boolean;
 }) {
-    const { dragging, onDrop, onDragOver, ...dragHandlers } = drag;
+    const { dragging = false, onDrop, onDragOver, ...dragHandlers } = drag ?? {};
     const mirrorRef = useRef<HTMLDivElement>(null);
     const mirror = useMemo(() => {
         if (corrections === null || corrections.length === 0) return null;
@@ -1021,19 +1069,28 @@ export function MaskInputPane({
         >
             <div className="editor-pane__label editor-pane__label--mask-input">
                 <span>
-                    {inFileMode && selectedFile ? selectedFile.name : "Данные для маскировки"}
+                    {reviewingText
+                        ? "Оригинал с пометками"
+                        : inFileMode && selectedFile
+                          ? selectedFile.name
+                          : "Данные для маскировки"}
                 </span>
             </div>
-            <UploadDropzone
-                label="Перетащите документ сюда"
-                description={`Один Word (.docx), Excel (.xlsx) или TXT · до 25 МиБ${RTF_IMPORT ? ". RTF: на выходе DOCX" : ""}${XLSM_IMPORT ? ". XLSM: на выходе XLSX без VBA" : ""}`}
-                buttonLabel="Выбрать файл"
-                onChoose={onFileActionPress}
-                dragging={dragging}
-                disabled={busy || inFileMode}
-                idle={!input}
-                files={selectedFile ? [selectedFile] : []}
-            />
+            {!isolatedText && !reviewingText && (
+                <UploadDropzone
+                    label="Перетащите документ сюда"
+                    description={`Один Word (.docx), Excel (.xlsx) или TXT · до 25 МиБ${RTF_IMPORT ? ". RTF: на выходе DOCX" : ""}${XLSM_IMPORT ? ". XLSM: на выходе XLSX без VBA" : ""}`}
+                    buttonLabel="Выбрать файл"
+                    onChoose={onFileActionPress}
+                    dragging={dragging}
+                    disabled={busy || inFileMode}
+                    idle={!input}
+                    files={selectedFile ? [selectedFile] : []}
+                />
+            )}
+            {textFileName != null && !reviewingText && (
+                <p className="text-muted text-sm">{textFileName}.txt</p>
+            )}
             {inFileMode && selectedFile?.name.toLowerCase().endsWith(".xlsx") ? (
                 <DocPreviewShell
                     title={selectedFile.name}
@@ -1072,6 +1129,7 @@ export function MaskInputPane({
                         }}
                         rows={12}
                         disabled={busy || inFileMode}
+                        readOnly={reviewingText}
                     />
                 </div>
             ) : (
@@ -1089,6 +1147,7 @@ export function MaskInputPane({
                     }
                     rows={12}
                     disabled={busy || inFileMode}
+                    readOnly={reviewingText}
                 />
             )}
             {busy && (
@@ -1108,33 +1167,48 @@ export function MaskInputPane({
                     value={jobStatus?.progress || undefined}
                 />
             )}
-            <div className="editor-pane__actions">
-                <ButtonGroup fullWidth className="mask-input__actions">
-                    {activeJob || inFileMode ? (
+            {!reviewingText && (
+                <div className="editor-pane__actions">
+                    <ButtonGroup fullWidth className="mask-input__actions">
+                        {isolatedText && (
+                            <Button
+                                variant="tertiary"
+                                isDisabled={busy}
+                                onPress={onFileActionPress}
+                            >
+                                Выбрать другой файл
+                            </Button>
+                        )}
+                        {activeJob || inFileMode ? (
+                            <Button
+                                variant={activeJob ? "danger" : inFileMode ? "danger" : "tertiary"}
+                                isDisabled={busy && !activeJob}
+                                onPress={onFileActionPress}
+                                fullWidth
+                            >
+                                {activeJob
+                                    ? "Отменить задание"
+                                    : inFileMode
+                                      ? "Удалить файл"
+                                      : "Выбрать файл"}
+                            </Button>
+                        ) : null}
                         <Button
-                            variant={activeJob ? "danger" : inFileMode ? "danger" : "tertiary"}
-                            isDisabled={busy && !activeJob}
-                            onPress={onFileActionPress}
+                            variant="primary"
+                            onPress={onMask}
                             fullWidth
+                            aria-disabled={!maskEnabled}
+                            className={!maskEnabled ? "action-disabled" : undefined}
                         >
-                            {activeJob
-                                ? "Отменить задание"
-                                : inFileMode
-                                  ? "Удалить файл"
-                                  : "Выбрать файл"}
+                            {busy
+                                ? "Анализируем…"
+                                : textFileName != null
+                                  ? "Начать анализ"
+                                  : "Замаскировать"}
                         </Button>
-                    ) : null}
-                    <Button
-                        variant="primary"
-                        onPress={onMask}
-                        fullWidth
-                        aria-disabled={!maskEnabled}
-                        className={!maskEnabled ? "action-disabled" : undefined}
-                    >
-                        {busy ? "Маскируем…" : "Замаскировать"}
-                    </Button>
-                </ButtonGroup>
-            </div>
+                    </ButtonGroup>
+                </div>
+            )}
         </div>
     );
 }

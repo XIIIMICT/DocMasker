@@ -2186,11 +2186,12 @@ export function XlsxReviewWorkspace({
                                                 download.bundle.keysName,
                                             );
                                     }}
-                                    onDownloadArchive={() => {
+                                    onDownloadArchive={(encryptZip) => {
                                         if (download)
                                             downloadBlob(
                                                 download.archive,
                                                 file.name.replace(/\.xls[xm]$/i, " (комплект).zip"),
+                                                encryptZip,
                                             );
                                     }}
                                     onPrint={printResult}

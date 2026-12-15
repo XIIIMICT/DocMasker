@@ -18,6 +18,23 @@ import {
     type ProfileChoice,
 } from "./model";
 
+async function fetchCatalogue(format: DocumentFormat, signal: AbortSignal) {
+    for (const delay of [0, 400, 1200, 2400]) {
+        if (delay) await new Promise((resolve) => setTimeout(resolve, delay));
+        signal.throwIfAborted();
+        const response = await fetch(`/api/masking-profiles?format=${format}`, {
+            signal,
+            cache: "no-store",
+        }).catch((cause: unknown) => {
+            signal.throwIfAborted();
+            if (!(cause instanceof TypeError)) throw cause;
+            return null;
+        });
+        if (response && ![502, 503, 504].includes(response.status)) return response;
+    }
+    throw new Error("Не удалось загрузить профили маскирования.");
+}
+
 /** A full workflow screen, not an overlay and not a second detection pipeline. */
 export function ProfileScreen({
     fileName,
@@ -47,23 +64,26 @@ export function ProfileScreen({
     const [name, setName] = useState("");
     const [description, setDescription] = useState("");
     const [error, setError] = useState("");
+    const [catalogueError, setCatalogueError] = useState("");
+    const [catalogueAttempt, setCatalogueAttempt] = useState(0);
     const [busy, setBusy] = useState(false);
     const [deleteId, setDeleteId] = useState<string | null>(null);
     useEffect(() => {
         const abort = new AbortController();
-        void fetch(`/api/masking-profiles?format=${format}`, {
-            signal: abort.signal,
-            cache: "no-store",
-        })
+        void fetchCatalogue(format, abort.signal)
             .then(async (response) => {
-                if (!response.ok)
-                    throw new Error("Не удалось загрузить профили. Повторите попытку.");
-                return response.json() as Promise<ProfileCatalogue>;
-            })
-            .then((data) => {
-                setCatalogue(data);
+                if (!response.ok) {
+                    if (!abort.signal.aborted)
+                        setCatalogueError(
+                            response.status === 401
+                                ? "Сессия истекла. Войдите заново."
+                                : "Не удалось загрузить профили маскирования.",
+                        );
+                    return;
+                }
+                const data = (await response.json()) as ProfileCatalogue;
+                if (abort.signal.aborted) return;
                 const saved = readStore(localStorage, data.storage_scope);
-                setCustom(saved.profiles);
                 if (!initialChoice) {
                     const profile =
                         [...data.profiles, ...saved.profiles].find(
@@ -74,14 +94,17 @@ export function ProfileScreen({
                     setMine(!profile.builtin);
                     onDraft(next);
                 }
+                setCustom(saved.profiles);
+                setCatalogue(data);
             })
-            .catch((cause) => {
-                if (!abort.signal.aborted) setError(cause.message);
+            .catch(() => {
+                if (!abort.signal.aborted)
+                    setCatalogueError("Не удалось загрузить профили маскирования.");
             });
         return () => abort.abort();
         // Draft changes must not restart catalogue loading.
         // eslint-disable-next-line react-hooks/exhaustive-deps
-    }, [format]);
+    }, [format, catalogueAttempt]);
     function persist(profiles: Profile[], lastProfileId: string) {
         try {
             localStorage.setItem(
@@ -192,7 +215,29 @@ export function ProfileScreen({
                 </Chip>
             </div>
             {!catalogue || !choice ? (
-                <p role="status">Загружаем профили…</p>
+                catalogueError ? (
+                    <div className="flex flex-col gap-3">
+                        <p role="alert" className="text-danger text-sm">
+                            {catalogueError}
+                        </p>
+                        <div className="flex flex-wrap gap-2">
+                            <Button
+                                size="sm"
+                                onPress={() => {
+                                    setCatalogueError("");
+                                    setCatalogueAttempt((attempt) => attempt + 1);
+                                }}
+                            >
+                                Повторить загрузку профилей
+                            </Button>
+                            <Button size="sm" variant="tertiary" onPress={onBack}>
+                                Назад к документу
+                            </Button>
+                        </div>
+                    </div>
+                ) : (
+                    <p role="status">Загружаем профили…</p>
+                )
             ) : (
                 <>
                     <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">

@@ -226,6 +226,9 @@ export function BatchWorkspace({
             {batches.map((batch) => {
                 const files = batch.entries.filter((entry) => entry.document_id);
                 const ready = files.filter((entry) => entry.state === "confirmed").length;
+                const selectedEntries = batch.entries.filter(
+                    (entry) => entry.document_id && selected.includes(entry.document_id),
+                );
                 return (
                     <article key={batch.id} className="bg-surface space-y-3 rounded-xl p-3">
                         <h2 className="font-semibold">
@@ -327,24 +330,14 @@ export function BatchWorkspace({
                         </table>
                         <div className="flex flex-wrap gap-2">
                             <Button
-                                isDisabled={
-                                    busy ||
-                                    !batch.entries.some(
-                                        (entry) =>
-                                            entry.document_id &&
-                                            selected.includes(entry.document_id),
-                                    )
-                                }
+                                isDisabled={busy || !selectedEntries.length}
                                 onPress={() =>
                                     void perform(async () => {
                                         await officeRequest(
                                             `batches/${batch.id}/start`,
                                             jsonRequest({
-                                                documents: batch.entries.flatMap((entry) =>
-                                                    entry.document_id &&
-                                                    selected.includes(entry.document_id)
-                                                        ? [entry.document_id]
-                                                        : [],
+                                                documents: selectedEntries.map(
+                                                    (entry) => entry.document_id,
                                                 ),
                                             }),
                                         );
@@ -354,41 +347,36 @@ export function BatchWorkspace({
                             >
                                 Запустить выбранные
                             </Button>
-                            <Button
-                                isDisabled={
-                                    busy ||
-                                    !batch.entries.some(
-                                        (entry) =>
-                                            entry.document_id &&
-                                            selected.includes(entry.document_id),
-                                    ) ||
-                                    batch.entries.some(
-                                        (entry) =>
-                                            entry.document_id &&
-                                            selected.includes(entry.document_id) &&
-                                            entry.state !== "confirmed",
-                                    )
-                                }
-                                onPress={() =>
-                                    void perform(() =>
-                                        downloadOffice(
-                                            `batches/${batch.id}/package`,
-                                            "office-batch.zip",
-                                            jsonRequest({
-                                                documents: batch.entries.flatMap((entry) =>
-                                                    entry.document_id &&
-                                                    selected.includes(entry.document_id)
-                                                        ? [entry.document_id]
-                                                        : [],
-                                                ),
-                                            }),
-                                            batch.processing_policy?.profile,
-                                        ),
-                                    )
-                                }
-                            >
-                                Скачать пакет с ключами
-                            </Button>
+                            {[false, true].map((encryptZip) => (
+                                <Button
+                                    key={String(encryptZip)}
+                                    variant={encryptZip ? "secondary" : "primary"}
+                                    isDisabled={
+                                        busy ||
+                                        !selectedEntries.length ||
+                                        selectedEntries.some((entry) => entry.state !== "confirmed")
+                                    }
+                                    onPress={() =>
+                                        void perform(() =>
+                                            downloadOffice(
+                                                `batches/${batch.id}/package`,
+                                                "office-batch.zip",
+                                                jsonRequest({
+                                                    documents: selectedEntries.map(
+                                                        (entry) => entry.document_id,
+                                                    ),
+                                                }),
+                                                batch.processing_policy?.profile,
+                                                encryptZip,
+                                            ),
+                                        )
+                                    }
+                                >
+                                    {encryptZip
+                                        ? "Скачать ZIP с паролем"
+                                        : "Скачать пакет с ключами"}
+                                </Button>
+                            ))}
                             <Button
                                 variant="tertiary"
                                 isDisabled={busy}

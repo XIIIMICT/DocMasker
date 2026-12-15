@@ -27,7 +27,9 @@ export function AuthScreen({ children }: { children: ReactNode }) {
     }, []);
 
     return (
-        <main className={`auth-screen ${daylight ? "auth-screen--day" : "auth-screen--night"}`}>
+        <main
+            className={`auth-screen auth-screen--tower ${daylight ? "auth-screen--day" : "auth-screen--night"}`}
+        >
             {children}
         </main>
     );

@@ -25,7 +25,7 @@ export function ReviewResultActions({
     showingResult: boolean;
     onDownloadDocument: () => void;
     onDownloadKeys: () => void;
-    onDownloadArchive: () => void;
+    onDownloadArchive: (encryptZip?: boolean) => void;
     onPrint: () => void;
     onEmail: () => void;
 }) {
@@ -92,12 +92,25 @@ export function ReviewResultActions({
                     fullWidth
                     isDisabled={!ready || !hasArchive || checking}
                     className="review-result__download-card"
-                    onPress={() => void authorized(onDownloadArchive)}
+                    onPress={() => void authorized(() => onDownloadArchive())}
                 >
                     <Archive className="text-muted" aria-hidden="true" />
                     <span className="review-result__download-copy">
                         <strong>{format} + ключи в ZIP</strong>
                         <small className="text-muted text-xs">Оба файла вместе для хранения</small>
+                    </span>
+                </Button>
+                <Button
+                    variant="tertiary"
+                    fullWidth
+                    isDisabled={!ready || !hasArchive || checking}
+                    className="review-result__download-card"
+                    onPress={() => void authorized(() => onDownloadArchive(true))}
+                >
+                    <Archive className="text-muted" aria-hidden="true" />
+                    <span className="review-result__download-copy">
+                        <strong>Скачать ZIP с паролем</strong>
+                        <small className="text-muted text-xs">Пароль для обоих файлов</small>
                     </span>
                 </Button>
             </div>

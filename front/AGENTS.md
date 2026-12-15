@@ -104,6 +104,12 @@ Rules:
   the configured origin and issues only an anonymous HttpOnly visitor cookie.
   Keep Telegram as the default; switching modes invalidates the other provider's
   cookies. Preserve the existing Telegram code and approvals for restoration.
+  The visible sign-in profile selector stores only an expiring tab-local preference.
+  The workspace verifies availability before applying it and mounting upload
+  controls. Preserve the standard default and the optional poster appearance
+  separately from corporate and Easter palettes. Use HeroUI RadioGroup,
+  ToggleButton and Popover. Keep the shared protection portraits in their original
+  colors across login and workspace. See `docs/PROCESSING_PROFILES.ru.md`.
   First-login approval notifications are sent to the configured Telegram admin
   and, when SMTP is configured, the admin email. Keep SMTP secrets server-only;
   never include document content in these notifications or logs.
@@ -479,9 +485,11 @@ and rejected cards. Keep the selected pending card (or first pending card) open
 directly below the stack with its decision and range actions visible. Selecting
 an accepted source highlight or navigating to it expands the stack. Selecting a
 proposal expands only that card; it must not open the boundary editor. Boundary
-controls open only through the explicit «Изменить
-фрагмент» action. Before detection, present a clear proposal-review step and an
-explicit analysis action.
+controls open only through the explicit «Изменить фрагмент» action. Before
+detection, present a clear proposal-review step and an explicit analysis action.
+The server-owned review uses the same accepted stack. Its Word automatic matches
+share a decision by exact text and type, with monetary occurrences and manual
+selections remaining independent.
 Choosing a proposal in the marked-source view centers its exact highlighted
 text and pulses an outline around it. Respect `prefers-reduced-motion` with a
 static outline. Changing a proposal's data type is a separate, deliberate
@@ -696,6 +704,9 @@ remain canonical. Keep draft settings separate from active review; only the
 explicit rerun action may reset decisions. The retired detector-profile/YAML
 contract must not return. See `docs/MASKING_PROFILES.md` for flag, persistence,
 format handoff and validation rules. Grouping is a separate, unstarted stage.
+Catalogue load errors must offer an in-place retry so the selected file and
+processing profile survive a transport failure. Keep analysis gated on a
+successful catalogue response.
 
 The DOCX review grid has exactly three direct layout children: a full-width
 header group, the document pane and the review sidebar. Put profile/status rows
@@ -800,6 +811,11 @@ Root data-secret CSS selects the image without remounting the workflow. Scoped r
 visible limitations when changing presentation. See `docs/HELP_CONTENT.md`.
 
 Keep the strict workspace mounted while switching to recovery. Advertise strict scans only with strict_pdf and mark both review and export. Capture download policy before asynchronous archive creation.
+Keep password-protected pair ZIP delivery available beside the ordinary action.
+A locked processing profile must still allow changing optional delivery protection.
+Uploaded TXT shares one in-memory review. Keep protected analysis on its bound
+Office TXT route and keep document, YAML and ZIP disabled until confirmation.
+See `docs/OFFICE_STAGES.md`.
 
 Show the two-hour Office upload deadline in both profiles and review screens. Never imply that the server deletes downloaded copies.
 

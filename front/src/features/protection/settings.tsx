@@ -1,8 +1,13 @@
 "use client";
+
+import { Checkbox, Popover } from "@heroui/react";
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
+
+import { Button } from "@/shared/ui/button";
 
 import { generatePassword } from "./crypto";
 import { registerProtection, type Profile, type RequestPassword } from "./download";
+import { ProfileChoice } from "./profile-choice";
 
 export function ProtectionSettings({
     profile,
@@ -10,16 +15,21 @@ export function ProtectionSettings({
     strictAvailable,
     enhancedAvailable = false,
     locked,
+    awaitingProfile,
 }: {
     profile: Profile;
     setProfile: (p: Profile) => void;
     strictAvailable: boolean;
     enhancedAvailable?: boolean;
     locked: boolean;
+    awaitingProfile?: boolean;
 }) {
+    const [settingsOpen, setSettingsOpen] = useState(false);
     const [optional, setOptional] = useState(false);
     const [request, setRequest] = useState<{ minimum: number; opening: boolean } | null>(null);
     const [visible, show] = useState(false);
+    const [generatedLength, setGeneratedLength] = useState<16 | 24 | 32>(24);
+    const [symbols, setSymbols] = useState(false);
     const [password, change] = useState("");
     const [repeat, confirm] = useState("");
     const [notice, setNotice] = useState("");
@@ -66,59 +76,65 @@ export function ProtectionSettings({
     const valid = request && length >= request.minimum && (request.opening || password === repeat);
     return (
         <>
-            <details className="relative shrink-0">
-                <summary className="bg-default cursor-pointer rounded-full px-3 py-2 text-sm">
+            <Popover isOpen={settingsOpen} onOpenChange={setSettingsOpen}>
+                <Button variant="secondary" size="sm" isDisabled={awaitingProfile}>
                     ИБ ·{" "}
-                    {profile === "basic"
-                        ? optional
-                            ? "Базовый + пароль"
-                            : "Базовый"
-                        : profile === "strict"
-                          ? "Строгий"
-                          : "Повышенный"}
-                </summary>
-                <div className="border-default bg-background absolute left-0 z-50 mt-2 grid w-72 gap-3 rounded-2xl border p-4 text-sm shadow-lg">
-                    <strong>Профиль защиты</strong>
-                    <select
-                        className="bg-default rounded-lg p-2"
-                        aria-label="Профиль информационной безопасности"
-                        value={profile}
-                        disabled={locked}
-                        onChange={(e) => {
-                            setProfile(e.currentTarget.value as Profile);
-                            e.currentTarget.closest("details")?.removeAttribute("open");
-                        }}
-                    >
-                        <option value="basic">Базовый</option>
-                        <option disabled={!enhancedAvailable} value="enhanced">
-                            {enhancedAvailable ? "Повышенный" : "Повышенный · недоступен"}
-                        </option>
-                        <option disabled={!strictAvailable} value="strict">
-                            {strictAvailable ? "Строгий" : "Строгий · недоступен"}
-                        </option>
-                    </select>
-                    {profile === "basic" ? (
-                        <label>
-                            <input
-                                type="checkbox"
-                                disabled={locked}
-                                checked={optional}
-                                onChange={(e) => setOptional(e.target.checked)}
-                            />{" "}
-                            Защитить YAML и ZIP паролем
-                        </label>
-                    ) : profile === "strict" ? (
-                        <p>Пароль обязателен для YAML и ZIP. Один пароль открывает оба слоя.</p>
-                    ) : (
-                        <p>Пароль обязателен для YAML. В ZIP документ доступен без пароля.</p>
-                    )}
-                    <p>Передавайте пароль отдельно. Восстановить забытый пароль нельзя.</p>
-                    <p className="text-xs">
-                        Пароль защищает скачанные файлы. Сервис обрабатывает их до шифрования.
-                        Временные файлы Office доступны до 2 часов.
-                    </p>
-                </div>
-            </details>
+                    {awaitingProfile
+                        ? "Выберите профиль"
+                        : profile === "basic"
+                          ? optional
+                              ? "Базовый + пароль"
+                              : "Базовый"
+                          : profile === "strict"
+                            ? "Строгий"
+                            : "Повышенный"}
+                </Button>
+                <Popover.Content placement="bottom start" className="poster-settings-popover">
+                    <Popover.Dialog className="grid gap-3">
+                        <Popover.Heading>Профиль защиты</Popover.Heading>
+                        {locked ? (
+                            <p className="text-muted text-sm">
+                                Завершите проверку или вернитесь к загрузке, чтобы изменить профиль
+                                для следующего документа.
+                            </p>
+                        ) : (
+                            <ProfileChoice
+                                layout="columns"
+                                value={profile}
+                                onChange={(value) => {
+                                    setProfile(value);
+                                    setSettingsOpen(false);
+                                }}
+                                available={{
+                                    basic: true,
+                                    enhanced: enhancedAvailable,
+                                    strict: strictAvailable,
+                                }}
+                            />
+                        )}
+                        {profile === "basic" ? (
+                            <Checkbox isSelected={optional} onChange={setOptional}>
+                                <Checkbox.Content>
+                                    <Checkbox.Control>
+                                        <Checkbox.Indicator />
+                                    </Checkbox.Control>
+                                    Защитить YAML и ZIP паролем
+                                </Checkbox.Content>
+                            </Checkbox>
+                        ) : (
+                            <p className="text-sm">
+                                {profile === "strict"
+                                    ? "Один пароль защищает YAML и весь ZIP."
+                                    : "Пароль защищает YAML. В ZIP документ доступен без пароля."}
+                            </p>
+                        )}
+                        <p className="text-muted text-xs">
+                            Передавайте пароль отдельно. Если его забыть, восстановить защищённые
+                            файлы не получится.
+                        </p>
+                    </Popover.Dialog>
+                </Popover.Content>
+            </Popover>
             <dialog
                 ref={dialog}
                 onCancel={(e) => {
@@ -181,11 +197,37 @@ export function ProtectionSettings({
                                             ? "Рекомендуем сгенерировать надёжный пароль"
                                             : "Длинный пароль"}
                                 </span>
+                                <div className="flex flex-wrap items-center gap-3 text-sm">
+                                    <label className="flex items-center gap-2">
+                                        Длина пароля
+                                        <select
+                                            className="bg-default rounded-lg p-2"
+                                            value={generatedLength}
+                                            onChange={(e) => {
+                                                const length = Number(e.target.value);
+                                                if (length === 16 || length === 24 || length === 32)
+                                                    setGeneratedLength(length);
+                                            }}
+                                        >
+                                            <option value="16">16</option>
+                                            <option value="24">24</option>
+                                            <option value="32">32</option>
+                                        </select>
+                                    </label>
+                                    <Checkbox isSelected={symbols} onChange={setSymbols}>
+                                        <Checkbox.Content>
+                                            <Checkbox.Control>
+                                                <Checkbox.Indicator />
+                                            </Checkbox.Control>
+                                            Разрешить спецсимволы
+                                        </Checkbox.Content>
+                                    </Checkbox>
+                                </div>
                                 <button
                                     type="button"
                                     className="text-accent"
                                     onClick={() => {
-                                        const s = generatePassword();
+                                        const s = generatePassword(generatedLength, symbols);
                                         change(s);
                                         confirm(s);
                                         show(true);

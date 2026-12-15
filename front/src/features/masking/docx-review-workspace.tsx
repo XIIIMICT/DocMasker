@@ -193,7 +193,7 @@ export function DocxReviewWorkspace({
     onAcceptVisible: () => void;
     onDownloadDocument: () => void;
     onDownloadKeys: () => void;
-    onDownloadArchive: () => void;
+    onDownloadArchive: (encryptZip?: boolean) => void;
     onPrint: () => void;
     onEmail: () => void;
     onManualAdd: (selection: ReviewTextSelection, label: string) => Promise<void>;

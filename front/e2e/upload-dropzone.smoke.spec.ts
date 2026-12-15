@@ -28,6 +28,12 @@ for (const appearance of ["default", "corporate", "secret"]) {
         await page.getByRole("button", { name: "Закрыть инструкцию" }).click();
         await expect(page.getByRole("dialog")).toHaveCount(0);
         const zone = page.locator(".upload-dropzone").filter({ visible: true }).first();
+        const confirm = page.getByRole("button", { name: "Подтвердить профиль", exact: true });
+        await expect(zone.or(confirm)).toBeVisible();
+        if (await confirm.isVisible()) {
+            await page.getByRole("radiogroup").getByText("Базовый", { exact: true }).click();
+            await confirm.click();
+        }
         await expect(zone).toBeVisible();
         await expect
             .poll(() => zone.evaluate((el) => getComputedStyle(el, "::before").animationName))

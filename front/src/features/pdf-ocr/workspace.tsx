@@ -139,7 +139,13 @@ export function PdfWorkspace({
                       )
                 : undefined,
             downloadArchive: resultJob
-                ? () => downloadUrl(resultJob.result_url, "pdf-with-keys.zip", processingProfile)
+                ? (encryptZip) =>
+                      downloadUrl(
+                          resultJob.result_url,
+                          "pdf-with-keys.zip",
+                          processingProfile,
+                          encryptZip,
+                      )
                 : undefined,
         }),
         [file.name, result, resultUrl, busy, error, review, resultJob, processingProfile],

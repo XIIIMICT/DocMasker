@@ -1,15 +1,10 @@
 "use client";
 import { useState } from "react";
 
-import { officeRequest } from "@/features/office/api";
 import { BatchWorkspace } from "@/features/office/batch-workspace";
 import { ConfirmedDocument } from "@/features/office/confirmed-document";
 import type { CurrentPdf } from "@/features/office/session-documents";
 import { PdfWorkspace } from "@/features/pdf-ocr/workspace";
-import { createMaskedDownloadArchive } from "@/shared/api/mask-archive";
-import { ProcessingProgress } from "@/shared/ui/processing-progress";
-
-import { beginDownload, downloadArtifact, reportFailure } from "./download";
 
 export function StrictOffice({
     rtf,
@@ -20,6 +15,8 @@ export function StrictOffice({
     onReady,
     onOfficeReview,
     onSessionPdf,
+    onFileActiveChange,
+    onTextFile,
 }: {
     rtf: boolean;
     pdf: boolean;
@@ -29,6 +26,8 @@ export function StrictOffice({
     onReady?: (id: string) => void;
     onOfficeReview?: (id: string) => void;
     onSessionPdf?: (pdf: CurrentPdf | null) => void;
+    onFileActiveChange?: (active: boolean) => void;
+    onTextFile: (file: File) => void;
 }) {
     const [file, setFile] = useState<File | null>(null);
     const [error, setError] = useState("");
@@ -43,6 +42,10 @@ export function StrictOffice({
         ...(batch ? [".zip"] : []),
     ];
     const label = profile === "strict" ? "Строгий профиль" : "Повышенный профиль";
+    function changeFile(next: File | null) {
+        setFile(next);
+        onFileActiveChange?.(next !== null);
+    }
     function choose(files: FileList | null) {
         highlight(false);
         const f = files?.[0];
@@ -57,7 +60,11 @@ export function StrictOffice({
             return;
         }
         setError("");
-        setFile(f);
+        if (f.name.toLowerCase().endsWith(".txt")) {
+            onTextFile(f);
+            return;
+        }
+        changeFile(f);
     }
     if (file?.name.toLowerCase().endsWith(".pdf"))
         return (
@@ -65,18 +72,16 @@ export function StrictOffice({
                 strict={profile === "strict"}
                 processingProfile={profile}
                 file={file}
-                onChooseAnotherFile={() => setFile(null)}
+                onChooseAnotherFile={() => changeFile(null)}
                 officeEnabled={Boolean(onOfficeReview)}
                 onOfficeReview={onOfficeReview}
                 onSessionPdf={onSessionPdf}
             />
         );
-    if (file?.name.toLowerCase().endsWith(".txt"))
-        return <StrictText file={file} profile={profile} back={() => setFile(null)} />;
     if (file?.name.toLowerCase().endsWith(".zip"))
         return (
             <section className="flex min-h-0 flex-col">
-                <button type="button" onClick={() => setFile(null)}>
+                <button type="button" onClick={() => changeFile(null)}>
                     Назад к загрузке
                 </button>
                 <BatchWorkspace profile={profile} initialFile={file} />
@@ -87,11 +92,11 @@ export function StrictOffice({
             <ConfirmedDocument
                 profile={profile}
                 file={file}
-                onBack={() => setFile(null)}
+                onBack={() => changeFile(null)}
                 onReady={
                     onReady
                         ? (id) => {
-                              setFile(null);
+                              changeFile(null);
                               onReady(id);
                           }
                         : undefined
@@ -134,115 +139,6 @@ export function StrictOffice({
                 TXT — UTF-8 до 1 МиБ. Чтобы восстановить документ, вернитесь к демаскировке. Пароль
                 запрашивается автоматически.
             </p>
-        </section>
-    );
-}
-
-function StrictText({
-    file,
-    profile,
-    back,
-}: {
-    file: File;
-    profile: "strict" | "enhanced";
-    back: () => void;
-}) {
-    const [result, setResult] = useState<{ text: string; keys: string } | null>(null);
-    const [busy, setBusy] = useState(false);
-    const [error, setError] = useState("");
-    async function mask() {
-        setBusy(true);
-        setError("");
-        try {
-            setResult(
-                await officeRequest("strict-text", {
-                    method: "POST",
-                    body: file,
-                    headers: { "X-Processing-Profile": profile },
-                }),
-            );
-        } catch {
-            setError(
-                "Обработка не выполнена. Проверьте кодировку UTF-8, размер TXT до 1 МиБ и доступность обработчика.",
-            );
-        } finally {
-            setBusy(false);
-        }
-    }
-    const bundle = result
-        ? {
-              result: new Blob([result.text]),
-              resultName: "masked.txt",
-              keys: new Blob([result.keys]),
-              keysName: "keys.yaml",
-          }
-        : null;
-    return (
-        <section className="bg-content1 mx-auto my-6 w-full max-w-xl rounded-3xl p-6 shadow-sm">
-            <h2 className="text-xl font-semibold">
-                TXT · {profile === "strict" ? "Строгий" : "Повышенный"} профиль
-            </h2>
-            {(busy || result || error) && (
-                <ProcessingProgress
-                    stages={["Проверка", "Маскировка", "Выгрузка"]}
-                    step={result ? 3 : 1}
-                    label={
-                        busy
-                            ? "Маскируем TXT в изолированном обработчике"
-                            : result
-                              ? "Готово к скачиванию"
-                              : "Обработка остановлена"
-                    }
-                    working={busy}
-                    state={error ? "error" : "active"}
-                />
-            )}
-            {result && bundle ? (
-                <>
-                    <textarea
-                        className="my-4 h-64 w-full"
-                        aria-label="Результат маскировки"
-                        readOnly
-                        value={result.text}
-                    />
-                    <div className="flex flex-wrap gap-4">
-                        <button onClick={() => downloadArtifact(bundle.result, bundle.resultName)}>
-                            Скачать TXT
-                        </button>
-                        {result.keys && (
-                            <>
-                                <button
-                                    onClick={() => downloadArtifact(bundle.keys, bundle.keysName)}
-                                >
-                                    Скачать YAML
-                                </button>
-                                <button
-                                    onClick={() => {
-                                        const save = beginDownload();
-                                        void createMaskedDownloadArchive(bundle)
-                                            .then((blob) => save(blob, "masked.zip"))
-                                            .catch(reportFailure);
-                                    }}
-                                >
-                                    Скачать ZIP
-                                </button>
-                            </>
-                        )}
-                    </div>
-                </>
-            ) : (
-                <button
-                    className="bg-accent text-accent-foreground my-4 rounded-full px-4 py-2"
-                    disabled={busy}
-                    onClick={mask}
-                >
-                    {busy ? "Обработка…" : "Замаскировать TXT"}
-                </button>
-            )}
-            <p role="alert">{error}</p>
-            <button className="mt-4 underline" disabled={busy} onClick={back}>
-                Выбрать другой файл
-            </button>
         </section>
     );
 }

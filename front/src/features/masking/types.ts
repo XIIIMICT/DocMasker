@@ -98,6 +98,8 @@ export interface ModeState {
     selectedFile: File | null;
     docxReview: DocxReviewState | null;
     textBaseName: string | null;
+    textReviewDecisions: Record<string, boolean>;
+    textReviewConfirmed: boolean;
     // Masking result.
     result: string;
     keys: string;
@@ -141,6 +143,8 @@ export function emptyModeState(): ModeState {
         selectedFile: null,
         docxReview: null,
         textBaseName: null,
+        textReviewDecisions: {},
+        textReviewConfirmed: false,
         result: "",
         keys: "",
         stats: null,

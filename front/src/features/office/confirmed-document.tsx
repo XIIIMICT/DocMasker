@@ -49,7 +49,7 @@ export function ConfirmedDocument({
     const [selected, setSelected] = useState<string | null>(null);
     const [selectedSheet, setSelectedSheet] = useState("");
     const [acceptedExpanded, setAcceptedExpanded] = useState(false);
-    const [editingCell, setEditingCell] = useState<string | null>(null);
+    const [editingRange, setEditingRange] = useState<string | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
     const [label, setLabel] = useState("organization");
@@ -176,6 +176,7 @@ export function ConfirmedDocument({
     ];
     const byId = new Map(document?.decisions.map((item) => [item.id, item]));
     const spreadsheet = document?.kind === "xlsx" || document?.kind === "xlsm";
+    const wordDocument = document?.kind === "docx" || document?.kind === "rtf";
     const sheets = document?.review?.sheets;
     const activeSheet =
         sheets?.find((sheet) => sheet.name === selectedSheet)?.name ?? sheets?.[0]?.name;
@@ -191,35 +192,57 @@ export function ConfirmedDocument({
         visibleProposals.find((item) => item.id === selected) ??
         visiblePending[0] ??
         visibleProposals[0];
+    const manualMasks = [...byId.values()].filter(
+        (item) => item.accepted && item.review_kind === "manual",
+    );
+    function superseded(item: (typeof proposals)[number]) {
+        return (
+            byId.get(item.id)?.accepted === false &&
+            manualMasks.some(
+                (mask) =>
+                    mask.part === item.part &&
+                    mask.container_index === item.container_index &&
+                    mask.start < item.end &&
+                    item.start < mask.end,
+            )
+        );
+    }
     const groupKey = (item: (typeof proposals)[number]) =>
-        JSON.stringify(automaticIds.has(item.id) ? [item.label, item.text] : [item.id]);
-    const workbookGroups = new Map<string, typeof proposals>();
-    if (spreadsheet)
-        for (const item of proposals) {
-            const key = groupKey(item);
-            const group = workbookGroups.get(key);
-            if (group) group.push(item);
-            else workbookGroups.set(key, [item]);
-        }
-    const copies = shown ? (workbookGroups.get(groupKey(shown)) ?? [shown]) : [];
+        JSON.stringify(
+            automaticIds.has(item.id) &&
+                !superseded(item) &&
+                (spreadsheet || (wordDocument && item.label !== "amount"))
+                ? [item.label, item.text]
+                : [item.id],
+        );
+    const proposalGroups = new Map<string, typeof proposals>();
     const acceptedGroups = new Map<string, (typeof proposals)[number]>();
-    if (spreadsheet)
-        for (const item of proposals) {
-            if (!byId.get(item.id)?.accepted) continue;
-            const key = groupKey(item);
-            if (!acceptedGroups.has(key) || onActiveSheet(item.part)) acceptedGroups.set(key, item);
-        }
-    const cellMatches =
-        shown && spreadsheet
-            ? visibleProposals
-                  .filter(
-                      (item) =>
-                          item.part === shown.part && item.container_text === shown.container_text,
-                  )
-                  .sort((a, b) => a.start - b.start || b.end - a.end)
-            : [];
+    for (const item of proposals) {
+        const key = groupKey(item);
+        const group = proposalGroups.get(key);
+        if (group) group.push(item);
+        else proposalGroups.set(key, [item]);
+        if (
+            byId.get(item.id)?.accepted &&
+            (!acceptedGroups.has(key) || (spreadsheet && onActiveSheet(item.part)))
+        )
+            acceptedGroups.set(key, item);
+    }
+    const copies = shown ? (proposalGroups.get(groupKey(shown)) ?? [shown]) : [];
+    const containerMatches = shown
+        ? visibleProposals
+              .filter(
+                  (item) =>
+                      item.part === shown.part &&
+                      item.container_index === shown.container_index &&
+                      item.container_text === shown.container_text,
+              )
+              .sort((a, b) => a.start - b.start || b.end - a.end)
+        : [];
     function selectProposal(item: (typeof proposals)[number]) {
+        setEditingRange(null);
         if (spreadsheet) setSelectedSheet(item.part.slice(0, item.part.lastIndexOf("!")));
+        if (byId.get(item.id)?.accepted) setAcceptedExpanded(true);
         setSelected(item.id);
         setManualSelection(null);
     }
@@ -271,19 +294,19 @@ export function ConfirmedDocument({
         };
         void perform(async () => {
             await save([...previous, item]);
-            setEditingCell(null);
-            if (spreadsheet) setSelected(item.id);
+            setEditingRange(null);
+            if (spreadsheet || edited) setSelected(item.id);
         });
     }
-    const editableBlock =
-        spreadsheet && shown
-            ? document?.review?.blocks.find(
-                  (block) =>
-                      block.category === "cell" &&
-                      block.part === shown.part &&
-                      block.text === shown.container_text,
-              )
-            : undefined;
+    const editableBlock = shown
+        ? document?.review?.blocks.find(
+              (block) =>
+                  block.part === shown.part &&
+                  block.container_index === shown.container_index &&
+                  block.text === shown.container_text &&
+                  (spreadsheet ? block.category === "cell" : block.paragraph_index !== null),
+          )
+        : undefined;
     if (!document && file)
         return (
             <ProfileScreen
@@ -432,12 +455,17 @@ export function ConfirmedDocument({
                                         selected: shown?.id === item.id,
                                         text: item.text,
                                     }))}
-                                    onReviewSelect={setSelected}
+                                    onReviewSelect={(id) => {
+                                        const item = proposals.find(
+                                            (proposal) => proposal.id === id,
+                                        );
+                                        if (item) selectProposal(item);
+                                    }}
                                 />
                             )
                         )}
                     </div>
-                    <div className="bg-surface min-w-0 space-y-3 rounded-xl p-3">
+                    <div className="bg-surface min-h-0 min-w-0 space-y-3 overflow-y-auto rounded-xl p-3">
                         <div className="flex flex-wrap items-center justify-between gap-2">
                             <p aria-live="polite">
                                 {spreadsheet && activeSheet && <strong>{activeSheet} · </strong>}
@@ -450,26 +478,31 @@ export function ConfirmedDocument({
                                     </span>
                                 )}
                             </p>
-                            {spreadsheet && document.state === "ready" && pending.length > 0 && (
-                                <div className="flex flex-wrap gap-2">
-                                    {visiblePending.length > 0 && (sheets?.length ?? 0) > 1 && (
+                            {(spreadsheet || wordDocument) &&
+                                document.state === "ready" &&
+                                pending.length > 0 && (
+                                    <div className="flex flex-wrap gap-2">
+                                        {spreadsheet &&
+                                            visiblePending.length > 0 &&
+                                            (sheets?.length ?? 0) > 1 && (
+                                                <Button
+                                                    variant="tertiary"
+                                                    isDisabled={locked}
+                                                    onPress={() => acceptPending(visiblePending)}
+                                                >
+                                                    Принять на листе ({visiblePending.length})
+                                                </Button>
+                                            )}
                                         <Button
-                                            variant="tertiary"
+                                            variant="secondary"
                                             isDisabled={locked}
-                                            onPress={() => acceptPending(visiblePending)}
+                                            onPress={() => acceptPending(pending)}
                                         >
-                                            Принять на листе ({visiblePending.length})
+                                            {spreadsheet ? "Принять во всей книге" : "Принять всё"}{" "}
+                                            ({pending.length})
                                         </Button>
-                                    )}
-                                    <Button
-                                        variant="secondary"
-                                        isDisabled={locked}
-                                        onPress={() => acceptPending(pending)}
-                                    >
-                                        Принять во всей книге ({pending.length})
-                                    </Button>
-                                </div>
-                            )}
+                                    </div>
+                                )}
                         </div>
                         {acceptedGroups.size > 0 && (
                             <div className="review-accepted-stack">
@@ -490,7 +523,7 @@ export function ConfirmedDocument({
                                                     <span className="text-muted block text-xs">
                                                         Принято вхождений:{" "}
                                                         {
-                                                            workbookGroups
+                                                            proposalGroups
                                                                 .get(groupKey(item))
                                                                 ?.filter(
                                                                     (match) =>
@@ -516,7 +549,7 @@ export function ConfirmedDocument({
                                     {spreadsheet ? (
                                         <CellMatches
                                             value={shown.container_text}
-                                            matches={cellMatches}
+                                            matches={containerMatches}
                                             selectedId={shown.id}
                                             decisions={byId}
                                             onSelect={selectProposal}
@@ -528,15 +561,15 @@ export function ConfirmedDocument({
                                 <strong className="[overflow-wrap:anywhere]">{shown.text}</strong>
                                 {copies.length > 1 && (
                                     <p className="text-muted text-sm">
-                                        Вхождений в книге: {copies.length}. Решение применяется ко
-                                        всем.
+                                        Вхождений {spreadsheet ? "в книге" : "в документе"}:{" "}
+                                        {copies.length}. Решение применяется ко всем.
                                     </p>
                                 )}
                                 <div className="flex flex-wrap gap-2">
                                     {([true, false] as const).map((accepted) => (
                                         <Button
                                             key={String(accepted)}
-                                            isDisabled={locked}
+                                            isDisabled={locked || (accepted && superseded(shown))}
                                             onPress={() => decide(copies, accepted)}
                                         >
                                             {accepted ? "Принять" : "Отклонить"}
@@ -546,12 +579,14 @@ export function ConfirmedDocument({
                                         <Button
                                             variant="tertiary"
                                             isDisabled={locked}
-                                            onPress={() => setEditingCell(shown.id)}
+                                            onPress={() => setEditingRange(shown.id)}
                                         >
-                                            Уточнить фрагмент в ячейке
+                                            {spreadsheet
+                                                ? "Уточнить фрагмент в ячейке"
+                                                : "Изменить фрагмент"}
                                         </Button>
                                     )}
-                                    {byId.has(shown.id) && (
+                                    {byId.has(shown.id) && !superseded(shown) && (
                                         <Button
                                             isDisabled={locked}
                                             onPress={() => decide(copies, null)}
@@ -562,11 +597,11 @@ export function ConfirmedDocument({
                                 </div>
                             </article>
                         )}
-                        {shown && editableBlock && editingCell === shown.id && (
+                        {shown && editableBlock && editingRange === shown.id && !locked && (
                             <XlsxRangeEditor
                                 value={editableBlock.text}
                                 range={shown}
-                                neighbors={cellMatches.filter(
+                                neighbors={containerMatches.filter(
                                     (item) =>
                                         item.id !== shown.id &&
                                         byId.get(item.id)?.accepted !== false,
@@ -574,19 +609,19 @@ export function ConfirmedDocument({
                                 onSave={({ start, end }) =>
                                     addManualMask(editableBlock, start, end, shown.label, shown)
                                 }
-                                onClose={() => setEditingCell(null)}
+                                onClose={() => setEditingRange(null)}
                             />
                         )}
                         <details>
                             <summary>Предложения и сохранённые решения</summary>
                             <ul>
                                 {visibleProposals
-                                    .filter((item) => !spreadsheet || !byId.get(item.id)?.accepted)
+                                    .filter((item) => !byId.get(item.id)?.accepted)
                                     .map((item) => (
                                         <li key={item.id}>
                                             <button
                                                 className="p-2 text-left"
-                                                onClick={() => setSelected(item.id)}
+                                                onClick={() => selectProposal(item)}
                                             >
                                                 {byId.has(item.id)
                                                     ? byId.get(item.id)!.accepted
@@ -764,21 +799,29 @@ export function ConfirmedDocument({
                             >
                                 Скачать документ
                             </Button>
-                            <Button
-                                onPress={() =>
-                                    void perform(async () => {
-                                        await downloadOffice(
-                                            `documents/${document.id}/archive`,
-                                            "document-and-keys.zip",
-                                            undefined,
-                                            document.download_profile,
-                                        );
-                                        setKeyRequested(true);
-                                    })
-                                }
-                            >
-                                ZIP с документом и ключом
-                            </Button>
+                            {[false, true].map((encryptZip) => (
+                                <Button
+                                    key={String(encryptZip)}
+                                    variant={encryptZip ? "secondary" : "primary"}
+                                    isDisabled={busy}
+                                    onPress={() =>
+                                        void perform(async () => {
+                                            await downloadOffice(
+                                                `documents/${document.id}/archive`,
+                                                "document-and-keys.zip",
+                                                undefined,
+                                                document.download_profile,
+                                                encryptZip,
+                                            );
+                                            setKeyRequested(true);
+                                        })
+                                    }
+                                >
+                                    {encryptZip
+                                        ? "Скачать ZIP с паролем"
+                                        : "ZIP с документом и ключом"}
+                                </Button>
+                            ))}
                             <Button
                                 isDisabled={busy}
                                 onPress={() =>
