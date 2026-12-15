@@ -65,7 +65,8 @@ PDF → Word/Excel восстанавливает исправленный ра�
   The existing format Tabs become the menu; their event handlers/uploader stay
   unchanged. Condensed font applies to selected UI headings, not document text.
   Scrolling entry panels use content-sized grid rows to prevent overlapping
-  controls on short desktops. Work/review headers stay compact.
+  controls on short desktops. Work/review headers stay compact. On narrow
+  screens the header actions wrap to keep them inside the viewport.
 
 No alternate viewer, detector, uploader, auth mode or backend contract is added.
 No transform/filter is applied to document, Excel canvas, OCR scan, masking

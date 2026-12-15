@@ -799,6 +799,7 @@ depends on this preference. Asset provenance, operator instructions and tests:
 noninteractive and below working content; disable it for reduced motion and
 printing. Never insert particles inside a viewer or exported document.
 
+Keep the narrow secret header action group wrapped as controls are added.
 Unified Office uses the combined FormatIcon office symbol. Keep drop overlays
 noninteractive and shared with parent admission; recovery status and real
 download links retain their semantics. Narrow secret PDF step 3 puts delivery
