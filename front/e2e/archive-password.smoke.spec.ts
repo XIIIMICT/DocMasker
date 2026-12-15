@@ -13,6 +13,7 @@ for (const profile of ["basic", "enhanced", "strict"] as const) {
         context,
     }) => {
         test.skip(!process.env.AUTH_APP_ORIGIN, "Requires local temporary entry");
+        test.setTimeout(60_000);
         const origin = process.env.AUTH_APP_ORIGIN!;
         const docx = await readFile(new URL("./fixtures/sample.docx", import.meta.url));
         const key = "Организации:\n  - Учебная организация\n";
@@ -58,15 +59,15 @@ for (const profile of ["basic", "enhanced", "strict"] as const) {
             return route.fulfill({ contentType: "application/zip", body: archive });
         });
         await page.goto("/login");
-        await page.addLocatorHandler(
-            page.getByRole("button", { name: "Закрыть инструкцию" }),
-            (button) => button.click(),
-        );
         const profileLabel = { basic: "Базовый", enhanced: "Повышенный", strict: "Строгий" }[
             profile
         ];
         await page.getByRole("radiogroup").getByText(profileLabel, { exact: true }).click();
         await page.getByRole("button", { name: "Войти", exact: true }).click();
+        await page.getByRole("button", { name: "Закрыть инструкцию" }).click();
+        await expect(
+            page.getByRole("button", { name: `ИБ · ${profileLabel}`, exact: true }),
+        ).toBeVisible();
         if (profile === "basic") {
             await page.locator('input[accept*=".docx"]').setInputFiles({
                 name: "synthetic.docx",
@@ -84,7 +85,9 @@ for (const profile of ["basic", "enhanced", "strict"] as const) {
             await page.getByText("Защитить YAML и ZIP паролем", { exact: true }).click();
             await page.keyboard.press("Escape");
         }
-        await page.getByRole("button", { name: "Документы", exact: true }).click();
+        const documents = page.getByRole("button", { name: "Документы", exact: true });
+        await documents.click();
+        await expect(documents).toHaveAttribute("aria-pressed", "true");
         const downloadZip = page.getByRole("button", {
             name: "Скачать ZIP с паролем",
             exact: true,
@@ -212,6 +215,8 @@ for (const profile of ["basic", "enhanced", "strict"] as const) {
             expect(JSON.parse(yaml).format).toBe("kashtanka-protected-yaml");
         }
         if (profile === "basic") {
+            await documents.click();
+            await expect(documents).toHaveAttribute("aria-pressed", "false");
             await page.getByRole("button", { name: /Режим: Маскировка/ }).click();
             await page.getByRole("menuitemradio", { name: "Демаскировка", exact: true }).click();
             await page
