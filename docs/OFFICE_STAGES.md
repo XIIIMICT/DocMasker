@@ -195,7 +195,8 @@ replace them or change irreversible PDF's default.
 
 | Format/part | Supported behavior | Refusal or limitation |
 | --- | --- | --- |
-| DOCX body, tables, headers/footers, visible inventoried XML | Existing detector/rewrite, visible proposals and source ranges | Unprocessed content, custom XML/properties, images/objects and external relations refused; only validated pagination fields admitted |
+| DOCX body, tables, headers/footers, visible inventoried XML | Existing detector/rewrite, visible proposals and source ranges | Unprocessed content, custom properties, images/objects and external relations refused; only validated pagination fields admitted |
+| DOCX Custom XML | Strip conventional, unbound `customXml` parts and their package references from the isolated review copy. Preserve the Word content and retain the whole original in the exact-recovery pair | Refuse Word data bindings, visible dependencies on removed relationships and unsupported package references |
 | Core author / last modified by | Reversible neutral labels and exact original capsule | Empty/missing values are not invented |
 | DOCX comments/revisions/other properties | Existing sanitization is retained, accepted values independently checked in XML containers/attributes | A part that cannot be inventoried/reviewed is refused |
 | RTF | Single section; cp1251, cp1252, UTF-8 and Unicode; paragraphs, lists, simple tables and verified Stage 2 grids, header/footer variants, supported metadata and masked private layers | Fields/INCLUDEPICTURE, pictures, objects, ambiguous private layers and multiple sections refused |
@@ -210,8 +211,7 @@ replace them or change irreversible PDF's default.
 
 For macro-free XLSX, the workbook content type may be declared in the explicit
 workbook override or in the XML extension default. Both forms pass the same
-Office part and relationship allowlist. Embedded DOCX custom XML gets a distinct
-fixed rejection cause.
+Office part and relationship allowlist.
 
 Preview and manual ranges refer to the immutable admitted source. Manual
 selection shows the selected fragment and requires an explicit Add-mask

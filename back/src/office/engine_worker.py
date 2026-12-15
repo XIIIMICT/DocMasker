@@ -174,7 +174,7 @@ def main() -> None:
             converter = VERSION
             source = convert(raw, workspace) if request["action"] == "review" else raw
         else:
-            source = normalize_docx(raw) if request["action"] == "review" else raw
+            source = normalize_docx(raw, strip_unbound_xml=True) if request["action"] == "review" else raw
         # Internal artifact names are fixed and opaque to callers; HTTP download
         # names and MIME/format follow the verified source kind, never a suffix.
         (workspace / "source.docx").write_bytes(source)

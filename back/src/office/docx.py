@@ -13,15 +13,18 @@ from src.masking.docx_service import apply_docx_review_in_memory, review_docx_in
 from src.masking.docx_validation import upload_limits, validate_docx_package
 from src.masking.ooxml.package import _containers, _secure_parse, build_inventory, etree
 from src.masking.review_types import analysis_context, selected_types
+from src.office.docx_custom_xml import strip_unbound_custom_xml
 from src.office.docx_pagination import pagination_markers
 from src.office.errors import OfficeContentError
 from src.office.package import sanitize_envelope
 from src.office.version import engine_version
 
 
-def normalize_docx(source: bytes) -> bytes:
-    """Remove only non-content thumbnails before using one immutable review copy."""
+def normalize_docx(source: bytes, *, strip_unbound_xml: bool = False) -> bytes:
+    """Prepare one immutable review copy, with Custom XML cleanup only for native DOCX."""
     validate_docx_package(source, upload_limits())
+    if strip_unbound_xml:
+        source = strip_unbound_custom_xml(source)
     with zipfile.ZipFile(io.BytesIO(source)) as archive:
         names = set(archive.namelist())
         thumbnails = {n for n in names if n.startswith("docProps/thumbnail.")}
@@ -128,6 +131,8 @@ def verify_no_accepted_values(
     if coverage.rejected_parts:
         reject("unsupported_content")
     for part in parts:
+        if part.name.startswith("customXml/"):
+            reject("docx_custom_xml")
         if not part.is_xml:
             reject("unsupported_content")
         root = _secure_parse(part.data)

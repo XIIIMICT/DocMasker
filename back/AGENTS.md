@@ -116,6 +116,10 @@ credential-free Linux helper, never in the API or key-bearing worker. Canonical
 flags, support/refusal matrix, absolute retention and key recovery contract:
 `docs/OFFICE_STAGES.md`.
 
+Native DOCX Custom XML cleanup belongs to the confined review preparation.
+Confirm the stored review copy and seal the untouched original. RTF conversion
+keeps its existing normalization and inventory checks.
+
 Excel package classification reads the effective workbook content type.
 Ordinary XLSX and macro-free conversion both use the existing Office part and
 relationship allowlist before opening workbook content.
