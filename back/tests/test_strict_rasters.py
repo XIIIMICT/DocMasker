@@ -1,5 +1,7 @@
 """Single-use transport selection and bounded exchange with synthetic fixtures."""
 
+import socket
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -7,6 +9,31 @@ import pytest
 from src.office import isolated as office
 from src.pdf_ocr import isolated, strict
 from src.pdf_ocr.limits import PdfReviewError
+
+
+def test_strict_connect_waits_for_the_same_runner(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    path = Path("once.sock")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
+
+        def restarted() -> None:
+            server.bind(str(path))
+            server.listen()
+
+        with office._runner_connection(path, strict=True, checkpoint=restarted):
+            connection, _ = server.accept()
+            connection.close()
+
+
+@pytest.mark.parametrize("strict", [False, True])
+def test_missing_runner_has_a_fixed_connection_deadline(tmp_path, monkeypatch, strict):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(office, "_STRICT_CONNECT_WAIT_SECONDS", 0)
+    with (
+        pytest.raises(FileNotFoundError),
+        office._runner_connection(Path("missing.sock"), strict=strict, checkpoint=lambda: pytest.fail("wait expired")),
+    ):
+        pytest.fail("unexpected connection")
 
 
 @pytest.mark.parametrize("action", ["analyze", "export", "apply_pdf"])

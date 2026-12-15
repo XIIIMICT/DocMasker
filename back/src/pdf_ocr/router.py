@@ -18,6 +18,7 @@ from src.masking.docx_validation import DocxLimits
 from src.masking.executor import run_blocking, run_cpu
 from src.masking.profiles import parse_snapshot
 from src.private_workspace import private_workspace
+from src.processing_profiles import ProcessingPolicy, Profile, bind, load
 from src.uploads import UploadTooLargeError, cleanup, stage_upload
 
 from .entities import type_catalogue, validate_types
@@ -94,6 +95,7 @@ def _submit(
     labels: tuple[str, ...] | None = None,
     profile: dict | None = None,
     strict: bool = False,
+    policy: ProcessingPolicy | None = None,
 ) -> JobAccepted:
     with path.open("rb") as stream:
         if stream.read(5) != b"%PDF-":
@@ -114,6 +116,7 @@ def _submit(
                     **({"profile_snapshot": profile} if profile is not None else {}),
                 }
             ).encode(),
+            policy=policy,
         )
     except JobQueueFullError as error:
         msg = "pdf_busy"
@@ -127,7 +130,13 @@ async def review_pdf(
     selected_types: Annotated[str | None, Form()] = None,
     strict: Annotated[bool, Form()] = False,
     profile_snapshot: Annotated[str | None, Form()] = None,
+    processing_profile: Annotated[Profile | None, Form()] = None,
 ) -> JobAccepted:
+    if strict and processing_profile not in (None, "strict"):
+        code = "invalid_processing_profile"
+        raise ApiError(code, "Укажите один профиль ИБ для PDF.", 422)
+    desired = processing_profile or ("strict" if strict else None)
+    policy = bind(desired, "pdf", get_settings()) if desired else None
     try:
         _require_runner(strict)
         labels = await run_blocking(validate_types, json.loads(selected_types)) if selected_types is not None else None
@@ -144,7 +153,7 @@ async def review_pdf(
         msg = "file_too_large"
         raise ApiError(msg, "PDF больше 25 МБ.", 413) from error
     try:
-        return await run_blocking(_submit, staged.path, staged.sha256, include_amounts, labels, profile, strict)
+        return await run_blocking(_submit, staged.path, staged.sha256, include_amounts, labels, profile, strict, policy)
     finally:
         await run_blocking(cleanup, staged)
 
@@ -171,7 +180,7 @@ async def raster(job_id: str, page: int) -> Response:
     return Response(data, media_type="image/png", headers={"Cache-Control": "no-store"})
 
 
-def _apply(job_id: str, request: dict[str, Any]) -> bytes:
+def _apply(job_id: str, request: dict[str, Any], policy: ProcessingPolicy | None = None) -> bytes:
     entries = _entries(job_id)
     assert isinstance(entries, dict)  # noqa: S101 - internal overload narrowing
     root = artifact_store().path_for(job_id, "result").parent
@@ -181,7 +190,7 @@ def _apply(job_id: str, request: dict[str, Any]) -> bytes:
             (folder / name).write_bytes(value)
         (folder / "request.json").write_text(json.dumps(request), encoding="utf-8")
         try:
-            run("export", folder)
+            run("export", folder, policy=policy)
         except PdfReviewError as error:
             raise _error(error) from error
         return (folder / "masked.pdf").read_bytes()
@@ -202,20 +211,24 @@ async def apply_pdf_review(request: Request) -> Response:
     except (ValueError, TypeError) as error:
         msg = "invalid_pdf_review"
         raise ApiError(msg, "Некорректные решения PDF.", 422) from error
-    _require_runner(body.get("strict", False))
     mode = body.get("output_mode", "irreversible")
     if mode not in ("irreversible", "reversible"):
         msg_0 = "invalid_pdf_review"
         raise ApiError(msg_0, "Выберите способ сохранения PDF.", 422)
+    policy = await run_blocking(_review_policy, body["job_id"])
+    if policy is None:
+        _require_runner(body.get("strict", False))
+    else:
+        body["strict"] = policy.single_use
     if mode == "reversible":
-        result = await run_blocking(_enqueue_export, body)
+        result = await run_blocking(_enqueue_export, body, policy)
         return Response(
             result.model_dump_json(),
             status_code=202,
             media_type="application/json",
             headers={"Cache-Control": "no-store"},
         )
-    data = await run_cpu(_apply, body["job_id"], body)
+    data = await run_cpu(_apply, body["job_id"], body, policy)
     return Response(
         data,
         media_type="application/pdf",
@@ -223,7 +236,25 @@ async def apply_pdf_review(request: Request) -> Response:
     )
 
 
-def _enqueue_export(body: dict[str, Any]) -> JobAccepted:
+def _review_policy(job_id: str) -> ProcessingPolicy | None:
+    try:
+        job = job_repository().get(job_id)
+        if job.kind != "review_pdf" or not job.has_result:
+            raise JobNotFoundError  # noqa: TRY301 - value-free unavailable artifact
+    except JobNotFoundError as error:
+        code = "pdf_unavailable"
+        raise ApiError(code, "Предпросмотр недоступен. Загрузите файл заново.", 404) from error
+    try:
+        if job.processing_policy is None:
+            options = json.loads(artifact_store().read(job_id, "keys"))
+            return bind("strict", "pdf", get_settings()) if options.get("strict") is True else None
+        return bind(load(job.processing_policy).profile, "pdf", get_settings())
+    except (ValueError, OSError, AttributeError) as error:
+        code = "profile_unavailable"
+        raise ApiError(code, "Профиль ИБ задания недоступен.", 503) from error
+
+
+def _enqueue_export(body: dict[str, Any], policy: ProcessingPolicy | None = None) -> JobAccepted:
     try:
         job = job_repository().get(body["job_id"])
         if job.kind != "review_pdf" or not job.has_result:
@@ -232,7 +263,11 @@ def _enqueue_export(body: dict[str, Any]) -> JobAccepted:
         with path.open("rb") as source:
             digest = hashlib.file_digest(source, "sha256").hexdigest()
         return enqueue_from_path(
-            "apply_pdf", input_path=path, input_digest=digest, keys_bytes=json.dumps(body).encode()
+            "apply_pdf",
+            input_path=path,
+            input_digest=digest,
+            keys_bytes=json.dumps(body).encode(),
+            policy=policy,
         )
     except JobQueueFullError as error:
         raise _error(PdfReviewError("pdf_busy")) from error
@@ -247,10 +282,11 @@ async def restore_pdf(
     file: Annotated[UploadFile | None, File()] = None,
     keys: Annotated[UploadFile | None, File()] = None,
     archive: Annotated[UploadFile | None, File()] = None,
+    processing_profile: Annotated[Profile | None, Form()] = None,
 ) -> JobAccepted:
     form = await request.form()
     fields = [name for name, _ in form.multi_items()]
-    if len(fields) != len(set(fields)) or set(fields) not in ({"file", "keys"}, {"archive"}):
+    if len(fields) != len(set(fields)) or set(fields) - {"processing_profile"} not in ({"file", "keys"}, {"archive"}):
         code = "pdf_invalid_keys"
         raise ApiError(code, "Выберите одну пару PDF + YAML либо один ZIP без лишних файлов.", 422)
     if not (
@@ -260,6 +296,7 @@ async def restore_pdf(
         msg = "pdf_invalid_keys"
         raise ApiError(msg, "Выберите PDF и отдельный YAML вместе либо ZIP с обоими файлами.", 422)
     staged = []
+    policy = bind(processing_profile, "pdf", get_settings()) if processing_profile is not None else None
     try:
         upload = archive or file
         assert upload is not None  # noqa: S101 - validated exclusive input envelope above
@@ -277,6 +314,7 @@ async def restore_pdf(
                 input_path=source.path,
                 input_digest=source.sha256,
                 keys_bytes=key_data,
+                policy=policy,
             )
         except JobQueueFullError as error:
             raise _error(PdfReviewError("pdf_busy")) from error

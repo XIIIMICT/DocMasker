@@ -9,6 +9,7 @@ import time
 import uuid
 import zipfile
 from datetime import timedelta
+from typing import TYPE_CHECKING
 
 from sqlalchemy import func, insert, select, update
 
@@ -23,6 +24,10 @@ from src.office.dependencies import office_repository, office_store
 from src.office.recovery_batch import MAX_PACKAGE_BYTES, MAX_PAIRS
 from src.office.repository import TTL_SECONDS, OfficeConflictError, OfficeMissingError
 from src.office.storage import digest
+from src.processing_profiles import bind, load
+
+if TYPE_CHECKING:
+    from src.processing_profiles import Profile
 
 
 def enabled() -> None:
@@ -51,8 +56,10 @@ def get(identifier: str, owner: str) -> dict:
     return dict(row)
 
 
-def create(source: bytes, filename: str, labels: list[str]) -> dict:
+def create(source: bytes, filename: str, labels: list[str], processing_profile: Profile | None = None) -> dict:
     enabled()
+    policy = bind(processing_profile, "zip", get_settings()) if processing_profile is not None else None
+    snapshot = {"processing_policy": policy.serialize()} if policy else {}
     owner, identifier, files = service.actor(), str(uuid.uuid4()), office_store()
     with office_repository().engine.begin() as conn:
         now = conn.execute(select(func.clock_timestamp())).scalar_one()
@@ -68,12 +75,15 @@ def create(source: bytes, filename: str, labels: list[str]) -> dict:
         files.write(
             identifier,
             "metadata.json",
-            service.encoded({"filename": filename[:255], "bytes": len(source), "selected_types": labels}),
+            service.encoded({"filename": filename[:255], "bytes": len(source), "selected_types": labels, **snapshot}),
         )
         accepted = enqueue(
             "office_batch",
             input_bytes=source,
-            keys_bytes=service.encoded({"batch_id": identifier, "rtf_enabled": get_settings().rtf_import_enabled}),
+            keys_bytes=service.encoded(
+                {"batch_id": identifier, "rtf_enabled": get_settings().rtf_import_enabled, **snapshot}
+            ),
+            policy=policy,
         )
         with office_repository().engine.begin() as conn:
             conn.execute(
@@ -114,6 +124,12 @@ def reconcile(identifier: str, owner: str) -> dict:
                     entry["document_id"] = str(uuid.uuid4()) if entry["artifact"] else None
                 files.write(identifier, "plan.json", service.encoded(plan))
             metadata = json.loads(files.read(identifier, "metadata.json"))
+            snapshot = metadata.get("processing_policy")
+            child_policy = (
+                {"processing_policy": snapshot, "download_profile": load(snapshot).profile}
+                if snapshot is not None
+                else {}
+            )
             for entry in plan["entries"]:
                 child = entry["document_id"]
                 if child is None:
@@ -134,6 +150,7 @@ def reconcile(identifier: str, owner: str) -> dict:
                             "filename": entry["filename"],
                             "bytes": entry["bytes"],
                             "selected_types": metadata["selected_types"],
+                            **child_policy,
                         }
                     ),
                 )
@@ -166,6 +183,7 @@ def state(identifier: str) -> dict:
         "id": identifier,
         "state": payload["state"],
         "filename": metadata["filename"],
+        "processing_policy": metadata.get("processing_policy"),
         "entries": entries,
         "expires_at": row["expires_at"].isoformat(),
         "processing": payload.get("processing"),

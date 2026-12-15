@@ -69,6 +69,7 @@ def execute(
     *,
     progress: Callable[[JobPhase, int], None],
     checkpoint: Callable[[], None] | None = None,
+    processing_policy: dict[str, str | int] | None = None,
 ) -> dict[str, bytes]:
     """
     Run the operation for `job_id` and return the result-archive entries.
@@ -88,14 +89,23 @@ def execute(
             raise JobExecutionError("artifact_io", retryable=True) from error
 
     kind = safe_read("kind").decode("utf-8")
+    if processing_policy is not None:
+        from src.processing_profiles import load
+
+        try:
+            policy = load(processing_policy)
+        except ValueError as error:
+            raise JobExecutionError("invalid_processing_policy") from error
+    else:
+        policy = None
     if kind in ("office_review", "office_confirm", "restore_original", "office_batch"):
         from src.office.jobs import execute as execute_office
 
-        return execute_office(store, job_id, progress=progress, checkpoint=check)
+        return execute_office(store, job_id, progress=progress, checkpoint=check, policy=policy)
     if kind in ("apply_pdf", "restore_pdf"):
         from src.pdf_ocr.recovery_jobs import execute as execute_pdf_recovery
 
-        return execute_pdf_recovery(store, job_id, progress=progress, checkpoint=check)
+        return execute_pdf_recovery(store, job_id, progress=progress, checkpoint=check, policy=policy)
     if kind == "review_pdf_docx":
         from src.pdf_to_docx.jobs import execute as execute_pdf_docx
 
@@ -115,6 +125,7 @@ def execute(
                     source=store.path_for(job_id, "input"),
                     progress=lambda value: progress("detection", value),
                     checkpoint=check,
+                    policy=policy,
                 )
             except PdfReviewError as error:
                 raise JobExecutionError(error.code, retryable=error.code == "pdf_busy") from error

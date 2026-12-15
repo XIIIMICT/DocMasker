@@ -51,7 +51,8 @@ def office_env(security_env, monkeypatch, tmp_path):  # noqa: F811 - imported py
     with repository.engine.begin() as conn:
         conn.execute(text("TRUNCATE office_reviews, office_batches"))
 
-    def synthetic_adapter(source, request, *, checkpoint) -> dict:
+    def synthetic_adapter(source, request, *, checkpoint, policy=None) -> dict:
+        assert policy is None
         checkpoint()
         if request["action"] == "batch":
             with tempfile.TemporaryDirectory() as name:
@@ -87,12 +88,12 @@ def office_env(security_env, monkeypatch, tmp_path):  # noqa: F811 - imported py
     dependencies.office_store.cache_clear()
 
 
-def drain(settings):
+def drain(settings, lane="shared"):
     repo, store = job_deps.job_repository(), job_deps.artifact_store()
     worker = Worker(settings, repo, store)
     try:
         for _ in range(10):
-            pair = repo.claim_with_owner(lease_seconds=30, concurrency=2)
+            pair = repo.claim_with_owner(lease_seconds=30, concurrency=2, lane=lane)
             if pair is None:
                 return
             worker.run_one(pair[0].id, pair[1])
@@ -264,6 +265,61 @@ async def test_batch_reload_dedup_selection_and_delete(office_env):
         assert (await client.delete(path, headers=a)).status_code == 200
         assert (await client.get(path, headers=a)).status_code == 404
         assert (await client.get(f"/api/office/documents/{child}", headers=a)).status_code == 404
+
+
+async def test_batch_children_keep_the_bound_profile_through_confirmation(office_env, tmp_path, monkeypatch):
+    office_env.enhanced_runner_socket = str(tmp_path / "enhanced" / "runner.sock")
+    adapter = jobs.run
+    visits = []
+
+    def observe(source, request, *, checkpoint, policy=None) -> dict:
+        assert policy is not None
+        visits.append((request["action"], policy.profile))
+        return adapter(source, request, checkpoint=checkpoint)
+
+    monkeypatch.setattr(jobs, "run", observe)
+    original = supported_docx()
+    package = io.BytesIO()
+    with zipfile.ZipFile(package, "w") as archive:
+        archive.writestr("synthetic.docx", original)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        owner = await session(client, "enhanced-batch-owner")
+        uploaded = await client.post(
+            "/api/office/batches",
+            files={"file": ("file.zip", package.getvalue())},
+            data={"processing_profile": "enhanced", "selected_types": '["person"]'},
+            headers=owner,
+        )
+        assert uploaded.status_code == 202
+        path = f"/api/office/batches/{uploaded.json()['id']}"
+        drain(office_env)
+        assert not visits
+        drain(office_env, lane="enhanced")
+        item = (await client.get(path, headers=owner)).json()
+        child = item["entries"][0]["document_id"]
+        forged = await client.post(path + "/start", json={"documents": [child], "profile": "basic"}, headers=owner)
+        assert forged.status_code == 422
+        assert (await client.post(path + "/start", json={"documents": [child]}, headers=owner)).status_code == 202
+        drain(office_env, lane="enhanced")
+        child_path = f"/api/office/documents/{child}"
+        ready = (await client.get(child_path, headers=owner)).json()
+        assert ready["processing_policy"] == {"profile": "enhanced", "policy_version": 1}
+        edited = await client.patch(
+            child_path,
+            json={
+                "revision": ready["revision"],
+                "decisions": [dict(p, accepted=True) for p in ready["review"]["proposals"]],
+            },
+            headers=owner,
+        )
+        confirmed = await client.post(
+            child_path + "/confirm", json={"revision": edited.json()["revision"]}, headers=owner
+        )
+        assert confirmed.status_code == 202
+        drain(office_env, lane="enhanced")
+        result = await client.post(path + "/package", json={"documents": [child]}, headers=owner)
+        assert result.status_code == 200
+        assert visits == [("batch", "enhanced"), ("review", "enhanced"), ("confirm", "enhanced")]
 
 
 @pytest.mark.parametrize("endpoint", ["documents", "batches", "restore-original", "restore-batch"])

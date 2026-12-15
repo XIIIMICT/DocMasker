@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 from collections.abc import Callable
+from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -21,6 +22,8 @@ from .models import JobKind
 from .schemas import JobAccepted
 
 if TYPE_CHECKING:
+    from src.processing_profiles import ProcessingPolicy
+
     from .cache import CacheFingerprint
     from .storage import ArtifactStore
 
@@ -59,6 +62,7 @@ def _enqueue(
     keys_bytes: bytes | None,
     filename: str,
     write_input: Callable[[ArtifactStore, str], None],
+    policy: ProcessingPolicy | None = None,
 ) -> JobAccepted:
     """
     Staged, atomic enqueue (brief §3.3), shared by the bytes and path paths.
@@ -74,12 +78,17 @@ def _enqueue(
     settings: Settings = get_settings()
     store = artifact_store()
     repo = job_repository()
+    if policy:
+        policy_key = json.dumps(policy.serialize(), sort_keys=True)
+        fingerprint = replace(fingerprint, keys_hash=_digest_of(f"{fingerprint.keys_hash}:{policy_key}".encode()))
     cache_key = build_cache_key(settings, fingerprint)
     staged, created = repo.create_staging(
         kind,
         max_active=settings.jobs_max_active,
         max_attempts=settings.jobs_max_attempts,
         cache_key=cache_key,
+        lane=policy.lane if policy else "shared",
+        processing_policy=policy.serialize() if policy else None,
     )
     if not created:
         # An identical job is already staging/queued/running: attach to it
@@ -115,6 +124,7 @@ def enqueue(
     input_bytes: bytes,
     keys_bytes: bytes | None = None,
     filename: str = "",
+    policy: ProcessingPolicy | None = None,
 ) -> JobAccepted:
     """Enqueue an in-memory (small text / sync-overflow) operation."""
     from .cache import fingerprint_for
@@ -131,6 +141,7 @@ def enqueue(
         keys_bytes=keys_bytes,
         filename=filename,
         write_input=lambda store, job_id: store.write(job_id, "input", input_bytes),
+        policy=policy,
     )
 
 
@@ -141,6 +152,7 @@ def enqueue_from_path(
     input_digest: str,
     keys_bytes: bytes | None = None,
     filename: str = "",
+    policy: ProcessingPolicy | None = None,
 ) -> JobAccepted:
     """
     Enqueue a large staged upload without ever loading it into one `bytes`.
@@ -163,6 +175,7 @@ def enqueue_from_path(
         keys_bytes=keys_bytes,
         filename=filename,
         write_input=lambda store, job_id: store.copy_from(job_id, "input", input_path),
+        policy=policy,
     )
 
 

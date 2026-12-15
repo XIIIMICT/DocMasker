@@ -161,3 +161,8 @@ job workspace. Never enable a host OCR fallback. See docs/RTF_POLICY.md.
 For optional strict PDF use compose.pdf.strict.yaml with pdf-once.sh in addition to the Office supervisor. Initialize separate private volumes before opening the API. See docs/OFFICE_STAGES.md.
 
 Apply migration 0011 before enabling Office traffic. Verify cleanup on synthetic data and follow docs/FRANCE_PORTABLE_PAIR.md before any rollout.
+
+The `profiles` CI job uses `infra/profile-ci/compose.yaml` on native Linux
+x86_64. It builds the application and parser images, generates fixtures, checks
+all three profile routes with real containers, and records the recovery matrix
+and database lanes. See `docs/PROCESSING_PROFILES.ru.md` for the acceptance scope.

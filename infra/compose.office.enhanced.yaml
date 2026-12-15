@@ -1,0 +1,117 @@
+# Optional production overlay. Apply the migration before starting these services.
+x-enhanced-env: &enhanced-env
+  ENHANCED_RUNNER_SOCKET: /office-enhanced/runner.sock
+  ENHANCED_PDF_SOCKET: /office-enhanced-pdf/runner.sock
+
+x-enhanced-runner: &enhanced-runner
+  profiles: [enhanced]
+  network_mode: none
+  user: "100:101"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 64
+  mem_limit: 1536m
+  cpus: 1
+  restart: unless-stopped
+  healthcheck:
+    test: [CMD, /app/.venv/bin/python, -c, "import pathlib; assert pathlib.Path('/office-work/runner.sock').is_socket()"]
+    interval: 5s
+    timeout: 2s
+    retries: 10
+
+services:
+  back:
+    environment:
+      <<: *enhanced-env
+      BASIC_PDF_SOCKET: /office-basic-pdf/runner.sock
+    depends_on:
+      office-enhanced:
+        condition: service_healthy
+      pdf-enhanced:
+        condition: service_healthy
+      pdf-basic:
+        condition: service_healthy
+    volumes:
+      - enhanced-work:/office-enhanced
+      - enhanced-pdf-work:/office-enhanced-pdf
+      - basic-pdf-work:/office-basic-pdf
+  worker:
+    environment:
+      BASIC_PDF_SOCKET: /office-basic-pdf/runner.sock
+    depends_on:
+      pdf-basic:
+        condition: service_healthy
+    volumes:
+      - basic-pdf-work:/office-basic-pdf
+  worker-enhanced:
+    profiles: [enhanced]
+    build:
+      context: ./back
+      target: prod
+    user: "100:101"
+    env_file: ./.env
+    command: [python, -m, src.jobs.worker]
+    environment:
+      <<: *enhanced-env
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@${POSTGRES_HOST_DOCKER:-postgres}:5432/${POSTGRES_DB:?}
+      VALKEY_URL: redis://:${VALKEY_PASSWORD:?}@${VALKEY_HOST_DOCKER:-valkey}:6379/0
+      JOBS_WORKER_LANE: enhanced
+      JOBS_CONCURRENCY: "1"
+      OFFICE_CONFIRMATION: ${OFFICE_CONFIRMATION:-false}
+      ORIGINAL_RECOVERY: ${ORIGINAL_RECOVERY:-false}
+      OFFICE_BATCH: ${OFFICE_BATCH:-false}
+      RTF_IMPORT: ${RTF_IMPORT:-false}
+      XLSM_IMPORT: ${XLSM_IMPORT:-false}
+      OFFICE_RUNNER_SOCKET: /office-work/runner.sock
+      SMTP_HOST: ""
+      SMTP_PORT: ""
+      SMTP_USER: ""
+      SMTP_PASSWORD: ""
+      SMTP_FROM: ""
+      ADMIN_NOTIFICATION_EMAIL: ""
+    depends_on:
+      office-enhanced:
+        condition: service_healthy
+      pdf-enhanced:
+        condition: service_healthy
+    volumes:
+      - jobs-data:/app/jobs
+      - enhanced-work:/office-enhanced
+      - enhanced-pdf-work:/office-enhanced-pdf
+      - ./back/config/masking/exceptions.yaml:/app/config/masking/exceptions.yaml:ro
+    networks: [net]
+    restart: unless-stopped
+  office-enhanced:
+    <<: *enhanced-runner
+    image: kashtanka-office-runner:local
+    environment:
+      OFFICE_PROFILE: enhanced
+    volumes:
+      - enhanced-work:/office-work
+  pdf-enhanced:
+    <<: *enhanced-runner
+    build:
+      context: ./back
+      target: pdf-once
+    image: kashtanka-pdf-persistent:local
+    environment:
+      OFFICE_PROFILE: enhanced
+      OFFICE_PDF_ONLY: "1"
+      OFFICE_SINGLE_USE: "0"
+    volumes:
+      - enhanced-pdf-work:/office-work
+  pdf-basic:
+    <<: *enhanced-runner
+    image: kashtanka-pdf-persistent:local
+    environment:
+      OFFICE_PROFILE: basic
+      OFFICE_PDF_ONLY: "1"
+      OFFICE_SINGLE_USE: "0"
+    volumes:
+      - basic-pdf-work:/office-work
+
+volumes:
+  enhanced-work:
+  enhanced-pdf-work:
+  basic-pdf-work:

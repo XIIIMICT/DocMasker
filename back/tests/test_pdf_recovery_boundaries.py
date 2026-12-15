@@ -79,7 +79,8 @@ async def test_pair_and_zip_staging_delegate_exact_bytes_then_clean(staged_api, 
     calls = []
     job = accepted(str(uuid.uuid4()))
 
-    def enqueue(kind: str, *, input_path: Path, input_digest: str, keys_bytes: bytes) -> JobAccepted:
+    def enqueue(kind: str, *, input_path: Path, input_digest: str, keys_bytes: bytes, policy=None) -> JobAccepted:
+        assert policy is None
         data = input_path.read_bytes()
         assert input_digest == hashlib.sha256(data).hexdigest()
         calls.append((kind, data, keys_bytes))
@@ -146,11 +147,14 @@ async def test_apply_invalid_envelopes_never_reach_export(body, status, monkeypa
 async def test_existing_apply_mode_response_contract(staged_api, monkeypatch, reversible):
     job_id = str(uuid.uuid4())
     staged_api.write(job_id, "result", b"immutable-review-archive")
+    staged_api.write(job_id, "keys", b"{}")
     monkeypatch.setattr(router, "artifact_store", lambda: staged_api)
     monkeypatch.setattr(
         router,
         "job_repository",
-        lambda: SimpleNamespace(get=lambda _: SimpleNamespace(id=job_id, kind="review_pdf", has_result=True)),
+        lambda: SimpleNamespace(
+            get=lambda _: SimpleNamespace(id=job_id, kind="review_pdf", has_result=True, processing_policy=None)
+        ),
     )
     monkeypatch.setattr(router, "enqueue_from_path", lambda *_args, **_kwargs: accepted(job_id))
     monkeypatch.setattr(router, "_apply", lambda *_args: b"synthetic-irreversible-output")

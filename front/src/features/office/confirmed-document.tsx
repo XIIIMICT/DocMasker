@@ -146,8 +146,7 @@ export function ConfirmedDocument({
         if (!file) return;
         const form = new FormData();
         form.append("file", file);
-        if (strict) form.append("strict", "1");
-        if (profile !== "basic") form.append("download_profile", profile);
+        form.append("processing_profile", strict ? "strict" : profile);
         form.append("selected_types", JSON.stringify(choice.attributes));
         const value = await officeRequest<OfficeDocument>("documents", {
             method: "POST",

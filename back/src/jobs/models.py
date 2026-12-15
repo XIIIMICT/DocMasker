@@ -72,6 +72,7 @@ class Job:
     cache_key: str | None = None
     finished_at: float | None = None
     owner_id: str | None = None
+    processing_policy: dict[str, str | int] | None = None
 
     @property
     def is_active(self) -> bool:

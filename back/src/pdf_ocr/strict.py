@@ -5,6 +5,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from src.office.isolated import OfficeNativeError, _read, run
+from src.processing_profiles import ProcessingPolicy
 
 from .limits import MAX_ARTIFACT_BYTES, MAX_PAGES, PdfReviewError
 
@@ -39,6 +40,8 @@ def process(
     source: Path | None,
     progress: Callable[[int], None] | None,
     checkpoint: Callable[[], None] | None,
+    *,
+    policy: ProcessingPolicy | None = None,
 ) -> None:
     try:
         data = _read(source, MAX_ARTIFACT_BYTES) if source is not None else b""
@@ -48,6 +51,7 @@ def process(
             checkpoint=checkpoint or (lambda: None),
             pdf_folder=folder,
             progress=progress,
+            policy=policy,
         )
     except (OSError, ValueError) as error:
         code = str(error) if isinstance(error, OfficeNativeError) else ""

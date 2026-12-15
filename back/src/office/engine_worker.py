@@ -39,8 +39,29 @@ SAFE_CODES = frozenset(
         "batch_expanded_too_large",
         "nested_batch_archive",
         "invalid_batch_archive",
+        "invalid_keys",
     }
 )
+
+
+def _restore_package(workspace: Path) -> None:
+    from src.office.recovery_batch import BatchRecoveryError, restore_batch  # noqa: PLC0415
+
+    events: list[tuple[str, int]] = []
+
+    def report(number: str, step: int) -> None:
+        events.append((number, step))
+        target = workspace / "batch-progress.json"
+        temporary = target.with_suffix(".tmp")
+        temporary.write_text(json.dumps(events))
+        temporary.replace(target)
+
+    try:
+        result = restore_batch((workspace / "input").read_bytes(), None, report)
+    except BatchRecoveryError as error:
+        (workspace / "batch-error.json").write_text(json.dumps({"number": error.number, "reason": error.reason}))
+    else:
+        (workspace / "restored").write_bytes(result)
 
 
 def main() -> None:
@@ -56,7 +77,7 @@ def main() -> None:
         if not isinstance(request, dict):
             request = {}
             raise TypeError  # noqa: TRY301 - fixed protocol type refusal
-        if request["kind"] == "pdf" and request.get("strict") is True:
+        if request["kind"] == "pdf":
             import sys  # noqa: PLC0415
 
             from src.pdf_ocr.isolated import _main  # noqa: PLC0415
@@ -71,15 +92,41 @@ def main() -> None:
                 return
             (workspace / "response.json").write_text('{"ok":true}')
             return
-        if request["kind"] == "txt" and request.get("strict") is True and request["action"] == "mask":
-            from src.masking.schemas import MaskRequest, MaskResponse  # noqa: PLC0415
-            from src.masking.service import mask_document, mask_stats  # noqa: PLC0415
+        if (
+            request["kind"] == "txt"
+            and request["action"] in ("mask", "unmask")
+            and (request.get("strict") is True or request.get("processing_profile") == "enhanced")
+        ):
+            from src.masking.schemas import MaskRequest, MaskResponse, UnmaskRequest, UnmaskResponse  # noqa: PLC0415
+            from src.masking.service import mask_document, mask_stats, unmask_document  # noqa: PLC0415
 
             text = (workspace / "input").read_bytes().decode("utf-8")
-            masked, entities, keys = mask_document(MaskRequest(text=text))
-            payload = MaskResponse(text=masked, stats=mask_stats(entities), keys=keys.to_yaml())
+            if request["action"] == "mask":
+                masked, entities, keys = mask_document(MaskRequest(text=text))
+                payload = MaskResponse(text=masked, stats=mask_stats(entities), keys=keys.to_yaml())
+            else:
+                keys_text = (workspace / "keys").read_text()
+                payload = UnmaskResponse(text=unmask_document(UnmaskRequest(text=text, keys=keys_text)))
             (workspace / "result.json").write_text(payload.model_dump_json())
             (workspace / "response.json").write_text('{"ok":true}')
+            return
+        if request["kind"] == "zip" and request["action"] == "restore_batch":
+            _restore_package(workspace)
+            (workspace / "response.json").write_text('{"ok":true}')
+            return
+        if request["kind"] == "portable" and request["action"] == "restore_original":
+            from src.office.recovery import restore_original  # noqa: PLC0415
+
+            try:
+                data, extension = restore_original(
+                    (workspace / "input").read_bytes(), (workspace / "keys").read_bytes()
+                )
+            except ValueError:
+                (workspace / "response.json").write_text('{"ok":false,"code":"invalid_keys"}')
+            else:
+                (workspace / "restored").write_bytes(data)
+                (workspace / "extension").write_text(extension)
+                (workspace / "response.json").write_text('{"ok":true}')
             return
         if request["kind"] == "zip" and request["action"] == "batch":
             from src.office.batch import extract  # noqa: PLC0415 - untrusted archive parsing stays confined

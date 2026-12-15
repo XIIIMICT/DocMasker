@@ -61,8 +61,8 @@ export function reportFailure(error: unknown) {
         "Не удалось защитить файл. Скачивание отменено. Проверьте размер комплекта и поддержку шифрования в браузере.",
     );
 }
-export async function downloadUrl(url: string, name: string) {
-    const saveArtifact = beginDownload();
+export async function downloadUrl(url: string, name: string, minimum: Profile = "basic") {
+    const saveArtifact = beginDownload(minimum);
     const response = await fetch(url, { cache: "no-store" });
     if (!response.ok) throw new Error("Файл недоступен.");
     await saveArtifact(await response.blob(), name);

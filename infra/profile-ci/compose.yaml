@@ -1,0 +1,142 @@
+name: dm-profile-linux
+x-api: &api
+  image: dm-profile-linux:api
+  user: "100:101"
+  environment: &env
+    BACKEND_PORT: "8000"
+    DATABASE_URL: postgresql+psycopg://profile_lab:synthetic-pg@postgres:5432/profile_lab
+    VALKEY_URL: redis://valkey:6379/0
+    CACHE_ENABLED: "true"
+    CACHE_KEY_SECRET: synthetic-profile-linux-cache-not-for-use
+    AUTH_ACCESS_MODE: temporary
+    AUTH_BRIDGE_SECRET: synthetic-profile-linux-bridge-not-for-use
+    AUTH_APP_ORIGIN: http://127.0.0.1:15361
+    OFFICE_CONFIRMATION: "true"
+    ORIGINAL_RECOVERY: "true"
+    OFFICE_BATCH: "true"
+    RTF_IMPORT: "true"
+    XLSM_IMPORT: "true"
+    OFFICE_RUNNER_SOCKET: /office-work/runner.sock
+    BASIC_PDF_SOCKET: /office-basic-pdf/runner.sock
+    ENHANCED_RUNNER_SOCKET: /office-enhanced/runner.sock
+    ENHANCED_PDF_SOCKET: /office-enhanced-pdf/runner.sock
+    STRICT_RUNNER_SOCKET: /office-strict/once.sock
+    STRICT_PDF_SOCKET: /office-strict-pdf/once.sock
+    JOBS_DIR: /app/jobs
+    JOBS_POLL_SECONDS: "0.4"
+    JOBS_CONCURRENCY: "1"
+  volumes:
+    - jobs:/app/jobs
+    - basic:/office-work
+    - basic-pdf:/office-basic-pdf
+    - strict:/office-strict
+    - strict-pdf:/office-strict-pdf
+x-runner: &runner
+  network_mode: none
+  user: "100:101"
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  pids_limit: 64
+  mem_limit: 1536m
+  cpus: 2
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: profile_lab
+      POSTGRES_PASSWORD: synthetic-pg
+      POSTGRES_DB: profile_lab
+    volumes: [postgres:/var/lib/postgresql]
+    healthcheck:
+      test: [CMD, pg_isready, -U, profile_lab]
+      interval: 2s
+      timeout: 2s
+      retries: 25
+  valkey:
+    image: valkey/valkey:8-alpine
+    command: [valkey-server, --save, "", --appendonly, "no"]
+  init:
+    image: python:3.15-alpine
+    network_mode: none
+    user: "0:0"
+    volumes:
+      - jobs:/check/jobs
+      - basic:/check/basic
+      - basic-pdf:/check/basic-pdf
+      - enhanced:/check/enhanced
+      - enhanced-pdf:/check/enhanced-pdf
+      - strict:/check/strict
+      - strict-pdf:/check/strict-pdf
+    command: [sh, -c, "chown 100:101 /check/* && chmod 700 /check/*"]
+  basic:
+    <<: *runner
+    image: dm-profile-linux:office
+    volumes: [basic:/office-work]
+  enhanced:
+    <<: *runner
+    image: dm-profile-linux:office
+    environment: {OFFICE_PROFILE: enhanced}
+    volumes: [enhanced:/office-work]
+  strict:
+    <<: *runner
+    image: dm-profile-linux:office
+    environment: {OFFICE_SINGLE_USE: "1"}
+    volumes: [strict:/office-work]
+  basic-pdf:
+    <<: *runner
+    image: dm-profile-linux:pdf
+    environment: {OFFICE_PROFILE: basic, OFFICE_SINGLE_USE: "0"}
+    volumes: [basic-pdf:/office-work]
+  enhanced-pdf:
+    <<: *runner
+    image: dm-profile-linux:pdf
+    environment: {OFFICE_PROFILE: enhanced, OFFICE_SINGLE_USE: "0"}
+    volumes: [enhanced-pdf:/office-work]
+  strict-pdf:
+    <<: *runner
+    image: dm-profile-linux:pdf
+    volumes: [strict-pdf:/office-work]
+  back:
+    <<: *api
+    volumes:
+      - jobs:/app/jobs
+      - basic:/office-work
+      - basic-pdf:/office-basic-pdf
+      - enhanced:/office-enhanced
+      - enhanced-pdf:/office-enhanced-pdf
+      - strict:/office-strict
+      - strict-pdf:/office-strict-pdf
+    ports: ["127.0.0.1:18361:8000"]
+  worker:
+    <<: *api
+    command: [python, -m, src.jobs.worker]
+  worker-enhanced:
+    <<: *api
+    environment:
+      <<: *env
+      JOBS_WORKER_LANE: enhanced
+    command: [python, -m, src.jobs.worker]
+    volumes:
+      - jobs:/app/jobs
+      - enhanced:/office-enhanced
+      - enhanced-pdf:/office-enhanced-pdf
+  front:
+    image: dm-profile-linux:front
+    environment:
+      PORT: "5001"
+      BACKEND_INTERNAL_URL: http://back:8000
+      AUTH_ACCESS_MODE: temporary
+      AUTH_APP_ORIGIN: http://127.0.0.1:15361
+      AUTH_BRIDGE_SECRET: synthetic-profile-linux-bridge-not-for-use
+      AUTH_SESSION_SECRET: synthetic-profile-linux-session-not-for-use
+    ports: ["127.0.0.1:15361:5001"]
+volumes:
+  jobs:
+  postgres:
+  basic:
+  basic-pdf:
+  enhanced:
+  enhanced-pdf:
+  strict:
+  strict-pdf:

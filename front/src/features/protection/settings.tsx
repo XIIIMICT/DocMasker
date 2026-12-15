@@ -8,11 +8,13 @@ export function ProtectionSettings({
     profile,
     setProfile,
     strictAvailable,
+    enhancedAvailable = false,
     locked,
 }: {
     profile: Profile;
     setProfile: (p: Profile) => void;
     strictAvailable: boolean;
+    enhancedAvailable?: boolean;
     locked: boolean;
 }) {
     const [optional, setOptional] = useState(false);
@@ -88,7 +90,9 @@ export function ProtectionSettings({
                         }}
                     >
                         <option value="basic">Базовый</option>
-                        <option value="enhanced">Повышенный</option>
+                        <option disabled={!enhancedAvailable} value="enhanced">
+                            {enhancedAvailable ? "Повышенный" : "Повышенный · недоступен"}
+                        </option>
                         <option disabled={!strictAvailable} value="strict">
                             {strictAvailable ? "Строгий" : "Строгий · недоступен"}
                         </option>

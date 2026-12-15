@@ -84,6 +84,7 @@ async function checked(response: Response) {
 
 export function PdfWorkspace({
     strict = false,
+    processingProfile,
     file,
     onChooseAnotherFile,
     officeEnabled = false,
@@ -91,6 +92,7 @@ export function PdfWorkspace({
     onSessionPdf,
 }: {
     strict?: boolean;
+    processingProfile?: "basic" | "enhanced" | "strict";
     file: File;
     onChooseAnotherFile: () => void;
     officeEnabled?: boolean;
@@ -129,13 +131,18 @@ export function PdfWorkspace({
             edit: review ? () => setStep("2") : undefined,
             download: result ? () => downloadArtifact(result, "masked.pdf") : undefined,
             downloadKeys: resultJob
-                ? () => downloadUrl(`/api/pdf-results/${resultJob.job_id}/keys`, "keys.yaml")
+                ? () =>
+                      downloadUrl(
+                          `/api/pdf-results/${resultJob.job_id}/keys`,
+                          "keys.yaml",
+                          processingProfile,
+                      )
                 : undefined,
             downloadArchive: resultJob
-                ? () => downloadUrl(resultJob.result_url, "pdf-with-keys.zip")
+                ? () => downloadUrl(resultJob.result_url, "pdf-with-keys.zip", processingProfile)
                 : undefined,
         }),
-        [file.name, result, resultUrl, busy, error, review, resultJob],
+        [file.name, result, resultUrl, busy, error, review, resultJob, processingProfile],
     );
     useEffect(() => {
         onSessionPdf?.(currentPdf);
@@ -276,7 +283,8 @@ export function PdfWorkspace({
         try {
             const form = new FormData();
             form.set("file", file);
-            if (strict) form.set("strict", "1");
+            if (processingProfile) form.set("processing_profile", processingProfile);
+            else if (strict) form.set("strict", "1");
             form.set("selected_types", JSON.stringify(labels));
             if (profile?.snapshot) form.set("profile_snapshot", JSON.stringify(profile.snapshot));
             const accepted = (await (

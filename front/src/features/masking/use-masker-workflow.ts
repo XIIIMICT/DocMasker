@@ -27,7 +27,7 @@ import {
     type DocxReviewProposal,
     type ModeState,
 } from "@/features/masking/types";
-import { downloadArtifact as downloadBlob } from "@/features/protection/download";
+import { downloadArtifact as downloadBlob, type Profile } from "@/features/protection/download";
 import {
     applyReviewDecisions,
     createReviewSession,
@@ -1710,7 +1710,7 @@ export function useMaskerWorkflow() {
         }
     }
 
-    async function handleUnmask() {
+    async function handleUnmask(protection: Profile = "basic") {
         if (busy || state.selectingFiles || state.recoveryFormat === "pdf") return;
         const epoch = ++restoreEpoch.current;
         const restoreUpdate = (patch: Partial<ModeState>) => {
@@ -1730,6 +1730,7 @@ export function useMaskerWorkflow() {
             try {
                 const form = new FormData();
                 form.append("file", state.recoveryBatch.archive);
+                if (protection !== "basic") form.append("processing_profile", protection);
                 const response = await fetch("/api/office/restore-batch-progress", {
                     method: "POST",
                     body: form,
@@ -1768,6 +1769,7 @@ export function useMaskerWorkflow() {
                 if (recoveryKeysFormat(demaskKeys) === "original") {
                     const form = new FormData();
                     form.append("file", selectedFile!);
+                    if (protection !== "basic") form.append("processing_profile", protection);
                     form.append(
                         "keys",
                         new Blob([demaskKeys], { type: "application/yaml" }),
@@ -1796,6 +1798,10 @@ export function useMaskerWorkflow() {
                     endJob();
                     return;
                 }
+                if (protection !== "basic")
+                    throw new Error(
+                        "Для выбранного профиля загрузите ключ точного восстановления оригинала.",
+                    );
                 const response = await requestFileUnmask();
                 if (!response.ok) {
                     throw new Error(await readErrorDetail(response));
@@ -1819,7 +1825,7 @@ export function useMaskerWorkflow() {
                     error: null,
                 });
             } else {
-                const response = await requestTextUnmask();
+                const response = await requestTextUnmask(protection);
                 if (!response.ok) {
                     throw new Error(await readErrorDetail(response));
                 }
@@ -1857,10 +1863,10 @@ export function useMaskerWorkflow() {
         return payload?.detail ?? `Ошибка сервера (${response.status}).`;
     }
 
-    async function requestTextUnmask(): Promise<Response> {
-        return fetch("/api/unmask", {
+    async function requestTextUnmask(protection: Profile): Promise<Response> {
+        return fetch(protection === "basic" ? "/api/unmask" : "/api/office/protected-text-unmask", {
             method: "POST",
-            headers: { "Content-Type": "application/json" },
+            headers: { "Content-Type": "application/json", "X-Processing-Profile": protection },
             body: JSON.stringify({ text: input, keys: demaskKeys }),
         });
     }

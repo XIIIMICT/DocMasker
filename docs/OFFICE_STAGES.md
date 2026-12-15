@@ -12,6 +12,9 @@ review and recovery flow together. `OFFICE_BATCH`, `RTF_IMPORT`, and
 picker additions also require matching `NEXT_PUBLIC_RTF_IMPORT` and
 `NEXT_PUBLIC_XLSM_IMPORT` build flags. Browser flags never grant server access.
 
+The versioned processing profiles and enhanced worker overlay are documented
+in [PROCESSING_PROFILES.ru.md](PROCESSING_PROFILES.ru.md).
+
 An Office worker uses the existing PostgreSQL jobs queue, migrations 0009 and
 0010, and a private shared spool. One Office-family job can run at a time;
 ordinary jobs can still be claimed. The parser is a separate credential-free
@@ -144,8 +147,9 @@ to initialize the dedicated volume from the built Office image (100:101).
 No Docker socket or credentials are mounted into the application or parser.
 The optional multipart field `strict=1` is persisted with the review. Each
 native operation, including confirmation, consumes a fresh one-use container
-over a separate Unix socket; ordinary runners reject strict requests. A missing
-socket fails the operation. Container turnover can briefly prevent admission.
+over a separate Unix socket. During container turnover the caller waits up to
+10 seconds to connect to that same socket. It fails closed if the socket stays
+unavailable. The caller never resends an operation after connecting.
 Do not enable the strict overlay without the host supervisor.
 
 For scanned PDF also include infra/compose.pdf.strict.yaml, build pdf-once

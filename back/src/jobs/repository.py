@@ -26,6 +26,7 @@ from .schema import ALLOWED_TRANSITIONS, jobs
 
 if TYPE_CHECKING:
     from src.config import Settings
+    from src.processing_profiles import Lane
 
 
 class JobQueueFullError(RuntimeError):
@@ -76,6 +77,7 @@ def _row_to_job(row: Any) -> Job:  # noqa: ANN401 (SQLAlchemy Row is dynamically
         cache_key=m["cache_key"],
         finished_at=m["finished_at"].timestamp() if m["finished_at"] else None,
         owner_id=m["owner_id"],
+        processing_policy=m["processing_policy"],
     )
 
 
@@ -123,7 +125,16 @@ class JobRepository:
 
     # -- staging / enqueue ---------------------------------------------------
 
-    def create_staging(self, kind: JobKind, *, max_active: int, max_attempts: int, cache_key: str) -> tuple[Job, bool]:
+    def create_staging(
+        self,
+        kind: JobKind,
+        *,
+        max_active: int,
+        max_attempts: int,
+        cache_key: str,
+        lane: Lane = "shared",
+        processing_policy: dict[str, str | int] | None = None,
+    ) -> tuple[Job, bool]:
         """
         Insert a `staging` row, or attach to an identical active job (§4.5).
 
@@ -142,6 +153,7 @@ class JobRepository:
                 select(jobs.c.id)
                 .where(
                     jobs.c.cache_key == cache_key,
+                    jobs.c.processing_lane == lane,
                     jobs.c.owner_id == owner_id(),
                     jobs.c.status.in_(("staging", "queued", "running", "cancelling")),
                 )
@@ -165,7 +177,10 @@ class JobRepository:
                 active = session.execute(
                     select(func.count())
                     .select_from(jobs)
-                    .where(jobs.c.status.in_(("staging", "queued", "running", "cancelling")))
+                    .where(
+                        jobs.c.processing_lane == lane,
+                        jobs.c.status.in_(("staging", "queued", "running", "cancelling")),
+                    )
                 ).scalar_one()
                 if active >= max_active:
                     msg = "Очередь заданий переполнена. Повторите позже."
@@ -174,6 +189,8 @@ class JobRepository:
                     jobs.insert().values(
                         id=job_id,
                         kind=kind,
+                        processing_lane=lane,
+                        processing_policy=processing_policy,
                         status="staging",
                         phase="queued",
                         progress=0,
@@ -200,12 +217,17 @@ class JobRepository:
         """Attach verified artifacts and move `staging -> queued` in one transaction."""
         with self._session() as session, session.begin():
             current = session.execute(
-                select(jobs.c.status).where(jobs.c.id == uuid.UUID(job_id)).with_for_update()
-            ).scalar_one_or_none()
+                select(jobs.c.status, jobs.c.processing_lane).where(jobs.c.id == uuid.UUID(job_id)).with_for_update()
+            ).one_or_none()
             if current is None:
                 raise JobNotFoundError(job_id)
-            self._transition(current, "queued")
+            self._transition(current.status, "queued")
             now = self._db_now(session)
+            deadline = (
+                now + timedelta(seconds=min(ttl_seconds, self._settings.enhanced_queue_wait_seconds))
+                if current.processing_lane == "enhanced"
+                else None
+            )
             result = session.execute(
                 update(jobs)
                 .where(jobs.c.id == uuid.UUID(job_id), jobs.c.status == "staging")
@@ -214,6 +236,7 @@ class JobRepository:
                     phase="queued",
                     input_artifact=input_artifact,
                     keys_artifact=keys_artifact,
+                    queue_expires_at=deadline,
                     result_expires_at=now + timedelta(seconds=ttl_seconds),
                     expires_at=now + timedelta(seconds=ttl_seconds),
                     updated_at=now,
@@ -289,6 +312,7 @@ class JobRepository:
         lease_seconds: float,
         concurrency: int,
         worker_id: str | None = None,
+        lane: Lane = "shared",
     ) -> tuple[Job, Claim] | None:
         """
         Atomically claim the oldest eligible job with `FOR UPDATE SKIP LOCKED`.
@@ -354,7 +378,7 @@ class JobRepository:
                         )
                     )
             running = session.execute(
-                select(func.count()).select_from(jobs).where(jobs.c.status == "running")
+                select(func.count()).select_from(jobs).where(jobs.c.processing_lane == lane, jobs.c.status == "running")
             ).scalar_one()
             if running >= concurrency:
                 return None
@@ -362,12 +386,18 @@ class JobRepository:
             office_running = session.execute(
                 select(func.count())
                 .select_from(jobs)
-                .where(jobs.c.kind.in_(office_kinds), jobs.c.status.in_(("running", "cancelling")))
+                .where(
+                    jobs.c.processing_lane == lane,
+                    jobs.c.kind.in_(office_kinds),
+                    jobs.c.status.in_(("running", "cancelling")),
+                )
             ).scalar_one()
             row = session.execute(
                 select(jobs.c.id)
                 .where(
                     jobs.c.status == "queued",
+                    jobs.c.processing_lane == lane,
+                    (jobs.c.attempt > 0) | (jobs.c.queue_expires_at.is_(None)) | (jobs.c.queue_expires_at > now),
                     (jobs.c.next_attempt_at.is_(None)) | (jobs.c.next_attempt_at <= now),
                     ~jobs.c.kind.in_(office_kinds) if office_running else jobs.c.kind.is_not(None),
                 )
@@ -642,7 +672,8 @@ class JobRepository:
                 update(jobs)
                 .where(
                     jobs.c.status == "queued",
-                    jobs.c.created_at <= now - timedelta(seconds=queue_wait_seconds),
+                    (jobs.c.created_at <= now - timedelta(seconds=queue_wait_seconds))
+                    | ((jobs.c.attempt == 0) & (jobs.c.queue_expires_at <= now)),
                 )
                 .values(status="expired", error_code="queue_timeout", updated_at=now)
             )

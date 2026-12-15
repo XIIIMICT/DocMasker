@@ -5,7 +5,7 @@ async function proxy(request: Request, context: { params: Promise<{ path: string
     const { path } = await context.params;
     const route = path.join("/");
     if (
-        !/^(features|strict-text|documents-overview|restore-original|restore-batch(?:-progress)?|documents(?:\/[a-f0-9-]{36}(?:\/(?:source|result|keys|archive|confirm|retry))?)?|batches(?:\/[a-f0-9-]{36}(?:\/(?:start|result|package))?)?)$/.test(
+        !/^(features|strict-text|protected-text-unmask|documents-overview|restore-original|restore-batch(?:-progress)?|documents(?:\/[a-f0-9-]{36}(?:\/(?:source|result|keys|archive|confirm|retry))?)?|batches(?:\/[a-f0-9-]{36}(?:\/(?:start|result|package))?)?)$/.test(
             route,
         )
     ) {
@@ -24,6 +24,9 @@ async function proxy(request: Request, context: { params: Promise<{ path: string
             ? { "Content-Type": request.headers.get("Content-Type")! }
             : {},
     };
+    const profile = request.headers.get("X-Processing-Profile");
+    if ((route === "strict-text" || route === "protected-text-unmask") && profile)
+        init.headers = { ...init.headers, "X-Processing-Profile": profile };
     if (!["GET", "HEAD"].includes(request.method)) init.body = request.body;
     return passThrough(
         await postToBackend(`/api/office/${route}`, init, "review-file", request.signal),

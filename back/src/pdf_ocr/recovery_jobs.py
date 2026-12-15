@@ -9,6 +9,7 @@ from src.jobs.models import JobPhase
 from src.jobs.operations import JobExecutionError
 from src.jobs.storage import ArtifactStore
 from src.private_workspace import private_workspace
+from src.processing_profiles import ProcessingPolicy
 
 from .isolated import run
 from .limits import MAX_ARTIFACT_BYTES, PdfReviewError
@@ -50,7 +51,12 @@ def unpack(data: bytes, folder: Path, *, review: bool = False) -> None:
 
 
 def execute(
-    store: ArtifactStore, job_id: str, *, progress: Callable[[JobPhase, int], None], checkpoint: Callable[[], None]
+    store: ArtifactStore,
+    job_id: str,
+    *,
+    progress: Callable[[JobPhase, int], None],
+    checkpoint: Callable[[], None],
+    policy: ProcessingPolicy | None = None,
 ) -> dict[str, bytes]:
     checkpoint()
     kind = store.read(job_id, "kind").decode("ascii")
@@ -68,7 +74,7 @@ def execute(
         (folder / "request.json").write_bytes(options)
         progress("validation", 10)
         try:
-            run(kind, folder, source=source, checkpoint=checkpoint)
+            run(kind, folder, source=source, checkpoint=checkpoint, policy=policy)
         except PdfReviewError as error:
             raise JobExecutionError(error.code, retryable=error.code == "pdf_busy") from error
         checkpoint()

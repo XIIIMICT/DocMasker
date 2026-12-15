@@ -15,6 +15,7 @@ import psutil
 
 from src.config import get_settings
 from src.native_environment import native_environment
+from src.processing_profiles import ProcessingPolicy
 
 from .limits import MAX_ARTIFACT_BYTES, MAX_JOB_SECONDS, MAX_RSS_BYTES, PdfReviewError
 
@@ -26,6 +27,7 @@ def run(
     source: Path | None = None,
     progress: Callable[[int], None] | None = None,
     checkpoint: Callable[[], None] | None = None,
+    policy: ProcessingPolicy | None = None,
 ) -> None:
     lock_path = folder.parent / ".pdf-processing.lock"
     with lock_path.open("a") as lock:
@@ -40,10 +42,10 @@ def run(
         if action in {"analyze", "export", "apply_pdf"}:
             options = folder / ("options.json" if action == "analyze" else "request.json")
             single_use = json.loads(options.read_bytes()).get("strict") is True
-        if single_use:
+        if single_use or policy is not None:
             from .strict import process as isolated_pdf  # noqa: PLC0415
 
-            isolated_pdf(action, folder, source, progress, checkpoint)
+            isolated_pdf(action, folder, source, progress, checkpoint, **({"policy": policy} if policy else {}))
             return
         process = subprocess.Popen(  # noqa: S603 - fixed module and server-generated paths, no shell
             [sys.executable, "-m", "src.pdf_ocr.isolated", action, str(folder), str(source or folder)],

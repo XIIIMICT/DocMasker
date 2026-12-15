@@ -236,10 +236,56 @@ jobs:
         if: always()
         run: docker compose -f infra/compose.ci.yaml down --volumes --remove-orphans
 
+  profiles:
+    name: Server profile round trips (Linux x86_64)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: "1.4"
+      - name: Confirm native x86_64 and validate Compose
+        run: |
+          test "$(uname -m)" = x86_64
+          test "$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')" = linux/amd64
+          echo "PROFILE_CI_OUTPUT=$RUNNER_TEMP/profile-ci" >> "$GITHUB_ENV"
+          docker compose -f infra/profile-ci/compose.yaml config --quiet
+      - name: Install frozen frontend dependencies for the acceptance client
+        working-directory: front
+        run: bun install --frozen-lockfile
+      - name: Build application and parser images
+        run: |
+          docker build --platform linux/amd64 --target prod -t dm-profile-linux:api back
+          docker build --platform linux/amd64 --target pdf-once -t dm-profile-linux:pdf back
+          docker build --platform linux/amd64 -f infra/Dockerfile.office -t dm-profile-linux:office .
+          docker build --platform linux/amd64 --target prod \
+            --build-arg NEXT_PUBLIC_RTF_IMPORT=true --build-arg NEXT_PUBLIC_XLSM_IMPORT=true \
+            -t dm-profile-linux:front front
+      - name: Mask and restore seven formats in each of the three profiles
+        run: bash infra/profile-ci/run.sh "$PROFILE_CI_OUTPUT"
+      - name: Collect isolated runner logs
+        if: always()
+        run: |
+          mkdir -p "$PROFILE_CI_OUTPUT"
+          docker compose -f infra/profile-ci/compose.yaml logs --no-color > "$PROFILE_CI_OUTPUT/compose.log"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: profile-x86-reports
+          path: |
+            ${{ env.PROFILE_CI_OUTPUT }}/*.log
+            ${{ env.PROFILE_CI_OUTPUT }}/*.jsonl
+            ${{ env.PROFILE_CI_OUTPUT }}/*.tsv
+          retention-days: 7
+      - name: Remove isolated test stack
+        if: always()
+        run: docker compose -f infra/profile-ci/compose.yaml down --volumes --remove-orphans
+
   required:
     name: CI required
     if: always()
-    needs: [config, back, front, office, production]
+    needs: [config, back, front, office, production, profiles]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:

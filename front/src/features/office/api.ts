@@ -8,6 +8,9 @@ export type OfficeProcessing = ProcessingSnapshot & { operation: "review" | "con
 export type OfficeFeatures = {
     strict?: boolean;
     strict_pdf?: boolean;
+    enhanced?: boolean;
+    enhanced_pdf?: boolean;
+    basic_pdf?: boolean;
     synthetic_only?: boolean;
     confirmation: boolean;
     original_recovery: boolean;

@@ -9,6 +9,7 @@ import { ProcessingProgress, restoreStages } from "@/shared/ui/processing-progre
 import { UploadDropzone } from "@/shared/ui/upload-dropzone";
 
 export interface PdfRecoveryProps {
+    processingProfile?: "basic" | "enhanced" | "strict";
     file?: File | null;
     keysFile?: File | null;
     archiveFile?: File | null;
@@ -90,6 +91,7 @@ export function PdfRecovery(props: PdfRecoveryProps) {
         setProgress(0);
         try {
             const form = new FormData();
+            if (props.processingProfile) form.set("processing_profile", props.processingProfile);
             if (archive) form.set("archive", archive);
             else {
                 form.set("file", file!);

@@ -95,7 +95,8 @@ async def test_incomplete_field_is_terminal_api_refusal_without_partial_artifact
     monkeypatch.setattr(legacy, "mask_docx_in_memory", forbid)
     calls = []
 
-    def adapter(source, request, *, checkpoint) -> Never:
+    def adapter(source, request, *, checkpoint, policy=None) -> Never:
+        assert policy is None
         checkpoint()
         calls.append(request["kind"])
         with TemporaryDirectory(prefix="rtf-refusal-") as name:

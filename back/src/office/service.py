@@ -18,6 +18,7 @@ from src.office.dependencies import office_repository, office_store
 from src.office.repository import OfficeConflictError, OfficeMissingError
 from src.office.storage import digest
 from src.office.version import engine_version
+from src.processing_profiles import Profile, bind, load
 
 
 def encoded(value: object) -> bytes:
@@ -47,10 +48,12 @@ def create(
     start: bool = True,
     strict: bool = False,
     download_profile: str = "basic",
+    processing_profile: Profile | None = None,
 ) -> dict:
     enabled()
     owner = actor()
     kind = "rtf" if source.startswith(b"{\\rtf") else "docx"
+    policy = bind(processing_profile, kind, get_settings()) if processing_profile is not None else None
     if kind == "rtf" and not get_settings().rtf_import_enabled:
         code = "rtf_disabled"
         raise ApiError(code, "Импорт RTF пока отключён.", 415)
@@ -72,6 +75,7 @@ def create(
                     "selected_types": labels,
                     "strict": strict,
                     "download_profile": "strict" if strict else download_profile,
+                    **({"processing_policy": policy.serialize(), "download_profile": policy.profile} if policy else {}),
                 }
             ),
         )
@@ -89,6 +93,9 @@ def launch(identifier: str, revision: int, operation: str, *, allow_no_matches: 
     owner, repo, files = actor(), office_repository(), office_store()
     repo.get(identifier, owner)
     with files.lock(identifier):
+        metadata = json.loads(files.read(identifier, "metadata.json"))
+        snapshot = metadata.get("processing_policy")
+        policy = load(snapshot) if snapshot is not None else None
         row = repo.reserve(identifier, owner, revision, operation)
         operation = row["operation"]
         token = str(row["operation_token"])
@@ -104,6 +111,7 @@ def launch(identifier: str, revision: int, operation: str, *, allow_no_matches: 
                 "office_review" if operation == "review" else "office_confirm",
                 input_bytes=files.read(identifier, "original" if operation == "review" else "source.docx"),
                 keys_bytes=encoded(options),
+                policy=policy,
             )
             if not repo.attach_job(identifier, owner, token, accepted.job_id, operation):
                 job_repository().request_cancel(accepted.job_id)
@@ -200,6 +208,7 @@ def state(identifier: str, *, include_review: bool = True) -> dict:
         "filename": metadata["filename"],
         "bytes": metadata["bytes"],
         "download_profile": "strict" if metadata.get("strict") else metadata.get("download_profile", "basic"),
+        "processing_policy": metadata.get("processing_policy"),
         "selected_types": metadata["selected_types"],
         "error_code": row["error_code"],
         "review": None,

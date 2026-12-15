@@ -13,12 +13,14 @@ from src.office.dependencies import office_repository, office_store
 from src.office.isolated import OfficeNativeError, run
 from src.office.recovery import ServerKeys, restore_original, seal_original, seal_pair
 from src.office.storage import digest
+from src.processing_profiles import load
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
     from src.jobs.models import JobPhase
     from src.jobs.storage import ArtifactStore
+    from src.processing_profiles import ProcessingPolicy
 
 
 def keyring() -> ServerKeys | None:
@@ -31,7 +33,12 @@ def keyring() -> ServerKeys | None:
 
 
 def execute(
-    store: ArtifactStore, identifier: str, *, progress: Callable[[JobPhase, int], None], checkpoint: Callable[[], None]
+    store: ArtifactStore,
+    identifier: str,
+    *,
+    progress: Callable[[JobPhase, int], None],
+    checkpoint: Callable[[], None],
+    policy: ProcessingPolicy | None = None,
 ) -> dict[str, bytes]:
     settings = get_settings()
     kind = store.read(identifier, "kind").decode("ascii")
@@ -47,6 +54,7 @@ def execute(
             code = "office_disabled"
             raise JobExecutionError(code)
         options = json.loads(raw_options)
+        snapshot = options.get("processing_policy")
         from src.office.batches import get as get_batch  # noqa: PLC0415 - avoid service dependency cycle
 
         batch = get_batch(options["batch_id"], job_repository().get(identifier).owner_id or "")
@@ -63,10 +71,22 @@ def execute(
                     "xlsm_enabled": settings.xlsm_import_enabled,
                 },
                 checkpoint=checkpoint,
+                policy=load(snapshot) if snapshot is not None else None,
             )
         except OfficeNativeError as error:
             raise JobExecutionError(str(error), retryable=str(error) == "native_unavailable") from None
     if kind == "restore_original":
+        if policy is not None and policy.profile != "basic":
+            try:
+                return run(
+                    source,
+                    {"kind": "portable", "action": "restore_original"},
+                    keys=raw_options,
+                    policy=policy,
+                    checkpoint=checkpoint,
+                )
+            except OfficeNativeError as error:
+                raise JobExecutionError(str(error), retryable=str(error) == "native_unavailable") from None
         try:
             restored, extension = restore_original(source, raw_options, keyring())
         except ValueError:
@@ -85,6 +105,7 @@ def execute(
         msg = "office_stale"
         raise JobExecutionError(msg)
     metadata = json.loads(files.read(str(row["id"]), "metadata.json"))
+    snapshot = metadata.get("processing_policy")
     request = {
         "kind": row["kind"],
         "action": "review" if kind == "office_review" else "confirm",
@@ -105,7 +126,7 @@ def execute(
         raise JobExecutionError(msg)
     progress("detection" if kind == "office_review" else "rewrite", 25)
     try:
-        outputs = run(source, request, checkpoint=checkpoint)
+        outputs = run(source, request, checkpoint=checkpoint, policy=load(snapshot) if snapshot is not None else None)
     except OfficeNativeError as error:
         if error.locations:
             files.write(str(row["id"]), "error.json", json.dumps({"locations": error.locations}).encode())

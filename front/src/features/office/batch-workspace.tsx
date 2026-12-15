@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import type { ProfileChoice } from "@/features/masking-profiles/model";
 import { ProfileScreen } from "@/features/masking-profiles/profile-screen";
+import type { Profile } from "@/features/protection/download";
 import { Button } from "@/shared/ui/button";
 import { ProcessingProgress, type ProcessingSnapshot } from "@/shared/ui/processing-progress";
 import { UploadDropzone } from "@/shared/ui/upload-dropzone";
@@ -26,6 +27,7 @@ type Batch = {
     state: string;
     expires_at: string;
     processing?: ProcessingSnapshot | null;
+    processing_policy?: { profile: Profile } | null;
     entries: {
         index: number;
         filename: string;
@@ -37,7 +39,13 @@ type Batch = {
         processing?: OfficeProcessing;
     }[];
 };
-export function BatchWorkspace() {
+export function BatchWorkspace({
+    profile = "basic",
+    initialFile,
+}: {
+    profile?: Profile;
+    initialFile?: File;
+} = {}) {
     const input = useRef<HTMLInputElement>(null);
     const [batches, setBatches] = useState<Batch[]>([]);
     const [documents, setDocuments] = useState<OfficeDocument[]>([]);
@@ -47,7 +55,7 @@ export function BatchWorkspace() {
     const [dragging, setDragging] = useState(false);
     const [error, setError] = useState("");
     const [file, setFile] = useState<File | null>(null);
-    const [pendingFile, setPendingFile] = useState<File | null>(null);
+    const [pendingFile, setPendingFile] = useState<File | null>(initialFile ?? null);
     async function refresh() {
         const [batchList, documentList] = await Promise.all([
             officeRequest<{ batches: Batch[] }>("batches"),
@@ -134,6 +142,7 @@ export function BatchWorkspace() {
         const body = new FormData();
         body.append("file", pendingFile);
         body.append("selected_types", JSON.stringify(choice.attributes));
+        body.append("processing_profile", profile);
         await officeRequest("batches", { method: "POST", body });
         setFile(pendingFile);
         setPendingFile(null);
@@ -373,6 +382,7 @@ export function BatchWorkspace() {
                                                         : [],
                                                 ),
                                             }),
+                                            batch.processing_policy?.profile,
                                         ),
                                     )
                                 }

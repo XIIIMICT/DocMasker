@@ -129,7 +129,11 @@ and owner checks on artifact access. Migration and security contract:
 `docs/SECURITY.md`. Native helper environments must use `native_environment`;
 never forward application credentials or load the app dotenv in a parser child.
 
-Strict TXT uses the Office one-use socket. The optional STRICT_PDF_SOCKET is a separate one-use service for marked scan review/export and every PDF restore. Missing sockets must fail closed.
+Strict TXT uses the Office one-use socket. The optional STRICT_PDF_SOCKET is a separate one-use service for marked scan review/export and every PDF restore. Keep the bounded startup wait on the designated one-use socket and fail closed if it stays unavailable.
+
+The enhanced worker claims only its own queue. Keep an admitted processing
+policy on documents and PDF jobs, including batch children. See
+`docs/PROCESSING_PROFILES.ru.md` for the supported routes and acceptance matrix.
 
 Use MAX_RETENTION_SECONDS for the absolute two-hour Office deadline, including batch parents. Never renew on read. See docs/OFFICE_STAGES.md.
 Validate every exact-original pair before returning a batch recovery archive. Errors identify only the safe entry index.

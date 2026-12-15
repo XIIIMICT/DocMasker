@@ -211,6 +211,7 @@ class Worker:
                 job_id,
                 progress=self._progress(job_id, claim, heartbeat),
                 checkpoint=lambda: self._checkpoint(job_id, claim, heartbeat),
+                **({"processing_policy": job.processing_policy} if job.processing_policy is not None else {}),
             )
             self._checkpoint(job_id, claim, heartbeat)
             result = _zip_entries(entries)
@@ -297,6 +298,7 @@ class Worker:
                 lease_seconds=self._settings.jobs_lease_seconds,
                 concurrency=self._settings.jobs_concurrency,
                 worker_id=self._worker_id,
+                lane=self._settings.jobs_worker_lane,
             )
         except Exception as error:  # noqa: BLE001 - never log DB messages or PII
             LOGGER.warning("worker claim failed (error_type=%s)", type(error).__name__)

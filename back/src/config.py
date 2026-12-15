@@ -4,6 +4,7 @@ import json
 import os
 from functools import lru_cache
 from pathlib import Path
+from typing import Literal
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -43,6 +44,9 @@ class Settings(BaseSettings):
     original_recovery_backup_file: str | None = Field(default=None, validation_alias="ORIGINAL_RECOVERY_BACKUP_FILE")
     strict_pdf_socket: str | None = Field(default=None, validation_alias="STRICT_PDF_SOCKET")
     strict_runner_socket: str | None = Field(default=None, validation_alias="STRICT_RUNNER_SOCKET")
+    enhanced_pdf_socket: str | None = Field(default=None, validation_alias="ENHANCED_PDF_SOCKET")
+    enhanced_runner_socket: str | None = Field(default=None, validation_alias="ENHANCED_RUNNER_SOCKET")
+    basic_pdf_socket: str | None = Field(default=None, validation_alias="BASIC_PDF_SOCKET")
     office_runner_socket: str | None = Field(default=None, validation_alias="OFFICE_RUNNER_SOCKET")
     office_job_seconds: int = Field(default=120, ge=10, le=300, validation_alias="OFFICE_JOB_SECONDS")
     office_job_memory_mb: int = Field(default=1024, ge=256, le=2048, validation_alias="OFFICE_JOB_MEMORY_MB")
@@ -109,6 +113,8 @@ class Settings(BaseSettings):
     detection_overlap_chars: int = Field(default=512, validation_alias="DETECTION_OVERLAP_CHARS")
     #: Bounded queue / worker (one warm masker per thread).
     jobs_max_active: int = Field(default=16, validation_alias="JOBS_MAX_ACTIVE")
+    jobs_worker_lane: Literal["shared", "enhanced"] = Field(default="shared", validation_alias="JOBS_WORKER_LANE")
+    enhanced_queue_wait_seconds: int = Field(default=120, ge=10, le=600, validation_alias="ENHANCED_QUEUE_WAIT_SECONDS")
     jobs_concurrency: int = Field(default=2, validation_alias="JOBS_CONCURRENCY")
     jobs_max_attempts: int = Field(default=3, validation_alias="JOBS_MAX_ATTEMPTS")
     jobs_lease_seconds: float = Field(default=30.0, validation_alias="JOBS_LEASE_SECONDS")
@@ -184,6 +190,19 @@ class Settings(BaseSettings):
             ):
                 message = "Для строгого режима требуется отдельный каталог одноразового обработчика."
                 raise ValueError(message)
+        used = {
+            Path(value).parent.resolve()
+            for value in (self.office_runner_socket, self.strict_runner_socket, self.strict_pdf_socket)
+            if value
+        }
+        for value in (self.enhanced_runner_socket, self.enhanced_pdf_socket, self.basic_pdf_socket):
+            if value:
+                path = Path(value)
+                directory = path.parent.resolve()
+                if not path.is_absolute() or path.name != "runner.sock" or directory in used:
+                    message = "Для повышенного профиля нужен отдельный каталог обработчика."
+                    raise ValueError(message)
+                used.add(directory)
         if self.original_recovery_enabled and (self.original_recovery_key_file or self.original_recovery_backup_file):
             if not self.original_recovery_key_file or not self.original_recovery_backup_file:
                 message = "Нужны серверный ключ восстановления и его резервная копия."

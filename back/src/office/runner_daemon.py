@@ -40,8 +40,11 @@ def _execute(directory: Path) -> dict:
     request = json.loads(request_path.read_bytes())
     if not isinstance(request, dict) or (os.environ.get("OFFICE_SINGLE_USE") == "1") != (request.get("strict") is True):
         raise ValueError
+    profile = "strict" if os.environ.get("OFFICE_SINGLE_USE") == "1" else os.environ.get("OFFICE_PROFILE", "basic")
+    if request.get("processing_profile", "strict" if request.get("strict") else "basic") != profile:
+        raise ValueError
     pdf = os.environ.get("OFFICE_PDF_ONLY") == "1"
-    if pdf != (request.get("kind") == "pdf") or (pdf and not request.get("strict")):
+    if pdf != (request.get("kind") == "pdf"):
         raise ValueError
     requested = request.get("limits", {})
     bounds = {

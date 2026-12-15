@@ -72,9 +72,9 @@ function ConfirmedSource({
 
 export function MaskerPage({ supportMail }: { supportMail: string }) {
     const secret = useSecret();
-    const w = useMaskerWorkflow();
     const [protection, setProtection] = useState<Profile>("basic");
-    const strict = protection === "strict";
+    const w = useMaskerWorkflow();
+    const isolated = protection !== "basic";
     const officeFeatures = useOfficeFeatures();
     const officeEnabled = officeFeatures.confirmation && officeFeatures.original_recovery;
     const [currentPdf, setCurrentPdf] = useState<CurrentPdf | null>(null);
@@ -149,6 +149,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                 <ProtectionSettings
                     profile={protection}
                     setProfile={setProtection}
+                    enhancedAvailable={!!officeFeatures.enhanced}
                     strictAvailable={
                         !!officeFeatures.strict &&
                         w.inMaskMode &&
@@ -157,9 +158,9 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                         !pdfFile &&
                         !batchShown
                     }
-                    locked={!strict && (inReview || !!w.maskingFile || !!pdfFile || batchShown)}
+                    locked={!isolated && (inReview || !!w.maskingFile || !!pdfFile || batchShown)}
                 />
-                {!strict && !inReview && !documentsShown ? (
+                {!isolated && !inReview && !documentsShown ? (
                     <Tabs
                         className="format-menu shrink-0 max-[22rem]:[&_.format-symbol]:hidden"
                         orientation={secret.active ? "vertical" : "horizontal"}
@@ -328,21 +329,29 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                     )}
                 </main>
             )}
-            {strict ? (
+            {isolated ? (
                 <main
                     className="masker-body overflow-auto"
                     style={w.inMaskMode ? undefined : { display: "none" }}
                 >
                     <StrictOffice
+                        key={protection}
+                        profile={protection}
                         rtf={officeFeatures.rtf}
-                        pdf={officeFeatures.strict_pdf === true}
+                        xlsm={officeFeatures.xlsm}
+                        batch={officeFeatures.batch}
+                        pdf={
+                            (protection === "strict"
+                                ? officeFeatures.strict_pdf
+                                : officeFeatures.enhanced_pdf) === true
+                        }
                         onReady={openDocuments}
                         onOfficeReview={openOfficeReview}
                         onSessionPdf={setCurrentPdf}
                     />
                 </main>
             ) : null}
-            {(!strict || !w.inMaskMode) && (
+            {(!isolated || !w.inMaskMode) && (
                 <main className={`masker-body${inReview ? " masker-body--review" : ""}`}>
                     {xlsxFile ? (
                         <div
@@ -405,6 +414,9 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                 <PdfWorkspace
                                     key={pdfFile.lastModified + pdfFile.name}
                                     file={pdfFile}
+                                    processingProfile={
+                                        officeFeatures.basic_pdf ? "basic" : undefined
+                                    }
                                     onChooseAnotherFile={chooseAnotherPdfFile}
                                     officeEnabled={officeEnabled}
                                     onOfficeReview={openOfficeReview}
@@ -567,7 +579,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                     recoveryIsPdf={w.recoveryDraft.recoveryFormat === "pdf"}
                                     selectingFiles={w.selectingFiles}
                                     onRecoveryReset={w.onRecoveryReset}
-                                    onUnmask={w.handleUnmask}
+                                    onUnmask={() => w.handleUnmask(protection)}
                                 />
                             )}
 
@@ -634,6 +646,13 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                     }
                                 >
                                     <PdfRecovery
+                                        processingProfile={
+                                            isolated
+                                                ? protection
+                                                : officeFeatures.basic_pdf
+                                                  ? "basic"
+                                                  : undefined
+                                        }
                                         file={
                                             w.recoveryDraft.recoveryFormat === "pdf"
                                                 ? w.recoveryDraft.selectedFile

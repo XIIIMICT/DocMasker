@@ -10,11 +10,16 @@ import socket
 import stat
 import time
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Generator
+from contextlib import contextmanager
 from pathlib import Path
 
 from src.config import get_settings
-from src.office.recovery import MAX_ORIGINAL
+from src.office.recovery import MAX_KEYS, MAX_ORIGINAL
+from src.office.recovery_batch import MAX_PACKAGE_BYTES, MAX_PAIRS
+from src.processing_profiles import ProcessingPolicy, ProfileUnavailableError
+
+_STRICT_CONNECT_WAIT_SECONDS = 10
 
 ERRORS = frozenset(
     {
@@ -40,6 +45,7 @@ ERRORS = frozenset(
         "pending_decisions",
         "no_matches_confirmation_required",
         "invalid_document",
+        "invalid_keys",
         "cancelled",
         "native_error",
         "native_timeout",
@@ -127,6 +133,25 @@ def _config_snapshot(directory: Path) -> None:
         target.chmod(0o600)
 
 
+@contextmanager
+def _runner_connection(path: Path, *, strict: bool, checkpoint: Callable[[], None]) -> Generator[socket.socket]:
+    deadline = time.monotonic() + _STRICT_CONNECT_WAIT_SECONDS
+    while True:
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
+            connection.settimeout(2)
+            try:
+                connection.connect(str(path))
+            except FileNotFoundError, ConnectionRefusedError:
+                remaining = deadline - time.monotonic()
+                if not strict or remaining <= 0:
+                    raise
+            else:
+                yield connection
+                return
+        checkpoint()
+        time.sleep(min(remaining, 0.1))
+
+
 def run(
     source: bytes,
     request: dict,
@@ -134,32 +159,73 @@ def run(
     checkpoint: Callable[[], None] = lambda: None,
     pdf_folder: Path | None = None,
     progress: Callable[[int], None] | None = None,
+    policy: ProcessingPolicy | None = None,
+    keys: bytes | None = None,
+    batch_progress: Callable[[str, int], None] | None = None,
 ) -> dict[str, bytes]:
     """Only a complete bounded response is returned; no unconfined fallback."""
     settings = get_settings()
     pdf = pdf_folder is not None
-    if not settings.office_runner_socket or len(source) > (128 * 1024**2 if pdf else MAX_ORIGINAL):
+    batch_restore = request["action"] == "restore_batch"
+    limit = 128 * 1024**2 if pdf else MAX_PACKAGE_BYTES if batch_restore else MAX_ORIGINAL
+    if not settings.office_runner_socket or len(source) > limit or (keys is not None and len(keys) > MAX_KEYS):
         message = "native_unavailable"
         raise OfficeNativeError(message)
-    strict = request.get("strict") is True
-    if strict and not settings.strict_runner_socket:
-        message = "native_unavailable"
-        raise OfficeNativeError(message)
-    socket_path = Path(settings.strict_runner_socket or "") if strict else Path(settings.office_runner_socket)
-    if pdf:
+    strict = policy.single_use if policy else request.get("strict") is True
+    if policy:
+        try:
+            socket_path = policy.socket("pdf" if pdf else request["kind"], settings)
+        except ProfileUnavailableError:
+            message = "native_unavailable"
+            raise OfficeNativeError(message) from None
+        request = request | {"strict": strict, "processing_profile": policy.profile}
+    elif pdf:
         if not strict or not settings.strict_pdf_socket or request.get("kind") != "pdf":
             message = "native_unavailable"
             raise OfficeNativeError(message)
         socket_path = Path(settings.strict_pdf_socket)
+    elif strict and settings.strict_runner_socket:
+        socket_path = Path(settings.strict_runner_socket)
+    elif not strict:
+        socket_path = Path(settings.office_runner_socket)
+    else:
+        message = "native_unavailable"
+        raise OfficeNativeError(message)
     identifier = str(uuid.uuid4())
     directory = socket_path.parent / identifier
     acknowledged = False
     interrupted: Exception | None = None
+    batch_seen = 0
+
+    def report_batch() -> None:
+        nonlocal batch_seen
+        path = directory / "batch-progress.json"
+        if batch_progress is None or not path.is_file():
+            return
+        events = json.loads(_read(path, 8192))
+        if not isinstance(events, list) or not batch_seen <= len(events) <= MAX_PAIRS * 5:
+            message = "native_error"
+            raise OfficeNativeError(message)
+        for number, step in events[batch_seen:]:
+            if (
+                not isinstance(number, str)
+                or not re.fullmatch(r"[0-9]{3}", number)
+                or type(step) is not int
+                or not 0 <= step <= 4
+            ):
+                message = "native_error"
+                raise OfficeNativeError(message)
+            batch_progress(number, step)
+        batch_seen = len(events)
+
     try:
         directory.mkdir(mode=0o700)
         _config_snapshot(directory)
         (directory / "input").write_bytes(source)
         (directory / "input").chmod(0o600)
+        if keys is not None:
+            (directory / "keys").write_bytes(keys)
+            (directory / "keys").chmod(0o600)
         request = request | {
             "limits": {
                 "seconds": settings.office_job_seconds,
@@ -181,9 +247,7 @@ def run(
             raise OfficeNativeError(message)
         (directory / "request.json").write_bytes(encoded)
         (directory / "request.json").chmod(0o600)
-        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as connection:
-            connection.settimeout(2)
-            connection.connect(str(socket_path))
+        with _runner_connection(socket_path, strict=strict, checkpoint=checkpoint) as connection:
             if strict and connection.recv(1) != b"1":
                 message = "native_unavailable"
                 raise OfficeNativeError(message)
@@ -205,6 +269,7 @@ def run(
                 try:
                     chunk = connection.recv(1024)
                 except TimeoutError:
+                    report_batch()
                     if progress and pdf:
                         status = directory / "pdf" / "progress"
                         if status.is_file():
@@ -235,6 +300,18 @@ def run(
 
             transfer(directory / "pdf", pdf_folder, request["action"], outbound=True)
             return {}
+        if request["action"] == "restore_original":
+            extension = _read(directory / "extension", 8).decode("ascii")
+            if extension not in {"docx", "xlsx", "xlsm", "rtf"}:
+                message = "native_error"
+                raise OfficeNativeError(message)
+            return {f"original.{extension}": _read(directory / "restored", MAX_ORIGINAL)}
+        if batch_restore:
+            report_batch()
+            error_path = directory / "batch-error.json"
+            if error_path.exists():
+                return {"error.json": _read(error_path, 256)}
+            return {"originals.zip": _read(directory / "restored", MAX_PACKAGE_BYTES)}
         if request.get("kind") == "txt":
             return {"result.json": _read(directory / "result.json", 8 * 1024**2)}
         if request["action"] == "batch":

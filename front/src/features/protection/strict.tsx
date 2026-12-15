@@ -2,6 +2,7 @@
 import { useState } from "react";
 
 import { officeRequest } from "@/features/office/api";
+import { BatchWorkspace } from "@/features/office/batch-workspace";
 import { ConfirmedDocument } from "@/features/office/confirmed-document";
 import type { CurrentPdf } from "@/features/office/session-documents";
 import { PdfWorkspace } from "@/features/pdf-ocr/workspace";
@@ -13,12 +14,18 @@ import { beginDownload, downloadArtifact, reportFailure } from "./download";
 export function StrictOffice({
     rtf,
     pdf,
+    xlsm = false,
+    batch = false,
+    profile = "strict",
     onReady,
     onOfficeReview,
     onSessionPdf,
 }: {
     rtf: boolean;
     pdf: boolean;
+    xlsm?: boolean;
+    batch?: boolean;
+    profile?: "strict" | "enhanced";
     onReady?: (id: string) => void;
     onOfficeReview?: (id: string) => void;
     onSessionPdf?: (pdf: CurrentPdf | null) => void;
@@ -26,7 +33,16 @@ export function StrictOffice({
     const [file, setFile] = useState<File | null>(null);
     const [error, setError] = useState("");
     const [drag, highlight] = useState(false);
-    const accept = [".docx", ".xlsx", ".txt", ...(rtf ? [".rtf"] : []), ...(pdf ? [".pdf"] : [])];
+    const accept = [
+        ".docx",
+        ".xlsx",
+        ".txt",
+        ...(rtf ? [".rtf"] : []),
+        ...(pdf ? [".pdf"] : []),
+        ...(xlsm ? [".xlsm"] : []),
+        ...(batch ? [".zip"] : []),
+    ];
+    const label = profile === "strict" ? "Строгий профиль" : "Повышенный профиль";
     function choose(files: FileList | null) {
         highlight(false);
         const f = files?.[0];
@@ -35,7 +51,7 @@ export function StrictOffice({
             !f ||
             !accept.some((x) => f.name.toLowerCase().endsWith(x)) ||
             !f.size ||
-            f.size > 25 * 1024 ** 2
+            f.size > (f.name.toLowerCase().endsWith(".zip") ? 20 : 25) * 1024 ** 2
         ) {
             setError("Выберите один поддерживаемый документ до 25 МиБ.");
             return;
@@ -46,7 +62,8 @@ export function StrictOffice({
     if (file?.name.toLowerCase().endsWith(".pdf"))
         return (
             <PdfWorkspace
-                strict
+                strict={profile === "strict"}
+                processingProfile={profile}
                 file={file}
                 onChooseAnotherFile={() => setFile(null)}
                 officeEnabled={Boolean(onOfficeReview)}
@@ -55,11 +72,20 @@ export function StrictOffice({
             />
         );
     if (file?.name.toLowerCase().endsWith(".txt"))
-        return <StrictText file={file} back={() => setFile(null)} />;
+        return <StrictText file={file} profile={profile} back={() => setFile(null)} />;
+    if (file?.name.toLowerCase().endsWith(".zip"))
+        return (
+            <section className="flex min-h-0 flex-col">
+                <button type="button" onClick={() => setFile(null)}>
+                    Назад к загрузке
+                </button>
+                <BatchWorkspace profile={profile} initialFile={file} />
+            </section>
+        );
     if (file)
         return (
             <ConfirmedDocument
-                strict
+                profile={profile}
                 file={file}
                 onBack={() => setFile(null)}
                 onReady={
@@ -74,10 +100,11 @@ export function StrictOffice({
         );
     return (
         <section className="bg-content1 mx-auto my-6 w-full max-w-xl rounded-3xl p-6 shadow-sm">
-            <h2 className="text-xl font-semibold">Строгий профиль</h2>
+            <h2 className="text-xl font-semibold">{label}</h2>
             <p className="my-3 text-sm">
-                Каждый этап разбора запускается в новом контейнере. Для скачивания YAML или ZIP
-                потребуется пароль от 12 символов. Документ можно скачать отдельно.
+                {profile === "strict"
+                    ? "Каждый этап разбора запускается в новом контейнере. Для YAML и ZIP потребуется пароль от 12 символов."
+                    : "Разбор выполняется в отдельном обработчике. Для YAML потребуется пароль от 8 символов."}
             </p>
             <label
                 className={`grid cursor-pointer place-items-center gap-3 rounded-2xl border-2 border-dashed p-8 ${drag ? "border-accent bg-accent/10" : "border-default"}`}
@@ -111,7 +138,15 @@ export function StrictOffice({
     );
 }
 
-function StrictText({ file, back }: { file: File; back: () => void }) {
+function StrictText({
+    file,
+    profile,
+    back,
+}: {
+    file: File;
+    profile: "strict" | "enhanced";
+    back: () => void;
+}) {
     const [result, setResult] = useState<{ text: string; keys: string } | null>(null);
     const [busy, setBusy] = useState(false);
     const [error, setError] = useState("");
@@ -119,7 +154,13 @@ function StrictText({ file, back }: { file: File; back: () => void }) {
         setBusy(true);
         setError("");
         try {
-            setResult(await officeRequest("strict-text", { method: "POST", body: file }));
+            setResult(
+                await officeRequest("strict-text", {
+                    method: "POST",
+                    body: file,
+                    headers: { "X-Processing-Profile": profile },
+                }),
+            );
         } catch {
             setError(
                 "Обработка не выполнена. Проверьте кодировку UTF-8, размер TXT до 1 МиБ и доступность обработчика.",
@@ -138,7 +179,9 @@ function StrictText({ file, back }: { file: File; back: () => void }) {
         : null;
     return (
         <section className="bg-content1 mx-auto my-6 w-full max-w-xl rounded-3xl p-6 shadow-sm">
-            <h2 className="text-xl font-semibold">TXT · Строгий профиль</h2>
+            <h2 className="text-xl font-semibold">
+                TXT · {profile === "strict" ? "Строгий" : "Повышенный"} профиль
+            </h2>
             {(busy || result || error) && (
                 <ProcessingProgress
                     stages={["Проверка", "Маскировка", "Выгрузка"]}
