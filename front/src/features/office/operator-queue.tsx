@@ -399,6 +399,7 @@ export function OperatorQueue({
                                             <OfficeProgress
                                                 status={task.state}
                                                 processing={task.processing}
+                                                errorCode={task.error_code}
                                                 compact
                                             />
                                             <Button
@@ -521,6 +522,13 @@ export function OperatorQueue({
                                                         }
                                                         compact
                                                     />
+                                                )}
+                                                {task.state === "error" && (
+                                                    <p className="text-danger text-sm">
+                                                        Не удалось проверить ZIP. Проверьте, что
+                                                        архив открывается, и попробуйте загрузить
+                                                        его снова.
+                                                    </p>
                                                 )}
                                                 <Button
                                                     size="sm"

@@ -1,17 +1,19 @@
 import { maskingStages, ProcessingProgress } from "@/shared/ui/processing-progress";
 
-import { statusLabel, type OfficeProcessing } from "./api";
+import { officeFailureMessage, statusLabel, type OfficeProcessing } from "./api";
 
 export function OfficeProgress({
     status,
     processing,
     remaining,
     compact,
+    errorCode,
 }: {
     status: string;
     processing?: OfficeProcessing | null;
     remaining?: number;
     compact?: boolean;
+    errorCode?: string | null;
 }) {
     const working = status === "processing" || status === "read";
     const finishing = processing?.operation === "confirm";
@@ -45,7 +47,7 @@ export function OfficeProgress({
                 ? "active"
                 : "waiting";
 
-    return (
+    const progress = (
         <ProcessingProgress
             stages={maskingStages}
             step={step}
@@ -54,5 +56,13 @@ export function OfficeProgress({
             state={state}
             compact={compact}
         />
+    );
+    return status === "error" && errorCode !== undefined ? (
+        <>
+            {progress}
+            <p className="text-danger text-sm">{officeFailureMessage(errorCode)}</p>
+        </>
+    ) : (
+        progress
     );
 }

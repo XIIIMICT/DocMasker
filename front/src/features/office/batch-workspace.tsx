@@ -326,6 +326,7 @@ export function BatchWorkspace({
                                                 <OfficeProgress
                                                     status={entry.state}
                                                     processing={entry.processing}
+                                                    errorCode={entry.reason}
                                                     compact
                                                 />
                                             )}
