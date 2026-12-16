@@ -1,10 +1,10 @@
 "use client";
 
-import { AlertDialog, Card } from "@heroui/react";
+import { AlertDialog, Dropdown, Modal } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
 
 import type { DocumentFormat, ProfileChoice } from "@/features/masking-profiles/model";
-import { ProfileScreen } from "@/features/masking-profiles/profile-screen";
+import { ProfileScreen, validateProfileChoice } from "@/features/masking-profiles/profile-screen";
 import { PdfWorkspace } from "@/features/pdf-ocr/workspace";
 import type { Profile } from "@/features/protection/download";
 import { JobFailedError, type JobStatus } from "@/shared/api/jobs-types";
@@ -14,6 +14,7 @@ import { ProcessingProgress, scanStages } from "@/shared/ui/processing-progress"
 import { officeRequest, type OfficeDocument, type OfficeFeatures } from "./api";
 import { BatchWorkspace, type OfficeBatch } from "./batch-workspace";
 import { OfficeProgress } from "./office-progress";
+import { QueueDashboard, type QueueRow } from "./queue-dashboard";
 
 type PdfTask = {
     id: string;
@@ -58,10 +59,6 @@ function admit(files: File[], extensions: string[], profile: Profile): PendingUp
     return uploads;
 }
 
-function expiry(timestamp: number, now: number) {
-    return `До удаления: ${Math.max(0, Math.ceil((timestamp - now) / 60_000))} мин`;
-}
-
 function PdfProgress({ task }: { task: PdfTask }) {
     const ready = task.status === "succeeded";
     const failed = task.status === "failed";
@@ -104,6 +101,7 @@ export function OperatorQueue({
     onBack: () => void;
     onReview: (id: string) => void;
 }) {
+    const [uploadOpen, setUploadOpen] = useState(false);
     const [office, setOffice] = useState<OfficeDocument[]>([]);
     const [pdfs, setPdfs] = useState<PdfTask[]>([]);
     const [batches, setBatches] = useState<OfficeBatch[]>([]);
@@ -177,33 +175,68 @@ export function OperatorQueue({
     }, [active, features.batch, refresh]);
 
     const upload = uploads[0];
-    async function submit(choice: ProfileChoice) {
-        const next = uploads[0];
-        if (!next || deleting || submitting.current) return;
+    async function submitUpload(next: PendingUpload, choice: ProfileChoice) {
+        const body = new FormData();
+        body.set("file", next.file);
+        body.set("selected_types", JSON.stringify(choice.attributes));
+        body.set("processing_profile", next.profile);
+        if (next.kind === "pdf") {
+            body.set("operator_queue", "true");
+            if (choice.snapshot) body.set("profile_snapshot", JSON.stringify(choice.snapshot));
+            const response = await fetch("/api/review-pdf", { method: "POST", body });
+            if (!response.ok) {
+                throw new Error("Не удалось поставить PDF в очередь.");
+            }
+        } else {
+            await officeRequest(next.kind === "zip" ? "batches" : "documents", {
+                method: "POST",
+                body,
+            });
+        }
+    }
+
+    async function submit(choice: ProfileChoice, all = false) {
+        const pending = all ? uploads : uploads.slice(0, 1);
+        if (!pending.length || deleting || submitting.current) return;
         submitting.current = true;
         setSubmissionPending(true);
+        setUploadError("");
+        let submitted = 0;
         try {
-            const body = new FormData();
-            body.set("file", next.file);
-            body.set("selected_types", JSON.stringify(choice.attributes));
-            body.set("processing_profile", next.profile);
-            if (next.kind === "pdf") {
-                body.set("operator_queue", "true");
-                if (choice.snapshot) body.set("profile_snapshot", JSON.stringify(choice.snapshot));
-                const response = await fetch("/api/review-pdf", { method: "POST", body });
-                if (!response.ok) {
-                    const error = await response.json().catch(() => null);
-                    throw new Error(error?.detail ?? "Не удалось поставить PDF в очередь.");
+            const choices = new Map([[pending[0].format, choice]]);
+            if (choice.snapshot) {
+                for (const format of new Set(pending.map((item) => item.format))) {
+                    if (!choices.has(format)) {
+                        choices.set(
+                            format,
+                            await validateProfileChoice(
+                                choice,
+                                format,
+                                choice.snapshot.registry_version,
+                            ),
+                        );
+                    }
                 }
-            } else {
-                await officeRequest(next.kind === "zip" ? "batches" : "documents", {
-                    method: "POST",
-                    body,
-                });
             }
-            setUploads((files) => files.slice(1));
-            setRefresh((value) => value + 1);
+            for (const next of pending) {
+                await submitUpload(next, choices.get(next.format) ?? choice);
+                submitted += 1;
+            }
+        } catch (error) {
+            if (!all) throw error;
+            const detail =
+                error instanceof Error ? error.message : "Не удалось поставить файлы в очередь.";
+            setUploadError(
+                submitted
+                    ? `Добавлено файлов: ${submitted} из ${pending.length}. ${detail}`
+                    : detail,
+            );
         } finally {
+            if (submitted) {
+                setUploads((files) => files.slice(submitted));
+                if (submitted === uploads.length) setUploadOpen(false);
+                setRefresh((value) => value + 1);
+            }
             submitting.current = false;
             setSubmissionPending(false);
         }
@@ -255,6 +288,180 @@ export function OperatorQueue({
         batches.flatMap((batch) => batch.entries.map((entry) => entry.document_id)),
     );
     const standalone = office.filter((row) => !childIds.has(row.id));
+    const rows: QueueRow[] = [
+        ...standalone.map((task): QueueRow => ({
+            key: `office:${task.id}`,
+            id: task.id,
+            name: task.filename,
+            profile: task.download_profile,
+            expires: Date.parse(task.expires_at),
+            state:
+                task.state === "ready"
+                    ? "review"
+                    : task.state === "confirmed"
+                      ? "export"
+                      : task.state === "error"
+                        ? "error"
+                        : task.state === "cancelled"
+                          ? "cancelled"
+                          : task.processing?.phase === "queued" || task.state === "queued"
+                            ? "queued"
+                            : "running",
+            phase:
+                task.state === "ready"
+                    ? "Рецензирование"
+                    : task.state === "confirmed"
+                      ? "Рецензия завершена"
+                      : task.processing?.phase === "queued"
+                        ? "Ожидает запуска"
+                        : task.processing?.operation === "confirm"
+                          ? "Формируем документ"
+                          : task.processing?.phase === "detection"
+                            ? "Ищем данные"
+                            : "Проверка документа",
+            stage: (
+                <OfficeProgress
+                    status={task.state}
+                    processing={task.processing}
+                    errorCode={task.error_code}
+                    compact
+                />
+            ),
+            action: (
+                <Button size="sm" variant="secondary" onPress={() => onReview(task.id)}>
+                    {task.state === "ready"
+                        ? "Открыть рецензию"
+                        : task.state === "confirmed"
+                          ? "Открыть для выгрузки"
+                          : "Открыть документ"}
+                </Button>
+            ),
+            remove: (
+                <QueueDelete
+                    disabled={deleting || submissionPending}
+                    onConfirm={() => void removeQueue(`/api/office/documents/${task.id}`)}
+                />
+            ),
+        })),
+        ...pdfs.map((task): QueueRow => ({
+            key: `pdf:${task.id}`,
+            id: task.id,
+            name: task.filename,
+            profile: task.profile,
+            expires: task.expires_at * 1000,
+            state:
+                task.status === "succeeded"
+                    ? "review"
+                    : task.status === "failed"
+                      ? "error"
+                      : task.status === "queued"
+                        ? "queued"
+                        : task.status === "cancelled"
+                          ? "cancelled"
+                          : "running",
+            phase:
+                task.status === "succeeded"
+                    ? "Рецензирование"
+                    : task.status === "cancelling"
+                      ? "Отменяется"
+                      : task.status === "queued"
+                        ? "Ожидает запуска"
+                        : task.phase === "detection" || task.phase === "archive"
+                          ? "Распознавание"
+                          : "Проверка PDF",
+            stage: (
+                <>
+                    <PdfProgress task={task} />
+                    {task.status === "failed" && (
+                        <p className="text-danger text-sm">
+                            {new JobFailedError(task.error_code ?? "").message}
+                        </p>
+                    )}
+                </>
+            ),
+            progress:
+                task.status === "running" &&
+                (task.phase === "detection" || task.phase === "archive") &&
+                task.progress > 0
+                    ? task.progress
+                    : undefined,
+            action:
+                task.status === "succeeded" ? (
+                    <Button
+                        size="sm"
+                        variant="secondary"
+                        onPress={() => {
+                            setVisitedPdfs((ids) =>
+                                ids.includes(task.id) ? ids : [...ids, task.id],
+                            );
+                            setOpenPdf(task.id);
+                        }}
+                    >
+                        Открыть рецензию
+                    </Button>
+                ) : undefined,
+            extra:
+                task.status === "queued" || task.status === "running" ? (
+                    <Button
+                        size="sm"
+                        variant="tertiary"
+                        isDisabled={cancellingPdf !== null}
+                        onPress={() => void cancelPdf(task.id)}
+                    >
+                        Отменить
+                    </Button>
+                ) : undefined,
+            remove: (
+                <QueueDelete
+                    disabled={deleting || submissionPending}
+                    onConfirm={() => void removeQueue(`/api/office/queue/pdf/${task.id}`)}
+                />
+            ),
+        })),
+        ...batches.map((task): QueueRow => ({
+            key: `zip:${task.id}`,
+            id: task.id,
+            name: task.filename,
+            profile: task.processing_policy?.profile,
+            expires: Date.parse(task.expires_at),
+            state:
+                task.state === "error"
+                    ? "error"
+                    : task.state === "ready"
+                      ? "review"
+                      : task.processing?.phase === "queued"
+                        ? "queued"
+                        : "running",
+            phase:
+                task.state === "ready"
+                    ? "Документы пакета"
+                    : task.processing?.phase === "queued"
+                      ? "Ожидает запуска"
+                      : "Проверка ZIP",
+            stage: (
+                <p className="text-muted text-sm">
+                    {task.state === "error"
+                        ? "Не удалось проверить ZIP. Проверьте архив перед новой загрузкой."
+                        : task.state === "ready"
+                          ? `Документов в пакете: ${task.entries.length}. Действия доступны внутри пакета.`
+                          : task.processing?.phase === "queued"
+                            ? "Ожидает запуска"
+                            : "Проверяем архив"}
+                </p>
+            ),
+            action: (
+                <Button size="sm" variant="secondary" onPress={() => setOpenBatch(task.id)}>
+                    Открыть пакет
+                </Button>
+            ),
+            remove: (
+                <QueueDelete
+                    disabled={deleting || submissionPending}
+                    onConfirm={() => void removeQueue(`/api/office/batches/${task.id}`)}
+                />
+            ),
+        })),
+    ];
     const visibleList = !openPdf && !openBatch;
     return (
         <div
@@ -316,257 +523,125 @@ export function OperatorQueue({
                         </Button>
                     </header>
                     {deleteStatus && <p role="status">{deleteStatus}</p>}
-                    {upload ? (
-                        <>
-                            <p className="text-muted text-sm">
-                                Файлов к добавлению: {uploads.length} · ИБ{" "}
-                                {PROFILE_NAMES[upload.profile]}
-                            </p>
-                            <ProfileScreen
-                                key={uploads.length}
-                                fileName={upload.file.name}
-                                format={upload.format}
-                                hasReview={false}
-                                onDraft={() => {}}
-                                onAnalyze={submit}
-                                onBack={() => setUploads([])}
-                            />
-                        </>
-                    ) : (
-                        <>
-                            <div className="flex flex-wrap items-center gap-3">
-                                <Button
-                                    isDisabled={deleting || submissionPending}
-                                    onPress={() => input.current?.click()}
+                    <Modal
+                        isOpen={uploadOpen || !!upload}
+                        onOpenChange={(open) => {
+                            if (!submissionPending) {
+                                setUploadOpen(open);
+                                if (!open) setUploads([]);
+                            }
+                        }}
+                    >
+                        <Modal.Backdrop>
+                            <Modal.Container
+                                scroll={upload ? "outside" : "inside"}
+                                placement={upload ? "top" : "auto"}
+                            >
+                                <Modal.Dialog
+                                    className={upload ? "mx-auto max-w-[76rem]" : "max-w-3xl"}
                                 >
-                                    Добавить задания
-                                </Button>
-                                <input
-                                    ref={input}
-                                    type="file"
-                                    aria-label="Файлы для очереди"
-                                    className="hidden"
-                                    multiple
-                                    accept={extensions
-                                        .map((extension) => `.${extension}`)
-                                        .join(",")}
-                                    onChange={(event) => {
-                                        const files = Array.from(event.currentTarget.files ?? []);
-                                        event.currentTarget.value = "";
-                                        try {
-                                            setUploads(admit(files, extensions, profile));
-                                            setUploadError("");
-                                        } catch (error) {
-                                            if (error instanceof Error)
-                                                setUploadError(error.message);
-                                        }
-                                    }}
-                                />
-                                <span className="text-muted text-sm">
-                                    ИБ {PROFILE_NAMES[profile]} ·{" "}
-                                    {extensions.join(", ").toUpperCase()}
-                                </span>
-                            </div>
-                            {loading && <p role="status">Загружаем задания…</p>}
-                            {loadError && (
-                                <p role="alert">Часть списка недоступна. Повторяем загрузку.</p>
-                            )}
-                            {uploadError && (
-                                <p role="alert" className="text-danger">
-                                    {uploadError}
-                                </p>
-                            )}
-                            {!loading &&
-                                !loadError &&
-                                standalone.length + pdfs.length + batches.length === 0 && (
-                                    <p className="text-muted">Заданий пока нет.</p>
-                                )}
-                            <ul className="grid gap-3">
-                                {standalone.map((task) => (
-                                    <li key={task.id}>
-                                        <QueueCard
-                                            name={task.filename}
-                                            detail={expiry(Date.parse(task.expires_at), now)}
-                                        >
-                                            <QueueDelete
-                                                disabled={deleting || submissionPending}
-                                                onConfirm={() =>
-                                                    void removeQueue(
-                                                        `/api/office/documents/${task.id}`,
-                                                    )
+                                    <Modal.Header>
+                                        <Modal.Heading>
+                                            {upload ? "Настройка анализа" : "Добавить файлы"}
+                                        </Modal.Heading>
+                                    </Modal.Header>
+                                    <Modal.Body>
+                                        {upload ? (
+                                            <ProfileScreen
+                                                key={uploads.length}
+                                                fileName={upload.file.name}
+                                                format={upload.format}
+                                                queue={{
+                                                    remaining: uploads.length,
+                                                    protection: PROFILE_NAMES[upload.profile],
+                                                }}
+                                                hasReview={false}
+                                                onDraft={() => {}}
+                                                onAnalyze={submit}
+                                                onAnalyzeAll={
+                                                    uploads.length > 1
+                                                        ? (choice) => submit(choice, true)
+                                                        : undefined
                                                 }
+                                                onBack={() => {
+                                                    if (!submissionPending) {
+                                                        setUploads([]);
+                                                        setUploadOpen(false);
+                                                    }
+                                                }}
                                             />
-                                            <OfficeProgress
-                                                status={task.state}
-                                                processing={task.processing}
-                                                errorCode={task.error_code}
-                                                compact
-                                            />
-                                            <Button
-                                                size="sm"
-                                                variant="secondary"
-                                                onPress={() => onReview(task.id)}
-                                            >
-                                                {task.state === "ready"
-                                                    ? "Открыть рецензию"
-                                                    : "Открыть документ"}
+                                        ) : (
+                                            <Button onPress={() => input.current?.click()}>
+                                                Выбрать файлы
                                             </Button>
-                                        </QueueCard>
-                                    </li>
-                                ))}
-                                {pdfs.map((task) => (
-                                    <li key={task.id}>
-                                        <QueueCard
-                                            name={task.filename}
-                                            detail={`ИБ ${PROFILE_NAMES[task.profile]} · ${expiry(task.expires_at * 1000, now)}`}
-                                        >
-                                            <QueueDelete
-                                                disabled={deleting || submissionPending}
-                                                onConfirm={() =>
-                                                    void removeQueue(
-                                                        `/api/office/queue/pdf/${task.id}`,
-                                                    )
-                                                }
-                                            />
-                                            <PdfProgress task={task} />
-                                            {task.status === "succeeded" && (
-                                                <Button
-                                                    size="sm"
-                                                    variant="secondary"
-                                                    onPress={() => {
-                                                        setVisitedPdfs((ids) =>
-                                                            ids.includes(task.id)
-                                                                ? ids
-                                                                : [...ids, task.id],
-                                                        );
-                                                        setOpenPdf(task.id);
-                                                    }}
-                                                >
-                                                    Открыть рецензию
-                                                </Button>
-                                            )}
-                                            {task.status === "failed" && (
-                                                <p className="text-danger text-sm">
-                                                    {
-                                                        new JobFailedError(task.error_code ?? "")
-                                                            .message
-                                                    }
-                                                </p>
-                                            )}
-                                            {(task.status === "queued" ||
-                                                task.status === "running") && (
-                                                <Button
-                                                    size="sm"
-                                                    variant="tertiary"
-                                                    isDisabled={cancellingPdf !== null}
-                                                    onPress={() => void cancelPdf(task.id)}
-                                                >
-                                                    Отменить
-                                                </Button>
-                                            )}
-                                        </QueueCard>
-                                    </li>
-                                ))}
-                                {batches.map((task) => {
-                                    const ready = task.entries.filter(
-                                        (entry) =>
-                                            entry.state === "ready" || entry.state === "confirmed",
-                                    ).length;
-                                    return (
-                                        <li key={task.id}>
-                                            <QueueCard
-                                                name={task.filename}
-                                                detail={expiry(Date.parse(task.expires_at), now)}
+                                        )}
+                                        {uploadError && (
+                                            <p role="alert" className="text-danger">
+                                                {uploadError}
+                                            </p>
+                                        )}
+                                    </Modal.Body>
+                                    {!upload && (
+                                        <Modal.Footer>
+                                            <Button
+                                                slot="close"
+                                                variant="tertiary"
+                                                isDisabled={submissionPending}
                                             >
-                                                <QueueDelete
-                                                    disabled={deleting || submissionPending}
-                                                    onConfirm={() =>
-                                                        void removeQueue(
-                                                            `/api/office/batches/${task.id}`,
-                                                        )
-                                                    }
-                                                />
-                                                {task.state === "ready" ? (
-                                                    <p>
-                                                        К рецензии или выгрузке: {ready} из{" "}
-                                                        {task.entries.length}
-                                                    </p>
-                                                ) : (
-                                                    <ProcessingProgress
-                                                        stages={[
-                                                            "Очередь",
-                                                            "Проверка ZIP",
-                                                            "Документы",
-                                                        ]}
-                                                        step={
-                                                            task.processing?.phase === "queued"
-                                                                ? 0
-                                                                : 1
-                                                        }
-                                                        label={
-                                                            task.state === "error"
-                                                                ? "Ошибка пакета"
-                                                                : task.processing?.phase ===
-                                                                    "queued"
-                                                                  ? "ZIP в очереди"
-                                                                  : "Проверяем архив"
-                                                        }
-                                                        state={
-                                                            task.state === "error"
-                                                                ? "error"
-                                                                : "waiting"
-                                                        }
-                                                        working={
-                                                            task.state === "processing" &&
-                                                            task.processing?.phase !== "queued"
-                                                        }
-                                                        compact
-                                                    />
-                                                )}
-                                                {task.state === "error" && (
-                                                    <p className="text-danger text-sm">
-                                                        Не удалось проверить ZIP. Проверьте, что
-                                                        архив открывается, и попробуйте загрузить
-                                                        его снова.
-                                                    </p>
-                                                )}
-                                                <Button
-                                                    size="sm"
-                                                    variant="secondary"
-                                                    onPress={() => setOpenBatch(task.id)}
-                                                >
-                                                    Открыть пакет
-                                                </Button>
-                                            </QueueCard>
-                                        </li>
-                                    );
-                                })}
-                            </ul>
-                        </>
+                                                Закрыть
+                                            </Button>
+                                        </Modal.Footer>
+                                    )}
+                                </Modal.Dialog>
+                            </Modal.Container>
+                        </Modal.Backdrop>
+                    </Modal>
+                    <div className="flex flex-wrap items-center gap-3">
+                        <Button
+                            isDisabled={deleting || submissionPending}
+                            onPress={() => setUploadOpen(true)}
+                        >
+                            Добавить файлы
+                        </Button>
+                        <input
+                            ref={input}
+                            type="file"
+                            aria-label="Файлы для очереди"
+                            className="hidden"
+                            multiple
+                            accept={extensions.map((extension) => `.${extension}`).join(",")}
+                            onChange={(event) => {
+                                if (submitting.current) return;
+                                const files = Array.from(event.currentTarget.files ?? []);
+                                event.currentTarget.value = "";
+                                try {
+                                    setUploads(admit(files, extensions, profile));
+                                    setUploadError("");
+                                } catch (error) {
+                                    if (error instanceof Error) setUploadError(error.message);
+                                }
+                            }}
+                        />
+                        <span className="text-muted text-sm">
+                            ИБ {PROFILE_NAMES[profile]} · {extensions.join(", ").toUpperCase()}
+                        </span>
+                    </div>
+                    {loading && <p role="status">Загружаем задания…</p>}
+                    {loadError && <p role="alert">Часть списка недоступна. Повторяем загрузку.</p>}
+                    {uploadError && (
+                        <p role="alert" className="text-danger">
+                            {uploadError}
+                        </p>
                     )}
+                    {!loading &&
+                        !loadError &&
+                        standalone.length + pdfs.length + batches.length === 0 && (
+                            <p className="text-muted">Заданий пока нет.</p>
+                        )}
+                    <QueueDashboard rows={rows} now={now} />
                 </section>
             )}
         </div>
-    );
-}
-
-function QueueCard({
-    name,
-    detail,
-    children,
-}: {
-    name: string;
-    detail: string;
-    children: React.ReactNode;
-}) {
-    return (
-        <Card>
-            <Card.Header>
-                <Card.Title className="break-all">{name}</Card.Title>
-                <Card.Description>{detail}</Card.Description>
-            </Card.Header>
-            <Card.Content className="flex flex-col items-start gap-2">{children}</Card.Content>
-        </Card>
     );
 }
 
@@ -579,35 +654,60 @@ function QueueDelete({
     all?: boolean;
     onConfirm: () => void;
 }) {
+    const [confirmationOpen, setConfirmationOpen] = useState(false);
     return (
-        <AlertDialog>
-            <Button size="sm" variant="danger-soft" isDisabled={disabled}>
-                {all ? "Очистить очередь" : "Удалить"}
-            </Button>
-            <AlertDialog.Backdrop>
-                <AlertDialog.Container>
-                    <AlertDialog.Dialog>
-                        <AlertDialog.Header>
-                            <AlertDialog.Heading>
-                                {all ? "Очистить всю очередь?" : "Удалить документ?"}
-                            </AlertDialog.Heading>
-                        </AlertDialog.Header>
-                        <AlertDialog.Body>
-                            Серверные копии будут удалены, активная обработка отменена.{" "}
-                            {all &&
-                                "Будут удалены задания всех профилей этой сессии, включая не показанные в списке."}
-                        </AlertDialog.Body>
-                        <AlertDialog.Footer>
-                            <Button slot="close" variant="tertiary">
-                                Отмена
-                            </Button>
-                            <Button slot="close" variant="danger" onPress={onConfirm}>
-                                Удалить
-                            </Button>
-                        </AlertDialog.Footer>
-                    </AlertDialog.Dialog>
-                </AlertDialog.Container>
-            </AlertDialog.Backdrop>
-        </AlertDialog>
+        <>
+            {all && (
+                <Dropdown>
+                    <Button size="sm" variant="tertiary" isDisabled={disabled}>
+                        Действия очереди
+                    </Button>
+                    <Dropdown.Popover>
+                        <Dropdown.Menu
+                            aria-label="Действия очереди"
+                            onAction={() => setConfirmationOpen(true)}
+                        >
+                            <Dropdown.Item id="clear" textValue="Очистить очередь">
+                                Очистить очередь
+                            </Dropdown.Item>
+                        </Dropdown.Menu>
+                    </Dropdown.Popover>
+                </Dropdown>
+            )}
+            <AlertDialog
+                isOpen={all ? confirmationOpen : undefined}
+                onOpenChange={all ? setConfirmationOpen : undefined}
+            >
+                {!all && (
+                    <Button size="sm" variant="tertiary" isDisabled={disabled}>
+                        Удалить
+                    </Button>
+                )}
+                <AlertDialog.Backdrop>
+                    <AlertDialog.Container>
+                        <AlertDialog.Dialog>
+                            <AlertDialog.Header>
+                                <AlertDialog.Heading>
+                                    {all ? "Очистить всю очередь?" : "Удалить документ?"}
+                                </AlertDialog.Heading>
+                            </AlertDialog.Header>
+                            <AlertDialog.Body>
+                                Серверные копии будут удалены, активная обработка отменена.{" "}
+                                {all &&
+                                    "Будут удалены задания всех профилей этой сессии, включая не показанные в списке."}
+                            </AlertDialog.Body>
+                            <AlertDialog.Footer>
+                                <Button slot="close" variant="tertiary">
+                                    Отмена
+                                </Button>
+                                <Button slot="close" variant="danger" onPress={onConfirm}>
+                                    Удалить
+                                </Button>
+                            </AlertDialog.Footer>
+                        </AlertDialog.Dialog>
+                    </AlertDialog.Container>
+                </AlertDialog.Backdrop>
+            </AlertDialog>
+        </>
     );
 }

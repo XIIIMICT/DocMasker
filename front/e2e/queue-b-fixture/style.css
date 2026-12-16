@@ -1,0 +1,108 @@
+:root {
+    --background: #f3f6f5;
+    --surface: white;
+    --border: #dce7e4;
+    --muted: #526a63;
+    --foreground: #152b25;
+    --accent: #087b68;
+    --success: #087b68;
+    --danger: #c32436;
+    --default: #eaf1ee;
+}
+body {
+    margin: 0;
+    background: var(--background);
+    color: var(--foreground);
+    font: 14px system-ui;
+    padding: 24px;
+}
+.session-documents {
+    display: grid;
+    gap: 16px;
+    max-width: 1440px;
+    margin: auto;
+}
+.session-documents__header {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 16px;
+}
+h1 {
+    font-size: 32px;
+    margin-right: auto;
+}
+button {
+    cursor: pointer;
+}
+select,
+input {
+    padding: 6px;
+}
+.flex {
+    display: flex;
+}
+.flex-wrap {
+    flex-wrap: wrap;
+}
+.gap-2 {
+    gap: 8px;
+}
+.gap-3 {
+    gap: 12px;
+}
+.block {
+    display: block;
+}
+.hidden {
+    display: none;
+}
+.text-muted {
+    color: var(--muted);
+}
+.text-sm {
+    font-size: 13px;
+}
+.text-xs {
+    font-size: 12px;
+}
+.text-danger {
+    color: var(--danger);
+}
+.p-4 {
+    padding: 16px;
+}
+.p-3 {
+    padding: 12px;
+}
+.break-all {
+    overflow-wrap: anywhere;
+}
+.max-h-28 {
+    max-height: 112px;
+}
+.overflow-auto {
+    overflow: auto;
+}
+.sr-only {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip: rect(0, 0, 0, 0);
+}
+.min-w-24 {
+    min-width: 96px;
+}
+.h-1\.5 {
+    height: 6px;
+}
+.bg-success {
+    background: var(--success);
+}
+.bg-default {
+    background: var(--default);
+}
+.bg-accent {
+    background: var(--accent);
+}

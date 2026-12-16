@@ -23,6 +23,10 @@ export function ProcessingProgress({
     state?: "active" | "review" | "error" | "waiting";
     compact?: boolean;
 }) {
+    const measured =
+        value !== undefined && Number.isFinite(value) && value >= 0 && value <= 100
+            ? value
+            : undefined;
     return (
         <div className={compact ? "min-w-24 space-y-1" : "bg-surface space-y-3 rounded-xl p-3"}>
             <ol className={compact ? "flex gap-1.5" : "flex"} aria-label="Этапы обработки">
@@ -90,11 +94,11 @@ export function ProcessingProgress({
                 <ProgressBar
                     size="sm"
                     className="w-full"
-                    value={value}
-                    isIndeterminate={value === undefined}
+                    value={measured}
+                    isIndeterminate={measured === undefined}
                 >
                     <Label>{label}</Label>
-                    {value !== undefined && <ProgressBar.Output />}
+                    {measured !== undefined && <ProgressBar.Output />}
                     <ProgressBar.Track>
                         <ProgressBar.Fill />
                     </ProgressBar.Track>

@@ -877,3 +877,22 @@ The capabilities header and classic login mascot use the same walk cycle in
 `prefers-reduced-motion: no-preference` and keep the original portrait for
 reduced motion. Keep the classic mascot inside its existing button so the login
 sequence still works.
+
+Queue B presentation lives in `queue-dashboard.tsx` and `queue-model.ts`.
+Keep stable kind/ID row keys and surviving admission order during polling.
+Desktop details stay visible; narrow layouts use Drawer. Percentage values must
+be measured; expiry is a server deadline, never a processing duration.
+Use HeroUI ProgressBar for row progress; hide it for non-running or expired
+rows. Synthetic fixture expiry must be captured once, never refreshed by polling.
+
+Queue-wide removal belongs in the neutral queue actions menu. Keep the explicit
+AlertDialog confirmation; per-document delete triggers remain secondary.
+
+Bulk queue admission validates the selected masking attributes for each pending
+format before upload. Preserve each file's protection profile and keep only
+unsubmitted files pending after a partial failure.
+
+Use the compact ProfileScreen queue variant only during queue admission.
+Its HeroUI modal scrolls as a whole on small screens. Keep the read-only
+protection chip separate from masking radio options and show selected categories
+and submission scope together on desktop.

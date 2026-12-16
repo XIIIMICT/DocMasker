@@ -341,3 +341,36 @@ PDF из очереди открывается по сохранённому з�
 PDF остаётся равной одному заданию на все профили. Office может обрабатываться
 при наличии свободного обработчика. Ёмкость очереди и сроки хранения задаёт
 текущая конфигурация серверных заданий.
+
+### Compact operator queue B
+
+The existing Documents queue presents Office, PDF and ZIP in fixed desktop
+columns with a persistent details panel. Narrow layouts use compact rows and a
+Drawer. Search, format/profile filters and urgency affect presentation only.
+Active totals include queued work. Urgency means a server expiry within fifteen
+minutes; missing deadlines are not inferred. No ETA or queue position is shown.
+Only measured PDF progress is numeric. Office and ZIP processing remain stage
+annotations or indeterminate indicators. Confirmed Office rows open the existing
+document delivery screen; ZIP actions remain inside the package workspace.
+The upload dialog preserves admission validation and per-file profile setup.
+Deletion still requires the existing confirmation and server queue endpoint.
+
+Queue rows use an accessible HeroUI ProgressBar for running work: measured
+values include a percentage; unknown progress is indeterminate. Non-running
+and expired rows show no percentage or progress indicator.
+
+Queue-wide clearing is available through «Действия очереди» → «Очистить очередь».
+The neutral menu entry opens the existing explicit destructive confirmation.
+Cancelling that dialog sends no removal request; document deletion stays secondary.
+
+При добавлении нескольких файлов кнопка «Применить ко всем документам очереди»
+проверяет выбранные категории для всех форматов и запускает анализ ожидающих
+файлов. Профиль ИБ остаётся привязан к каждому файлу. Находки проверяются
+отдельно. При сбое загрузки уже добавленные файлы остаются в очереди, остальные
+можно отправить повторно.
+
+На экране «Настройка анализа» профиль ИБ показан рядом с текущим файлом.
+«Назначение анализа» задаёт начальный набор категорий поиска. Ручные изменения
+видны рядом с выбранным профилем. Можно начать анализ текущего файла или
+применить настройки ко всем ещё не отправленным файлам. На маленьком экране
+прокручивается весь диалог.

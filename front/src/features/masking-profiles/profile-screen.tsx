@@ -1,6 +1,16 @@
 "use client";
 
-import { Card, Checkbox, CheckboxGroup, Chip, Input, Label, TextField } from "@heroui/react";
+import {
+    Card,
+    Checkbox,
+    CheckboxGroup,
+    Chip,
+    Input,
+    Label,
+    Radio,
+    RadioGroup,
+    TextField,
+} from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/shared/ui/button";
@@ -36,6 +46,29 @@ async function fetchCatalogue(format: DocumentFormat, signal: AbortSignal) {
 }
 
 /** A full workflow screen, not an overlay and not a second detection pipeline. */
+export async function validateProfileChoice(
+    choice: ProfileChoice,
+    format: DocumentFormat,
+    registryVersion: number,
+    signal?: AbortSignal,
+) {
+    const response = await fetch("/api/masking-profiles/snapshot", {
+        method: "POST",
+        signal: signal,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+            format,
+            profile_id: choice.profile.id,
+            profile_version: choice.profile.profile_version,
+            registry_version: registryVersion,
+            attribute_ids: choice.attributes,
+        }),
+    });
+    const body = await response.json();
+    if (!response.ok) throw new Error(body.detail ?? "Не удалось проверить настройки профиля.");
+    return { ...choice, attributes: [...body.attribute_ids], snapshot: freezeSnapshot(body) };
+}
+
 export function ProfileScreen({
     fileName,
     format,
@@ -43,6 +76,8 @@ export function ProfileScreen({
     hasReview,
     onDraft,
     onAnalyze,
+    onAnalyzeAll,
+    queue,
     onBack,
 }: {
     fileName: string;
@@ -51,6 +86,8 @@ export function ProfileScreen({
     hasReview: boolean;
     onDraft: (choice: ProfileChoice) => void;
     onAnalyze: (choice: ProfileChoice) => void | Promise<void>;
+    queue?: { remaining: number; protection: string };
+    onAnalyzeAll?: (choice: ProfileChoice) => Promise<void>;
     onBack: () => void;
 }) {
     const snapshotRequest = useRef<AbortController | null>(null);
@@ -156,34 +193,20 @@ export function ProfileScreen({
             setError(cause instanceof Error ? cause.message : "Не удалось сохранить профиль.");
         }
     }
-    async function analyze() {
+    async function analyze(submit: typeof onAnalyze) {
         if (!choice || !catalogue || busy) return;
         setBusy(true);
         setError("");
         const controller = new AbortController();
         snapshotRequest.current = controller;
         try {
-            const response = await fetch("/api/masking-profiles/snapshot", {
-                method: "POST",
-                signal: controller.signal,
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({
-                    format,
-                    profile_id: choice.profile.id,
-                    profile_version: choice.profile.profile_version,
-                    registry_version: catalogue.registry_version,
-                    attribute_ids: choice.attributes,
-                }),
-            });
-            const body = await response.json();
-            if (!response.ok)
-                throw new Error(body.detail ?? "Не удалось проверить настройки профиля.");
-            if (controller.signal.aborted) return;
-            await onAnalyze({
-                ...choice,
-                attributes: [...body.attribute_ids],
-                snapshot: freezeSnapshot(body),
-            });
+            const validated = await validateProfileChoice(
+                choice,
+                format,
+                catalogue.registry_version,
+                controller.signal,
+            );
+            if (!controller.signal.aborted) await submit(validated);
         } catch (cause) {
             if (!controller.signal.aborted)
                 setError(cause instanceof Error ? cause.message : "Не удалось начать анализ.");
@@ -199,21 +222,38 @@ export function ProfileScreen({
     const icons = [Brain, Community, Globe];
     return (
         <section
-            aria-label="Профиль маскирования"
-            className="mx-auto flex min-h-0 w-full max-w-6xl min-w-0 flex-1 flex-col gap-3 overflow-hidden p-3"
+            aria-label={queue ? "Параметры анализа" : "Профиль маскирования"}
+            className={
+                queue
+                    ? "text-foreground mx-auto flex w-full max-w-6xl min-w-0 flex-col gap-3"
+                    : "mx-auto flex min-h-0 w-full max-w-6xl min-w-0 flex-1 flex-col gap-3 overflow-hidden p-3"
+            }
         >
-            <div className="flex min-w-0 shrink-0 flex-wrap items-start justify-between gap-2">
-                <div className="min-w-0">
-                    <p className="text-muted text-sm">Шаг 1 · Настройка анализа</p>
-                    <h1 className="text-xl font-semibold">Профиль маскирования</h1>
-                    <p className="text-muted max-w-[70vw] truncate text-sm" title={fileName}>
-                        {fileName}
+            {queue ? (
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="text-muted min-w-0 text-sm break-words">
+                        Текущий файл ·{" "}
+                        <strong className="text-foreground font-medium">{fileName}</strong> · К
+                        добавлению: {queue.remaining}
                     </p>
+                    <Chip variant="soft" size="sm">
+                        Защита (ИБ) · {queue.protection} · Зафиксирован
+                    </Chip>
                 </div>
-                <Chip variant="soft" size="sm">
-                    {changed ? "Изменено вручную" : "По профилю"}
-                </Chip>
-            </div>
+            ) : (
+                <div className="flex min-w-0 shrink-0 flex-wrap items-start justify-between gap-2">
+                    <div className="min-w-0">
+                        <p className="text-muted text-sm">Шаг 1 · Настройка анализа</p>
+                        <h1 className="text-xl font-semibold">Профиль маскирования</h1>
+                        <p className="text-muted max-w-[70vw] truncate text-sm" title={fileName}>
+                            {fileName}
+                        </p>
+                    </div>
+                    <Chip variant="soft" size="sm">
+                        {changed ? "Изменено вручную" : "По профилю"}
+                    </Chip>
+                </div>
+            )}
             {!catalogue || !choice ? (
                 catalogueError ? (
                     <div className="flex flex-col gap-3">
@@ -240,53 +280,120 @@ export function ProfileScreen({
                 )
             ) : (
                 <>
-                    <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto">
-                        <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
-                            {catalogue.profiles.map((profile, index) => {
-                                const Icon = icons[index];
-                                return (
-                                    <Button
-                                        key={profile.id}
-                                        variant={
-                                            choice.profile.id === profile.id
-                                                ? "secondary"
-                                                : "outline"
-                                        }
-                                        aria-pressed={choice.profile.id === profile.id}
-                                        onPress={() => {
-                                            setMine(false);
-                                            choose(profile);
-                                        }}
-                                        className="h-auto w-full min-w-0 items-start justify-start p-3 text-left whitespace-normal"
-                                    >
-                                        <span className="flex min-w-0 flex-col gap-1">
-                                            <Icon
-                                                aria-hidden
-                                                className="text-accent size-5 shrink-0"
-                                            />
-                                            <span className="font-semibold">{profile.name}</span>
-                                            <span className="text-muted text-xs leading-4 font-normal">
-                                                {profile.description}
-                                            </span>
-                                        </span>
-                                    </Button>
-                                );
-                            })}
-                            <Button
-                                variant={mine ? "secondary" : "outline"}
-                                aria-pressed={mine}
-                                onPress={() => setMine(!mine)}
-                                className="h-auto w-full min-w-0 items-start justify-start p-3 text-left whitespace-normal"
+                    <div
+                        className={
+                            queue
+                                ? "flex min-w-0 flex-col gap-3"
+                                : "flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto"
+                        }
+                    >
+                        {queue ? (
+                            <RadioGroup
+                                name="queue-masking-profile"
+                                value={choice.profile.builtin ? choice.profile.id : ""}
+                                isDisabled={busy}
+                                onChange={(id) => {
+                                    const profile = catalogue.profiles.find(
+                                        (item) => item.id === id,
+                                    );
+                                    if (profile) {
+                                        setMine(false);
+                                        choose(profile);
+                                    }
+                                }}
                             >
-                                <span className="flex min-w-0 flex-col gap-1">
-                                    <SettingsProfiles aria-hidden className="text-accent size-5" />
-                                    <span className="font-semibold">Мои профили</span>
-                                    <span className="text-muted text-xs leading-4 font-normal">
-                                        Индивидуальные настройки маскирования
+                                <div className="flex flex-wrap items-center justify-between gap-2">
+                                    <Label>Назначение анализа</Label>
+                                    <Button
+                                        size="sm"
+                                        variant="tertiary"
+                                        aria-expanded={mine}
+                                        onPress={() => setMine(!mine)}
+                                    >
+                                        Мои профили
+                                    </Button>
+                                </div>
+                                <div className="grid min-w-0 gap-2 min-[600px]:grid-cols-2 min-[900px]:grid-cols-3">
+                                    {catalogue.profiles.map((profile) => (
+                                        <Radio
+                                            key={profile.id}
+                                            value={profile.id}
+                                            className="bg-default data-[selected=true]:border-accent rounded-xl border border-transparent"
+                                        >
+                                            <Radio.Content className="min-h-12 w-full px-3 py-2">
+                                                <Radio.Control>
+                                                    <Radio.Indicator />
+                                                </Radio.Control>
+                                                <Label className="min-w-0 break-words">
+                                                    {profile.name}
+                                                </Label>
+                                            </Radio.Content>
+                                        </Radio>
+                                    ))}
+                                </div>
+                                <p className="text-muted text-sm" role="status">
+                                    {[
+                                        !choice.profile.builtin && choice.profile.name,
+                                        choice.profile.description,
+                                        changed && "Изменён вручную",
+                                    ]
+                                        .filter(Boolean)
+                                        .join(" · ")}
+                                </p>
+                            </RadioGroup>
+                        ) : (
+                            <div className="grid min-w-0 grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-4">
+                                {catalogue.profiles.map((profile, index) => {
+                                    const Icon = icons[index];
+                                    return (
+                                        <Button
+                                            key={profile.id}
+                                            variant={
+                                                choice.profile.id === profile.id
+                                                    ? "secondary"
+                                                    : "outline"
+                                            }
+                                            aria-pressed={choice.profile.id === profile.id}
+                                            onPress={() => {
+                                                setMine(false);
+                                                choose(profile);
+                                            }}
+                                            className="h-auto w-full min-w-0 items-start justify-start p-3 text-left whitespace-normal"
+                                        >
+                                            <span className="flex min-w-0 flex-col gap-1">
+                                                <Icon
+                                                    aria-hidden
+                                                    className="text-accent size-5 shrink-0"
+                                                />
+                                                <span className="font-semibold">
+                                                    {profile.name}
+                                                </span>
+                                                <span className="text-muted text-xs leading-4 font-normal">
+                                                    {profile.description}
+                                                </span>
+                                            </span>
+                                        </Button>
+                                    );
+                                })}
+                                <Button
+                                    variant={mine ? "secondary" : "outline"}
+                                    aria-pressed={mine}
+                                    onPress={() => setMine(!mine)}
+                                    className="h-auto w-full min-w-0 items-start justify-start p-3 text-left whitespace-normal"
+                                >
+                                    <span className="flex min-w-0 flex-col gap-1">
+                                        <SettingsProfiles
+                                            aria-hidden
+                                            className="text-accent size-5"
+                                        />
+                                        <span className="font-semibold">Мои профили</span>
+                                        <span className="text-muted text-xs leading-4 font-normal">
+                                            Индивидуальные настройки маскирования
+                                        </span>
                                     </span>
-                                </span>
-                            </Button>
-                        </div>
+                                </Button>
+                            </div>
+                        )}
                         {undo ? (
                             <div
                                 role="status"
@@ -343,16 +450,20 @@ export function ProfileScreen({
                         <Card>
                             <Card.Header className="gap-1 pb-2">
                                 <div className="flex flex-wrap items-center justify-between gap-3">
-                                    <Card.Title>Что маскировать?</Card.Title>
+                                    <Card.Title>
+                                        {queue ? "Что искать для маскирования" : "Что маскировать?"}
+                                    </Card.Title>
                                     <span className="text-muted text-sm">
                                         Выбрано: {choice.attributes.length} из{" "}
                                         {catalogue.attributes.length}
                                     </span>
                                 </div>
-                                <Card.Description>
-                                    Профиль выбирает категории, но не принимает находки. Каждый
-                                    фрагмент нужно проверить.
-                                </Card.Description>
+                                {!queue && (
+                                    <Card.Description>
+                                        Профиль выбирает категории, но не принимает находки. Каждый
+                                        фрагмент нужно проверить.
+                                    </Card.Description>
+                                )}
                             </Card.Header>
                             <Card.Content className="flex min-w-0 flex-col gap-3">
                                 <div className="flex flex-wrap gap-2">
@@ -375,20 +486,28 @@ export function ProfileScreen({
                                     >
                                         Снять выбор
                                     </Button>
-                                    <Button
-                                        size="sm"
-                                        variant="ghost"
-                                        onPress={() =>
-                                            change({
-                                                ...choice,
-                                                attributes: [...choice.profile.attribute_ids],
-                                            })
-                                        }
-                                    >
-                                        Сбросить к профилю
-                                    </Button>
+                                    {(!queue || changed) && (
+                                        <Button
+                                            size="sm"
+                                            variant="ghost"
+                                            onPress={() =>
+                                                change({
+                                                    ...choice,
+                                                    attributes: [...choice.profile.attribute_ids],
+                                                })
+                                            }
+                                        >
+                                            Сбросить к профилю
+                                        </Button>
+                                    )}
                                 </div>
-                                <div className="grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                                <div
+                                    className={
+                                        queue
+                                            ? "grid min-w-0 gap-3 min-[600px]:grid-cols-2 min-[1000px]:grid-cols-4"
+                                            : "grid min-w-0 gap-3 sm:grid-cols-2 lg:grid-cols-4"
+                                    }
+                                >
                                     {catalogue.groups.map((group) => (
                                         <CheckboxGroup
                                             variant="secondary"
@@ -414,7 +533,11 @@ export function ProfileScreen({
                                                     ],
                                                 })
                                             }
-                                            className="min-w-0 gap-2"
+                                            className={
+                                                queue
+                                                    ? "bg-default min-w-0 gap-1 rounded-xl p-3"
+                                                    : "min-w-0 gap-2"
+                                            }
                                         >
                                             <Label>{group.title}</Label>
                                             {catalogue.attributes
@@ -426,7 +549,13 @@ export function ProfileScreen({
                                                         className="min-w-0"
                                                     >
                                                         <Checkbox.Content className="min-w-0 items-start">
-                                                            <Checkbox.Control className="shrink-0">
+                                                            <Checkbox.Control
+                                                                className={
+                                                                    queue
+                                                                        ? "border-muted shrink-0 border"
+                                                                        : "shrink-0"
+                                                                }
+                                                            >
                                                                 <Checkbox.Indicator />
                                                             </Checkbox.Control>
                                                             <Label className="min-w-0 break-words whitespace-normal">
@@ -454,33 +583,35 @@ export function ProfileScreen({
                                         Измените набор или выберите другой профиль.
                                     </p>
                                 ) : null}
-                                <div className="flex flex-wrap gap-2">
-                                    <Button
-                                        size="sm"
-                                        variant="tertiary"
-                                        onPress={() => edit("new")}
-                                    >
-                                        Сохранить как новый профиль
-                                    </Button>
-                                    {!choice.profile.builtin ? (
-                                        <>
-                                            <Button
-                                                size="sm"
-                                                variant="ghost"
-                                                onPress={() => edit("edit")}
-                                            >
-                                                Редактировать профиль
-                                            </Button>
-                                            <Button
-                                                size="sm"
-                                                variant="ghost"
-                                                onPress={() => setDeleteId(choice.profile.id)}
-                                            >
-                                                Удалить профиль
-                                            </Button>
-                                        </>
-                                    ) : null}
-                                </div>
+                                {(!queue || mine) && (
+                                    <div className="flex flex-wrap gap-2">
+                                        <Button
+                                            size="sm"
+                                            variant="tertiary"
+                                            onPress={() => edit("new")}
+                                        >
+                                            Сохранить как новый профиль
+                                        </Button>
+                                        {!choice.profile.builtin ? (
+                                            <>
+                                                <Button
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    onPress={() => edit("edit")}
+                                                >
+                                                    Редактировать профиль
+                                                </Button>
+                                                <Button
+                                                    size="sm"
+                                                    variant="ghost"
+                                                    onPress={() => setDeleteId(choice.profile.id)}
+                                                >
+                                                    Удалить профиль
+                                                </Button>
+                                            </>
+                                        ) : null}
+                                    </div>
+                                )}
                                 {editor ? (
                                     <div className="flex flex-col gap-3">
                                         <TextField
@@ -564,22 +695,86 @@ export function ProfileScreen({
                             </p>
                         ) : null}
                     </div>
-                    <div className="grid shrink-0 grid-cols-1 gap-2 pt-1 sm:flex sm:items-center sm:justify-between">
-                        <Button size="sm" variant="tertiary" onPress={onBack} isDisabled={busy}>
-                            Назад к документу
-                        </Button>
-                        <Button
-                            size="sm"
-                            onPress={() => void analyze()}
-                            isDisabled={busy || !choice.attributes.length || unsupported.length > 0}
-                        >
-                            {busy
-                                ? "Проверяем настройки…"
-                                : hasReview
-                                  ? "Повторить анализ"
-                                  : "Начать анализ"}
-                        </Button>
-                    </div>
+                    {queue ? (
+                        <div className="bg-overlay border-default flex flex-wrap items-center justify-between gap-2 border-t pt-3 min-[900px]:sticky min-[900px]:bottom-0">
+                            <p className="text-muted text-sm">
+                                Находки проверяются отдельно в каждом документе.
+                            </p>
+                            <div className="flex w-full flex-wrap gap-2 min-[900px]:w-auto">
+                                <Button
+                                    size="sm"
+                                    variant="tertiary"
+                                    onPress={onBack}
+                                    isDisabled={busy}
+                                >
+                                    К очереди
+                                </Button>
+                                <Button
+                                    size="sm"
+                                    variant={onAnalyzeAll ? "secondary" : "primary"}
+                                    onPress={() => void analyze(onAnalyze)}
+                                    isDisabled={
+                                        busy || !choice.attributes.length || unsupported.length > 0
+                                    }
+                                >
+                                    {onAnalyzeAll ? "Начать для этого файла" : "Начать анализ"}
+                                </Button>
+                                {onAnalyzeAll && (
+                                    <Button
+                                        size="sm"
+                                        onPress={() => void analyze(onAnalyzeAll)}
+                                        isDisabled={
+                                            busy ||
+                                            !choice.attributes.length ||
+                                            unsupported.length > 0
+                                        }
+                                    >
+                                        Начать для всех файлов ({queue.remaining})
+                                    </Button>
+                                )}
+                            </div>
+                            {busy && (
+                                <p role="status" className="text-muted text-sm">
+                                    Проверяем настройки и добавляем файлы…
+                                </p>
+                            )}
+                        </div>
+                    ) : (
+                        <div className="grid shrink-0 grid-cols-1 gap-2 pt-1 sm:flex sm:items-center sm:justify-between">
+                            <Button size="sm" variant="tertiary" onPress={onBack} isDisabled={busy}>
+                                Назад к документу
+                            </Button>
+                            <div className="flex flex-wrap justify-end gap-2">
+                                {onAnalyzeAll && (
+                                    <Button
+                                        size="sm"
+                                        variant="secondary"
+                                        onPress={() => void analyze(onAnalyzeAll)}
+                                        isDisabled={
+                                            busy ||
+                                            !choice.attributes.length ||
+                                            unsupported.length > 0
+                                        }
+                                    >
+                                        Применить ко всем документам очереди
+                                    </Button>
+                                )}
+                                <Button
+                                    size="sm"
+                                    onPress={() => void analyze(onAnalyze)}
+                                    isDisabled={
+                                        busy || !choice.attributes.length || unsupported.length > 0
+                                    }
+                                >
+                                    {busy
+                                        ? "Проверяем настройки…"
+                                        : hasReview
+                                          ? "Повторить анализ"
+                                          : "Начать анализ"}
+                                </Button>
+                            </div>
+                        </div>
+                    )}
                 </>
             )}
             {error ? (

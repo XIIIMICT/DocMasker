@@ -103,13 +103,17 @@ test("queue removal confirms, preserves cancellation and reports partial cleanup
     await page.getByRole("button", { name: "Документы", exact: true }).click();
     await page.getByRole("button", { name: "Очередь обработки", exact: true }).click();
     const queue = page.getByRole("region", { name: "Очередь обработки" });
-    await expect(queue.locator(":scope > ul > li")).toHaveCount(3);
-    await queue.getByRole("button", { name: "Очистить очередь" }).click();
+    await expect(queue.locator("tbody > tr")).toHaveCount(3);
+    await queue.getByRole("button", { name: "Действия очереди" }).click();
+    await page
+        .getByRole("menu", { name: "Действия очереди" })
+        .getByRole("menuitem", { name: "Очистить очередь", exact: true })
+        .click();
     await page.getByRole("button", { name: "Отмена", exact: true }).click();
     expect(calls).toBe(0);
+    await queue.getByRole("button", { name: "synthetic.pdf", exact: true }).click();
     await queue
-        .getByRole("listitem")
-        .filter({ hasText: "synthetic.pdf" })
+        .getByRole("complementary")
         .getByRole("button", { name: "Удалить", exact: true })
         .click();
     await page
@@ -117,14 +121,22 @@ test("queue removal confirms, preserves cancellation and reports partial cleanup
         .getByRole("button", { name: "Удалить", exact: true })
         .click();
     await expect(queue.getByRole("status")).toContainText("Ожидаем завершения отмены");
-    await expect(queue.locator(":scope > ul > li")).toHaveCount(2);
-    await queue.getByRole("button", { name: "Очистить очередь" }).click();
+    await expect(queue.locator("tbody > tr")).toHaveCount(2);
+    await queue.getByRole("button", { name: "Действия очереди" }).click();
+    await page
+        .getByRole("menu", { name: "Действия очереди" })
+        .getByRole("menuitem", { name: "Очистить очередь", exact: true })
+        .click();
     await page
         .getByRole("alertdialog")
         .getByRole("button", { name: "Удалить", exact: true })
         .click();
     await expect(queue.getByRole("status")).toContainText("Часть заданий не удалена");
-    await queue.getByRole("button", { name: "Очистить очередь" }).click();
+    await queue.getByRole("button", { name: "Действия очереди" }).click();
+    await page
+        .getByRole("menu", { name: "Действия очереди" })
+        .getByRole("menuitem", { name: "Очистить очередь", exact: true })
+        .click();
     await page
         .getByRole("alertdialog")
         .getByRole("button", { name: "Удалить", exact: true })

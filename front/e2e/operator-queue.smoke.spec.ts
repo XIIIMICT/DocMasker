@@ -87,9 +87,15 @@ for (const [profile, label] of [
             "scan-b.pdf",
             "source.zip",
         ]) {
-            await expect(queue.getByText(name, { exact: true })).toBeVisible();
+            await expect(
+                page
+                    .getByRole("region", { name: "Параметры анализа" })
+                    .getByText(name, { exact: true }),
+            ).toBeVisible();
             if (name.endsWith(".pdf")) {
-                const amount = queue.getByRole("checkbox", { name: "Суммы", exact: true });
+                const amount = page
+                    .getByRole("dialog", { name: "Настройка анализа" })
+                    .getByRole("checkbox", { name: "Суммы", exact: true });
                 await amount.waitFor({ state: "attached" });
                 if (!(await amount.isChecked())) {
                     await amount.focus();
@@ -97,12 +103,18 @@ for (const [profile, label] of [
                 }
                 await expect(amount).toBeChecked();
             }
-            await queue.getByRole("button", { name: "Начать анализ", exact: true }).click();
+            await page
+                .getByRole("dialog", { name: "Настройка анализа" })
+                .getByRole("button", {
+                    name: name === "source.zip" ? "Начать анализ" : "Начать для этого файла",
+                    exact: true,
+                })
+                .click();
         }
 
         const row = (name: string) =>
-            queue.getByRole("listitem").filter({
-                has: page.getByRole("heading", { name, exact: true }),
+            queue.getByRole("row").filter({
+                has: page.getByRole("button", { name, exact: true }),
             });
         for (const name of office.map((file) => file.name)) {
             await expect(
