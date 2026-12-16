@@ -3,6 +3,7 @@
 }
 
 .roskhim {
+    position: relative;
     display: none;
     min-width: 0;
     pointer-events: none;
@@ -12,6 +13,15 @@
     display: block;
     width: 100%;
     height: auto;
+}
+
+:global(html.dark) .roskhim::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: white;
+    mask: url("/roskhim-login-still.png") center / 100% 100% no-repeat;
+    clip-path: inset(74% 0 0);
 }
 
 /* A remembered poster preference is inactive in the corporate palette. */
