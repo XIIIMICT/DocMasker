@@ -276,3 +276,34 @@ source generations cannot overwrite a replacement document.
 Reproduce with `front/e2e/docx-preview.smoke.spec.ts`; outputs include
 `review-ready.json`. Full export and separate-key restoration are still checked
 by the Word/Excel profile and money browser regressions.
+
+## Office upload burst (2026-12-16, local profile stand)
+
+The Docker Desktop VM had 10 CPUs and 7.75 GiB of RAM. Each Office parser
+container was capped at one CPU. The test sent one upload from each of 30
+independent temporary sessions through the local web proxy, with ten sessions
+per profile and 15 uploads of each format. The Word fixture used 160 sections
+separated by page breaks, 20 tables and about 635,000 characters. The Excel
+fixture had 9,840 populated cells on four worksheets, including formulas.
+
+The initial burst returned 26 admissions and four queue-full responses.
+Retrying those four reached 30 admissions. All 30 documents were ready for
+review in 139.9 seconds. The shared and enhanced lanes ran one Office task
+each at the same time. Median Office job time was 6.62 seconds for Word and
+6.09 seconds for Excel. The spool grew by about 99 MiB through review.
+Times exclude manual review, confirmation and export. The stand retained the
+default limit of 16 active jobs per lane.
+
+The separate 216,000-cell Excel fixture reached the server and was refused
+at the Office review cell limit. Throughput figures apply to supported
+workbooks. The ten enhanced jobs reached review in about 70 seconds on their
+dedicated lane. That is a planning estimate for other lanes with the same
+mix if they also get a dedicated processing slot. Measure the combined
+Office/PDF workload and disk, CPU and memory peaks on the target host.
+
+Three simultaneous eight-page scanned PDFs reached review in 29.6, 59.0 and
+88.4 seconds through the single scheduled PDF slot. Irreversible export and
+explicit reversible export passed in each profile. Recovery matched all 24
+canonical raster pages pixel by pixel. A Strict ZIP containing the measured
+Word and Excel fixtures was inventoried, reviewed and confirmed in 35.4
+seconds. Both files recovered byte for byte from the exported package.

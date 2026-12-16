@@ -101,6 +101,12 @@ async function startFromLogin(page: Page) {
     await page.waitForURL(new URL("/", origin).href);
 }
 
+async function expectOfficeEntry(page: Page, profile: string) {
+    await expect(page.getByRole("button", { name: `ИБ · ${profile}`, exact: true })).toBeVisible();
+    await expect(page.getByRole("tab", { name: /Word \/ Excel/ })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Выбрать файл", exact: true })).toBeVisible();
+}
+
 test.describe("security profile entry with HeroUI", () => {
     test.skip(!origin, "AUTH_APP_ORIGIN and temporary entry are needed for this browser scenario");
 
@@ -109,14 +115,14 @@ test.describe("security profile entry with HeroUI", () => {
     }) => {
         await showProfiles(page, true);
         await startFromLogin(page);
-        await expect(page.getByRole("heading", { name: "Строгий профиль" })).toBeVisible();
+        await expectOfficeEntry(page, "Строгий");
         await page.getByRole("button", { name: "ИБ · Строгий" }).click();
         const settings = page.getByRole("radiogroup");
         await expect(settings.getByRole("radio")).toHaveCount(3);
         await expect(settings.getByRole("radio", { name: "Строгий" })).toBeChecked();
         await expectOriginalPortraitColors(settings);
         await settings.getByText("Повышенный", { exact: true }).click();
-        await expect(page.getByRole("heading", { name: "Повышенный профиль" })).toBeVisible();
+        await expectOfficeEntry(page, "Повышенный");
         await page.locator('input[accept*=".txt"]').setInputFiles({
             name: "synthetic.txt",
             mimeType: "text/plain",
@@ -146,7 +152,7 @@ test.describe("security profile entry with HeroUI", () => {
         await expect(confirm).toBeDisabled();
         await group.getByText("Повышенный", { exact: true }).click();
         await confirm.click();
-        await expect(page.getByRole("heading", { name: "Повышенный профиль" })).toBeVisible();
+        await expectOfficeEntry(page, "Повышенный");
     });
 
     test("an interrupted catalogue request can be retried for the same enhanced DOCX", async ({

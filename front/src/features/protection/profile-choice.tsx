@@ -9,16 +9,21 @@ import type { Profile } from "./download";
 const profiles = [
     {
         id: "basic",
+        annotation: "Используется для регулярных документов",
         title: "Базовый",
         description: "Общий изолированный обработчик. Пароль для YAML по желанию.",
     },
     {
         id: "enhanced",
+        annotation:
+            "Используется для чувствительных документов, обязательно шифруется, архив с паролем",
         title: "Повышенный",
         description: "Отдельная очередь и обработчик. Пароль для YAML обязателен.",
     },
     {
         id: "strict",
+        annotation:
+            "Для сверхсекретных документов, составляющих коммерческую тайну. Шифрование, раздельная обработка, максимально длинный пароль на архив",
         title: "Строгий",
         description: "Одноразовый обработчик. Пароль для YAML и ZIP обязателен.",
     },
@@ -53,7 +58,7 @@ export function ProfileChoice({
                 if (isProfile(next)) onChange(next);
             }}
         >
-            {profiles.map(({ id, title, description }) => {
+            {profiles.map(({ id, title, description, annotation }) => {
                 const unavailable = available?.[id] === false;
                 const descriptionId = `${descriptionPrefix}-${id}`;
                 return (
@@ -78,7 +83,10 @@ export function ProfileChoice({
                             <span className="poster-profile__text">
                                 <strong>{title}</strong>
                                 <span id={descriptionId}>
-                                    {description}
+                                    <span className="poster-profile__description">
+                                        {description}
+                                    </span>
+                                    <span className="poster-profile__annotation">{annotation}</span>
                                     {unavailable && " Сейчас недоступен."}
                                 </span>
                             </span>

@@ -21,6 +21,7 @@ for (const [profile, label] of [
         baseURL,
     }) => {
         test.setTimeout(240_000);
+        page.setDefaultTimeout(20_000);
         const headers = { Origin: baseURL! };
         expect(
             (
@@ -34,12 +35,34 @@ for (const [profile, label] of [
             .getByText(label, { exact: true })
             .click();
         await page.getByRole("button", { name: "Подтвердить профиль" }).click();
+        const source = async (extension: string) => readFile(`${fixtures}/synthetic.${extension}`);
+        const archive = new JSZip();
+        archive.file("inside.docx", await source("docx"));
+        archive.file("inside.xlsx", await source("xlsx"));
+        const archiveBytes = await archive.generateAsync({ type: "nodebuffer" });
+        const scanBytes = await source("pdf");
+        const picker = page.getByLabel("Загрузить документ для маскировки");
+        for (const input of [
+            { name: "direct.pdf", mimeType: "application/pdf", buffer: scanBytes },
+            { name: "direct.zip", mimeType: "application/zip", buffer: archiveBytes },
+        ]) {
+            await picker.setInputFiles(input);
+            const setup = page.getByRole("region", { name: "Профиль маскирования" });
+            await expect(setup.getByText(input.name, { exact: true })).toBeVisible();
+            await expect(setup.getByRole("button", { name: "Начать анализ" })).toBeEnabled();
+            await setup.getByRole("button", { name: "Назад к документу", exact: true }).click();
+            if (input.mimeType === "application/pdf") {
+                await page
+                    .getByRole("button", { name: "Выбрать другой файл", exact: true })
+                    .click();
+            }
+            await page.getByRole("tab", { name: /^Word \/ Excel/ }).click();
+        }
         await page.getByRole("button", { name: "Документы", exact: true }).click();
         await page.getByRole("button", { name: "Очередь обработки", exact: true }).click();
         const queue = page.getByRole("region", { name: "Очередь обработки" });
         await expect(queue.getByText("Заданий пока нет.")).toBeVisible();
 
-        const source = async (extension: string) => readFile(`${fixtures}/synthetic.${extension}`);
         const types = ["docx", "xlsx", "xlsm", "rtf"] as const;
         const office = await Promise.all(
             types.map(async (ext) => ({
@@ -48,17 +71,14 @@ for (const [profile, label] of [
                 buffer: await source(ext),
             })),
         );
-        const archive = new JSZip();
-        archive.file("inside.docx", await source("docx"));
-        archive.file("inside.xlsx", await source("xlsx"));
         await queue.getByLabel("Файлы для очереди").setInputFiles([
             ...office,
-            { name: "scan-a.pdf", mimeType: "application/pdf", buffer: await source("pdf") },
-            { name: "scan-b.pdf", mimeType: "application/pdf", buffer: await source("pdf") },
+            { name: "scan-a.pdf", mimeType: "application/pdf", buffer: scanBytes },
+            { name: "scan-b.pdf", mimeType: "application/pdf", buffer: scanBytes },
             {
                 name: "source.zip",
                 mimeType: "application/zip",
-                buffer: await archive.generateAsync({ type: "nodebuffer" }),
+                buffer: archiveBytes,
             },
         ]);
         for (const name of [

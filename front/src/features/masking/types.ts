@@ -78,13 +78,6 @@ export const TEXT_MIME = "text/plain";
 export const XLSM_REVIEW_IMPORT = process.env.NEXT_PUBLIC_XLSM_REVIEW_IMPORT === "true";
 export const XLSM_IMPORT = process.env.NEXT_PUBLIC_XLSM_IMPORT === "true";
 export const RTF_IMPORT = process.env.NEXT_PUBLIC_RTF_IMPORT === "true";
-export const ACCEPTED_EXTENSIONS = [
-    ".docx",
-    ".txt",
-    ".xlsx",
-    ...(XLSM_REVIEW_IMPORT || XLSM_IMPORT ? [".xlsm"] : []),
-    ...(RTF_IMPORT ? [".rtf"] : []),
-];
 /** localStorage key for the last active mode (persisted across reloads). */
 export const MODE_STORAGE_KEY = "docmasker.mode";
 
@@ -175,10 +168,16 @@ export function emptyModeState(): ModeState {
 
 export type FileKind = "docx" | "xlsx" | "txt";
 
-export function fileKind(file: File): FileKind | null {
+export type OfficeImports = Readonly<{ rtf: boolean; xlsm: boolean }>;
+export const LEGACY_OFFICE_IMPORTS: OfficeImports = {
+    rtf: RTF_IMPORT,
+    xlsm: XLSM_REVIEW_IMPORT || XLSM_IMPORT,
+};
+
+export function fileKind(file: File, imports = LEGACY_OFFICE_IMPORTS): FileKind | null {
     const name = file.name.toLowerCase();
-    if (name.endsWith(".xlsm")) return XLSM_REVIEW_IMPORT || XLSM_IMPORT ? "xlsx" : null;
-    if (name.endsWith(".rtf")) return RTF_IMPORT ? "docx" : null;
+    if (name.endsWith(".xlsm")) return imports.xlsm ? "xlsx" : null;
+    if (name.endsWith(".rtf")) return imports.rtf ? "docx" : null;
     if (name.endsWith(".docx") || file.type === DOCX_MIME) return "docx";
     if (name.endsWith(".xlsx") || file.type === XLSX_MIME) return "xlsx";
     if (name.endsWith(".txt") || file.type === TEXT_MIME) return "txt";

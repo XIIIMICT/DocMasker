@@ -39,9 +39,18 @@ export function SecretProvider({ children }: { children: ReactNode }) {
 export const useSecret = () => useContext(SecretContext);
 
 /** Used only on login. A native button supplies Enter/Space without double counting. */
-export function LoginMascot({ className = "" }: { className?: string }) {
+export function LoginMascot({
+    className = "",
+    animated = false,
+}: {
+    className?: string;
+    animated?: boolean;
+}) {
     const { active, setActive } = useSecret();
     const sequence = useRef<SecretSequence>({ count: 0, last: 0 });
+    const portrait = (
+        <img className="auth-card__dog" src="/kashtanka-auth.jpg" alt="Каштанка среди документов" />
+    );
     return (
         <button
             type="button"
@@ -71,11 +80,18 @@ export function LoginMascot({ className = "" }: { className?: string }) {
                 }
             }}
         >
-            <img
-                className="auth-card__dog"
-                src="/kashtanka-auth.jpg"
-                alt="Каштанка среди документов"
-            />
+            {animated ? (
+                <picture className="block">
+                    <source
+                        media="(prefers-reduced-motion: no-preference)"
+                        type="image/webp"
+                        srcSet="/kashtanka-walk.webp"
+                    />
+                    {portrait}
+                </picture>
+            ) : (
+                portrait
+            )}
         </button>
     );
 }

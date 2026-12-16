@@ -5,6 +5,8 @@ import type { ReactNode } from "react";
 
 import { SecurityHelp } from "./security-help";
 
+import mascotStyles from "./capabilities-mascot.module.css";
+
 export type HelpTab = "capabilities" | "history" | "security";
 
 import guide from "@/shared/help/guide.ru.json";
@@ -175,10 +177,22 @@ export function CapabilitiesGuide() {
             className="text-foreground @container flex min-w-0 flex-col gap-6"
             aria-label="Руководство по возможностям"
         >
-            <section className="flex flex-col gap-3">
-                <h3 className="text-lg font-semibold">
-                    <Caption icon={Book}>Что умеет Каштанка</Caption>
-                </h3>
+            <section className={mascotStyles.header}>
+                <picture className={mascotStyles.scene} aria-hidden="true">
+                    <source
+                        media="(prefers-reduced-motion: no-preference)"
+                        type="image/webp"
+                        srcSet="/kashtanka-walk.webp"
+                    />
+                    <img
+                        src="/kashtanka-auth.jpg"
+                        alt=""
+                        width={1254}
+                        height={1254}
+                        className={mascotStyles.image}
+                    />
+                </picture>
+                <h3 className="text-lg font-semibold">Что умеет Каштанка</h3>
                 <p className="text-sm">{guide.intro}</p>
             </section>
             <section className="flex min-w-0 flex-col gap-3">

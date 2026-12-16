@@ -122,7 +122,7 @@ export async function LoginScreen({
                             />
                             <img src="/roskhim-login.gif" width={404} height={282} alt="РОСХИМ" />
                         </picture>
-                        <LoginMascot />
+                        <LoginMascot animated />
                     </div>
                     <p className="auth-card__eyebrow">Маскировка документов</p>
                     <h1 id="auth-title">«Каштанка»</h1>

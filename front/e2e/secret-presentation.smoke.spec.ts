@@ -92,13 +92,26 @@ test("seven login activations, keyboard, real entry, persistence and ordinary ap
     const session = await context.request.get("/api/session");
     expect(session.status()).toBe(200);
     expect(session.headers()["cache-control"]).toBe("no-store");
+
+    const input = page.getByRole("textbox", { name: "Данные для маскировки", exact: true });
+    const confirmProfile = page.getByRole("button", { name: "Подтвердить профиль", exact: true });
+    await expect(input.or(confirmProfile)).toBeVisible();
+    if (await confirmProfile.isVisible()) {
+        await page
+            .getByRole("radiogroup", { name: "Профиль информационной безопасности" })
+            .getByText("Базовый", { exact: true })
+            .click();
+        await confirmProfile.click();
+    }
+    await expect(page.getByRole("button", { name: "ИБ · Базовый", exact: true })).toBeEnabled();
+    await expect(input).toBeEditable();
+
     await noOverflow(page);
     await shot(page, "secret-formats-390");
     await page.setViewportSize({ width: 1920, height: 1080 });
     await shot(page, "secret-formats-1920");
     await page.mouse.move(1200, 300);
     await page.keyboard.press("Escape");
-    const input = page.getByRole("textbox", { name: "Данные для маскировки" });
     await input.fill("Синтетический черновик secret-fixture@example.test");
     await page.getByRole("button", { name: "Обычный режим" }).click();
     await expect(input).toHaveValue("Синтетический черновик secret-fixture@example.test");

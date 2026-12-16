@@ -22,9 +22,10 @@ import { recoveryKeysFormat } from "@/features/masking/recovery-upload";
 import {
     type DocxResult,
     type MaskedFileResult,
-    RTF_IMPORT,
-    XLSM_IMPORT,
+    type OfficeImports,
+    LEGACY_OFFICE_IMPORTS,
 } from "@/features/masking/types";
+import { ResultWorkbook } from "@/features/office/result-workbook";
 import type { JobStatus } from "@/shared/api/jobs-types";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { placeholdersFromKeys, valuesFromKeys } from "@/shared/api/mask";
@@ -946,6 +947,8 @@ export function UnmaskResultPane({
                     readOnly
                     rows={12}
                 />
+            ) : restoredFile && /\.xlsx$/i.test(restoredFile.name) ? (
+                <ResultWorkbook blob={restoredFile.blob} label="Восстановленная книга Excel" />
             ) : restoredFile && !restoredFile.name.toLowerCase().endsWith(".docx") ? (
                 <DocPreviewShell
                     title={restoredFile.name}
@@ -964,7 +967,7 @@ export function UnmaskResultPane({
             ) : inFileMode ? (
                 <DocPreviewShell
                     title="Ожидание"
-                    subtitle="Файл демаскируется после нажатия «Демаскировать»"
+                    subtitle="Чтобы получить результат, нажмите «Восстановить данные»."
                 />
             ) : (
                 <TextArea
@@ -1018,7 +1021,11 @@ export function MaskInputPane({
     onMask,
     textFileName,
     isolatedText = false,
+    textFileRequired = false,
     reviewingText = false,
+    officeImports = LEGACY_OFFICE_IMPORTS,
+    pdfAvailable = false,
+    zipAvailable = false,
 }: {
     input: string;
     inputTextRef: RefObject<HTMLTextAreaElement | null>;
@@ -1038,7 +1045,11 @@ export function MaskInputPane({
     onMask: () => void;
     textFileName?: string | null;
     isolatedText?: boolean;
+    textFileRequired?: boolean;
     reviewingText?: boolean;
+    officeImports?: OfficeImports;
+    pdfAvailable?: boolean;
+    zipAvailable?: boolean;
 }) {
     const { dragging = false, onDrop, onDragOver, ...dragHandlers } = drag ?? {};
     const mirrorRef = useRef<HTMLDivElement>(null);
@@ -1079,7 +1090,7 @@ export function MaskInputPane({
             {!isolatedText && !reviewingText && (
                 <UploadDropzone
                     label="Перетащите документ сюда"
-                    description={`Один Word (.docx), Excel (.xlsx) или TXT · до 25 МиБ${RTF_IMPORT ? ". RTF: на выходе DOCX" : ""}${XLSM_IMPORT ? ". XLSM: на выходе XLSX без VBA" : ""}`}
+                    description={`Word (.docx), Excel (.xlsx), TXT${pdfAvailable ? ", PDF" : ""} · до 25 МиБ${zipAvailable ? ". ZIP с документами Office · до 20 МиБ" : ""}${officeImports.rtf ? ". RTF: на выходе DOCX" : ""}${officeImports.xlsm ? ". XLSM: на выходе XLSX без VBA" : ""}`}
                     buttonLabel="Выбрать файл"
                     onChoose={onFileActionPress}
                     dragging={dragging}
@@ -1136,7 +1147,11 @@ export function MaskInputPane({
                 <TextArea
                     ref={inputTextRef}
                     aria-label="Данные для маскировки"
-                    placeholder="Введите текст или перетащите Word (.docx), Excel (.xlsx) или .txt…"
+                    placeholder={
+                        textFileRequired
+                            ? "Для работы с текстом загрузите TXT в кодировке UTF-8."
+                            : "Введите текст или перетащите Word (.docx), Excel (.xlsx) или .txt…"
+                    }
                     value={input}
                     onChange={(event) => onTextChange(event.target.value)}
                     onSelect={(event) =>
@@ -1147,7 +1162,7 @@ export function MaskInputPane({
                     }
                     rows={12}
                     disabled={busy || inFileMode}
-                    readOnly={reviewingText}
+                    readOnly={reviewingText || textFileRequired}
                 />
             )}
             {busy && (
@@ -1396,16 +1411,12 @@ export function DemaskInputPane({
                         disabled={busy}
                     />
                 </div>
-            ) : inFileMode &&
-              selectedFile &&
-              (recoveryIsPdf || selectedFile.name.toLowerCase().endsWith(".xlsx")) ? (
+            ) : inFileMode && selectedFile && /\.xlsx$/i.test(selectedFile.name) ? (
+                <ResultWorkbook blob={selectedFile} label="Замаскированная книга Excel" />
+            ) : inFileMode && selectedFile && recoveryIsPdf ? (
                 <DocPreviewShell
                     title={selectedFile.name}
-                    subtitle={
-                        recoveryIsPdf
-                            ? "PDF восстанавливается только по совместимым пиксельным ключам."
-                            : "Добавьте собственный YAML и нажмите «Восстановить данные»."
-                    }
+                    subtitle="PDF восстанавливается только по совместимым пиксельным ключам."
                 />
             ) : inFileMode && selectedFile ? (
                 <DocxViewer blob={selectedFile} surfaceRef={sourceDocRef} />

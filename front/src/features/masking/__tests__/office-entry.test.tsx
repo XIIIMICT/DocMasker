@@ -11,10 +11,7 @@ afterEach(() => {
     window.sessionStorage.clear();
 });
 
-function choose(
-    hook: ReturnType<typeof renderHook<ReturnType<typeof useMaskerWorkflow>, unknown>>,
-    file: File,
-) {
+function choose(hook: { result: { current: ReturnType<typeof useMaskerWorkflow> } }, file: File) {
     act(() =>
         hook.result.current.onFileSelected({
             target: { files: [file] },

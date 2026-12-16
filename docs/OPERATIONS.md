@@ -230,7 +230,7 @@ never a blind `rm` (`docs/IMPLEMENTATION_BASELINE.md`, ADR-0003). Today
 
 ## 5. Job lifecycle operations
 
-- **Queue limits:** `JOBS_MAX_ACTIVE` counts `staging|queued|running|cancelling`;
+- **Queue limits:** `JOBS_MAX_ACTIVE` counts `staging|queued|running|cancelling` per lane;
   over capacity returns 429 and leaves no staging row (`back/src/jobs/AGENTS.md`,
   `test_jobs_store.py::test_queue_full_leaves_no_staging_row`,
   `test_jobs_api.py::test_queue_full_returns_429`).
@@ -375,12 +375,15 @@ key volumes with the one-shot `office-key-init` service, retain an independent
 offline backup, and explicitly apply migrations 0009/0010 before enabling any
 flag. Never regenerate keys on startup. The parser mounts only its scratch
 volume; key-bearing API/workers mount key volumes read-only. The ordinary
-Compose profiles keep all new flags off. Public format picker flags are build
-arguments; changing them requires rebuilding the frontend.
+Compose profiles keep all new flags off. The common Office picker reads import
+flags from the server. Legacy picker build arguments require a frontend rebuild.
 
 Verify Linux Landlock ABI >= 6 and the container's actual filesystem, seccomp,
 UID, volume permissions and resource limits on the intended host before
-enablement. The local Docker acceptance is not evidence about a production
+enablement. On Docker Desktop use the baked Office source and masking config
+from the image. Read-only host bind mounts over those paths can fail at import
+time even with a healthy socket. Verify a synthetic review after starting the
+image. The local Docker acceptance is not evidence about a production
 kernel or its backup policy. Canonical flags, key recovery and support matrix:
 [Office stages](OFFICE_STAGES.md).
 

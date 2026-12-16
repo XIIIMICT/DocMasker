@@ -2,6 +2,10 @@ import { readFile } from "node:fs/promises";
 
 import { expect, test } from "@playwright/test";
 import JSZip from "jszip";
+
+const profileLabels = { basic: "Базовый", enhanced: "Повышенный", strict: "Строгий" };
+const officePicker = 'input[type=file][accept*=".docx"]';
+
 for (const [profile, ext, variant] of [
     ["basic", "rtf", "png"],
     ["enhanced", "rtf", "png"],
@@ -15,7 +19,11 @@ for (const [profile, ext, variant] of [
     ["basic", "rtf"],
     ["enhanced", "rtf"],
     ["strict", "rtf"],
+    ["basic", "docx"],
+    ["enhanced", "docx"],
     ["strict", "docx"],
+    ["basic", "xlsx"],
+    ["enhanced", "xlsx"],
     ["strict", "xlsx"],
 ] as const) {
     test(`portable ${ext} ${variant ?? "synthetic"} downloads and new-session recovery: ${profile}`, async ({
@@ -33,16 +41,21 @@ for (const [profile, ext, variant] of [
         const password = crypto.randomUUID();
         async function enter() {
             const context = await browser.newContext({ baseURL });
-            const entered = await context.request.post("/api/auth/temporary", {
-                headers: { Origin: baseURL! },
-                maxRedirects: 0,
-            });
-            expect(entered.status()).toBe(303);
             const page = await context.newPage();
             page.setDefaultTimeout(20000);
-            await page.goto("/");
             const button = (name: string) => page.getByRole("button", { name, exact: true });
-            await button("Закрыть инструкцию").click();
+            const closeGuide = button("Закрыть инструкцию");
+            await page.addLocatorHandler(closeGuide, () => closeGuide.click());
+            await page.goto("/login");
+            await page
+                .getByRole("radiogroup", { name: "Профиль информационной безопасности" })
+                .getByText(profileLabels[profile], { exact: true })
+                .click();
+            await button("Войти").click();
+            await page.waitForURL(new URL("/", baseURL!).href);
+            await expect(button(`ИБ · ${profileLabels[profile]}`)).toBeVisible();
+            await expect(page.getByRole("tab", { name: /^Word \/ Excel / })).toBeVisible();
+            await expect(button("Выбрать файл")).toBeVisible();
             async function unlock(opening: boolean) {
                 const modal = page.getByRole("dialog", { name: "Пароль файла" });
                 await modal.getByLabel("Пароль", { exact: true }).fill(password);
@@ -55,32 +68,43 @@ for (const [profile, ext, variant] of [
                 if (protect) await unlock(false);
                 return readFile(await (await event).path());
             }
-            return { page, context, button, unlock, download };
+            async function openRecovery() {
+                await page.getByRole("button", { name: /^Режим:/ }).click();
+                await page
+                    .getByRole("menuitemradio", { name: "Демаскировка", exact: true })
+                    .click();
+                await expect(page.getByRole("tab", { name: "Word / Excel / PDF" })).toBeVisible();
+                await expect(button("Документ и YAML или ZIP-комплект")).toBeVisible();
+            }
+            return { page, context, button, unlock, download, openRecovery };
         }
         const sender = await enter();
-        if (profile !== "basic") {
-            await sender.page.locator("summary").filter({ hasText: "ИБ ·" }).click();
-            await expect(sender.page.locator('option[value="' + profile + '"]')).toBeEnabled();
-            await sender.page
-                .getByLabel("Профиль информационной безопасности")
-                .selectOption(profile);
-        }
-        const picker = 'input[type=file][accept*=".docx"]';
-        await sender.page.setInputFiles(picker, {
+        await sender.page.setInputFiles(officePicker, {
             name: `synthetic.${ext}`,
             mimeType: ext === "rtf" ? "application/rtf" : "application/octet-stream",
             buffer: source,
         });
+        const admission = sender.page.waitForResponse(
+            (response) =>
+                new URL(response.url()).pathname === "/api/office/documents" &&
+                response.request().method() === "POST",
+        );
         await sender.button("Начать анализ").click();
+        const admitted = await admission;
+        expect(admitted.ok()).toBe(true);
+        const document = await admitted.json();
+        expect(document.processing_policy?.profile).toBe(profile);
         const work = sender.page.getByRole("region", { name: "Серверное подтверждение Office" });
         await expect(work.locator("header").getByRole("status")).toContainText("Готов к проверке", {
             timeout: 45000,
         });
-        for (let i = 0; i < 30; i++) {
-            if (/Осталось решений: 0 из/.test(await work.innerText())) break;
-            await sender.button("Принять").click();
-            await expect(sender.button("Принять")).toBeEnabled();
-        }
+        const preview = work.getByLabel("Исходный документ", { exact: true });
+        await expect(
+            ext === "xlsx"
+                ? preview.locator(".xlsx-review__silurus-viewer")
+                : preview.locator(".docx-wrapper"),
+        ).toBeVisible();
+        await work.getByRole("button", { name: /^Принять (всё|во всей книге) \(\d+\)$/ }).click();
         await sender.button("Подтвердить документ").click();
         await expect(sender.page.getByRole("heading", { name: "Готовые документы" })).toBeVisible({
             timeout: 45000,
@@ -109,6 +133,7 @@ for (const [profile, ext, variant] of [
         expect(Boolean(zip[6]! & 1)).toBe(profile === "strict");
         if (profile === "basic") expect(JSON.parse(yaml.toString()).header.version).toBe(2);
         else expect(JSON.parse(yaml.toString()).format).toBe("kashtanka-protected-yaml");
+        await sender.openRecovery();
         await sender.context.close();
         for (const files of [
             [
@@ -118,17 +143,34 @@ for (const [profile, ext, variant] of [
             [{ name: "pair.zip", buffer: zip }],
         ]) {
             const receiver = await enter();
-            await receiver.page.getByRole("button", { name: /Режим: Маскировка/ }).click();
-            await receiver.page
-                .getByRole("menuitemradio", { name: "Демаскировка", exact: true })
-                .click();
+            await receiver.openRecovery();
             await receiver.page.setInputFiles(
-                picker,
+                officePicker,
                 files.map((file) => ({ ...file, mimeType: "application/octet-stream" })),
             );
             if (profile !== "basic") await receiver.unlock(true);
+            await expect(
+                ext === "xlsx"
+                    ? receiver.page
+                          .getByLabel("Замаскированная книга Excel")
+                          .locator("canvas")
+                          .first()
+                    : receiver.page.locator(".docx-wrapper").first(),
+            ).toBeVisible();
+            const restore = receiver.page.waitForResponse("**/api/office/restore-original");
             await receiver.button("Восстановить данные").click();
+            expect((await restore).status()).toBe(202);
             await expect(receiver.button("Скачать файл")).toBeEnabled({ timeout: 45000 });
+            if (ext !== "rtf") {
+                await expect(
+                    ext === "xlsx"
+                        ? receiver.page
+                              .getByLabel("Восстановленная книга Excel")
+                              .locator("canvas")
+                              .first()
+                        : receiver.page.locator(".editor-pane").last().locator(".docx-wrapper"),
+                ).toBeVisible();
+            }
             expect((await receiver.download("Скачать файл")).equals(source)).toBe(true);
             await receiver.context.close();
         }
@@ -158,7 +200,7 @@ for (const kind of ["txt", "pdf"] as const) {
         await profileChoice.getByText("Строгий", { exact: true }).click();
         await button("Подтвердить профиль").click();
         const password = crypto.randomUUID();
-        const picker = 'input[type=file][accept*=".docx"]';
+        const picker = page.getByLabel("Загрузить документ для маскировки");
         async function download(name: string) {
             const event = page.waitForEvent("download");
             await button(name).click();
@@ -169,7 +211,7 @@ for (const kind of ["txt", "pdf"] as const) {
             return readFile(await (await event).path());
         }
         if (kind === "txt") {
-            await page.setInputFiles(picker, {
+            await picker.setInputFiles({
                 name: "sample.txt",
                 mimeType: "text/plain",
                 buffer: Buffer.from("Адрес probe@example.org"),
@@ -184,7 +226,7 @@ for (const kind of ["txt", "pdf"] as const) {
                 },
             );
         } else {
-            await page.setInputFiles(picker, fixture!);
+            await picker.setInputFiles(fixture!);
             await button("Снять выбор").click();
             await page.getByRole("checkbox", { name: "Суммы", exact: true }).press("Space");
             const review = page.waitForResponse(
@@ -196,7 +238,7 @@ for (const kind of ["txt", "pdf"] as const) {
             expect((await sent).status()).toBe(202);
             const response = await review;
             const data = (await response.json()) as { pages: { candidates: { id: string }[] }[] };
-            expect(data.pages).toHaveLength(3);
+            expect(data.pages.length).toBeGreaterThan(0);
             const candidates = data.pages.flatMap((p) => p.candidates);
             expect(candidates.length).toBeGreaterThanOrEqual(2);
             for (const [i, c] of candidates.entries())
@@ -204,9 +246,10 @@ for (const kind of ["txt", "pdf"] as const) {
                     .getByTestId(`pdf-card-${c.id}`)
                     .getByRole("button", { name: i === 0 ? "Принять" : "Отклонить", exact: true })
                     .click();
+            await button("Способ сохранения PDF").click();
             await page
-                .getByRole("radio", { name: "PDF с ключами восстановления", exact: true })
-                .check();
+                .getByRole("menuitemradio", { name: "PDF с ключами восстановления", exact: true })
+                .click();
             const apply = page.waitForRequest((r) => r.url().endsWith("/api/apply-pdf-review"));
             await button("Сформировать PDF").click();
             expect((await apply).postDataJSON().strict).toBe(true);

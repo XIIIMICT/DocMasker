@@ -3,9 +3,15 @@
 import type { XlsxViewer } from "@silurus/ooxml/xlsx";
 import { useEffect, useRef, useState } from "react";
 
-export function ResultWorkbook({ blob }: { blob: Blob }) {
+export function ResultWorkbook({
+    blob,
+    label = "Замаскированная книга Excel",
+}: {
+    blob: Blob;
+    label?: string;
+}) {
     const host = useRef<HTMLDivElement>(null);
-    const [failed, setFailed] = useState(false);
+    const [failedBlob, setFailedBlob] = useState<Blob | null>(null);
 
     useEffect(() => {
         const surface = host.current;
@@ -19,13 +25,13 @@ export function ResultWorkbook({ blob }: { blob: Blob }) {
                     showScrollbars: true,
                     showZoomSlider: true,
                     onError: () => {
-                        if (live) setFailed(true);
+                        if (live) setFailedBlob(blob);
                     },
                 });
                 await viewer.load(bytes);
             })
             .catch(() => {
-                if (live) setFailed(true);
+                if (live) setFailedBlob(blob);
             });
         return () => {
             live = false;
@@ -35,12 +41,8 @@ export function ResultWorkbook({ blob }: { blob: Blob }) {
 
     return (
         <>
-            {failed && <p role="status">Предпросмотр книги недоступен. Файл можно скачать.</p>}
-            <div
-                ref={host}
-                className="h-full min-h-64 w-full"
-                aria-label="Замаскированная книга Excel"
-            />
+            {failedBlob === blob && <p role="status">Предпросмотр книги недоступен.</p>}
+            <div ref={host} className="h-full min-h-64 w-full" aria-label={label} />
         </>
     );
 }

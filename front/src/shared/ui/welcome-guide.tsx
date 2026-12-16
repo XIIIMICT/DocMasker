@@ -1,6 +1,6 @@
 "use client";
 
-import { Card, Modal } from "@heroui/react";
+import { Card, Checkbox, Modal } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
 
 import { Button } from "@/shared/ui/button";
@@ -245,8 +245,31 @@ const FEATURES = [
     },
 ];
 
-export function WelcomeGuide() {
-    const [open, setOpen] = useState(true);
+export function WelcomeGuide({ preferenceScope }: { preferenceScope: string | null }) {
+    const [open, setOpen] = useState(false);
+    const [hidden, setHidden] = useState(false);
+    const storageKey = preferenceScope ? `kashtanka:welcome:v1:${preferenceScope}` : null;
+    useEffect(() => {
+        let suppressed = false;
+        try {
+            suppressed = !!storageKey && localStorage.getItem(storageKey) === "hidden";
+        } catch {
+            /* Storage may be unavailable. */
+        }
+        setHidden(suppressed);
+        setOpen(!suppressed);
+    }, [storageKey]);
+    function updateHidden(next: boolean) {
+        setHidden(next);
+        try {
+            if (storageKey) {
+                if (next) localStorage.setItem(storageKey, "hidden");
+                else localStorage.removeItem(storageKey);
+            }
+        } catch {
+            /* Keep this session usable when storage is unavailable. */
+        }
+    }
     const [details, setDetails] = useState(false);
     const [helpTab, setHelpTab] = useState<HelpTab>("history");
     const detailsRoot = useRef<HTMLDivElement>(null);
@@ -390,6 +413,25 @@ export function WelcomeGuide() {
                             )}
                         </Modal.Body>
                         <Modal.Footer className="flex-wrap">
+                            {(!details || helpTab === "history") && (
+                                <div className="flex w-full justify-end">
+                                    <Checkbox
+                                        isSelected={details ? !hidden : hidden}
+                                        onChange={(selected) =>
+                                            updateHidden(details ? !selected : selected)
+                                        }
+                                    >
+                                        <Checkbox.Content>
+                                            <Checkbox.Control>
+                                                <Checkbox.Indicator />
+                                            </Checkbox.Control>
+                                            {details
+                                                ? "Показывать при загрузке"
+                                                : "Больше не показывать это окно"}
+                                        </Checkbox.Content>
+                                    </Checkbox>
+                                </div>
+                            )}
                             {details ? (
                                 <Button
                                     variant="tertiary"

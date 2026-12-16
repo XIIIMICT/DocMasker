@@ -8,16 +8,17 @@ before its independent acceptance and infrastructure checks pass.
 
 `OFFICE_CONFIRMATION` and `ORIGINAL_RECOVERY` enable the new server-owned
 review and recovery flow together. `OFFICE_BATCH`, `RTF_IMPORT`, and
-`XLSM_IMPORT` are separate opt-ins requiring that foundation. The RTF/XLSM
-picker additions also require matching `NEXT_PUBLIC_RTF_IMPORT` and
-`NEXT_PUBLIC_XLSM_IMPORT` build flags. Browser flags never grant server access.
+`XLSM_IMPORT` are separate opt-ins requiring that foundation. The common Office
+picker reads RTF and XLSM support from the server when Office stages are
+enabled. Legacy Basic entry retains its existing public build flags. The
+server enforces the format flags on every upload.
 
 The versioned processing profiles and enhanced worker overlay are documented
 in [PROCESSING_PROFILES.ru.md](PROCESSING_PROFILES.ru.md).
 
 An Office worker uses the existing PostgreSQL jobs queue, migrations 0009 and
-0010, and a private shared spool. One Office-family job can run at a time;
-ordinary jobs can still be claimed. The parser is a separate credential-free
+0010, and a private shared spool. One Office-family job can run at a time per
+queue lane. Ordinary jobs can still be claimed. The parser is a separate credential-free
 Linux service reached through `OFFICE_RUNNER_SOCKET`, not a second durable
 queue. It runs one child per request with Landlock ABI >= 6, seccomp, private
 scratch, no sockets, a sanitized environment and bounded process-family
@@ -263,10 +264,17 @@ keys remain available through the existing individual download.
 
 ## Acceptance status
 
-The shared Office picker offers the enabled RTF and XLSM imports. The batch
-workspace is a separate action in masking. The common recovery picker works
-in demasking without additional entry cards. The format flags and explicit
-review confirmation still apply.
+The three security profiles share the Office upload, review and delivery
+screens. Word and Excel use their format-specific document viewers in that
+layout. The batch workspace is a separate action in masking. Demasking shares
+one picker for a document and YAML or a ZIP, with a preview of the selected
+Word/Excel document and the restored result. Format flags and explicit review
+confirmation still apply.
+
+Server-confirmed Excel review currently accepts at most 10,000 nonempty
+worksheet cells per workbook, including formulas. This applies to workbooks
+uploaded directly or selected from a ZIP in all three profiles. See
+[Performance](PERFORMANCE.md) for a 30-session measurement near this limit.
 
 The local corpus includes an Apple text export and independently constructed
 cp1251/Unicode, table, list and header-variant RTF inputs. Five synthetic macOS Word

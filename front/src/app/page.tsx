@@ -1,3 +1,8 @@
+import { cookies } from "next/headers";
+
+import { preferencesScope } from "@/features/masking-profiles/storage-scope";
+import { sessionCookieName } from "@/shared/auth/telegram";
+
 import { MaskerPage } from "./masker-page";
 
 // SUPPORT_MAIL is a runtime server env var: the page must not be statically
@@ -11,7 +16,8 @@ export const dynamic = "force-dynamic";
  * address never has to be baked into the client bundle. An empty value simply
  * hides the control in the header.
  */
-export default function Home() {
+export default async function Home() {
     const supportMail = (process.env.SUPPORT_MAIL ?? "").trim();
-    return <MaskerPage supportMail={supportMail} />;
+    const scope = await preferencesScope((await cookies()).get(sessionCookieName())?.value ?? "");
+    return <MaskerPage supportMail={supportMail} preferenceScope={scope} />;
 }

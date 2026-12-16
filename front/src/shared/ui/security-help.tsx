@@ -12,7 +12,7 @@ import backlog from "@/shared/help/security-backlog.ru.json";
 import { Button } from "@/shared/ui/button";
 import { ArrowLeft, Book, Download, StatsReport } from "@/shared/ui/icons";
 
-import { SecurityGuide } from "./security-guide";
+import { SecurityGuide, SecurityLogo } from "./security-guide";
 
 import styles from "./security-guide.module.css";
 
@@ -91,16 +91,19 @@ export function SecurityHelp() {
                     </Button>
                 )}
             </nav>
-            <header className={styles.card}>
-                <h3
-                    ref={heading}
-                    tabIndex={-1}
-                    id="security-subpage-heading"
-                    className={styles.heading}
-                >
-                    {content.title}
-                </h3>
-                <p className="text-muted mt-2 max-w-[75ch]">{content.intro}</p>
+            <header className={page === "backlog" ? styles.hero : styles.card}>
+                {page === "backlog" && <SecurityLogo />}
+                <div className={styles.heroText}>
+                    <h3
+                        ref={heading}
+                        tabIndex={-1}
+                        id="security-subpage-heading"
+                        className={styles.heading}
+                    >
+                        {content.title}
+                    </h3>
+                    <p className="text-muted mt-2 max-w-[75ch]">{content.intro}</p>
+                </div>
             </header>
             {page === "corporate" ? <CorporateSections /> : <BacklogItems />}
         </article>

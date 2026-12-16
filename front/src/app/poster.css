@@ -119,8 +119,8 @@ html[data-secret="on"] .auth-tower-credit {
 
 .poster-login-layout {
     display: grid;
-    width: min(100%, 55rem);
-    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
+    width: min(100%, 66rem);
+    grid-template-columns: minmax(0, 0.8fr) minmax(0, 1.2fr);
     gap: clamp(0.65rem, 1.6vw, 1.3rem);
     align-items: start;
 }
@@ -312,4 +312,79 @@ html[data-poster="on"]:not([data-secret="on"], [data-theme="corporate"]) .poster
 
 .poster-profile[data-selected="true"] [data-slot="radio-control"] {
     border-color: var(--accent);
+}
+
+/* Keep hover details available to keyboard users without changing selection. */
+.poster-profile__annotation {
+    display: none;
+}
+
+.poster-profile__portrait {
+    width: 100%;
+}
+
+.poster-profile:is(:hover, [data-focus-visible="true"]) {
+    position: relative;
+    z-index: 10;
+}
+
+.poster-profile:is(:hover, [data-focus-visible="true"]) .poster-profile__portrait {
+    z-index: 1;
+}
+
+.poster-profile:is(:hover, [data-focus-visible="true"]) .poster-profile__description {
+    display: none;
+}
+
+.poster-profile:is(:hover, [data-focus-visible="true"]) .poster-profile__annotation {
+    display: inline;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .poster-profile__portrait {
+        transition: none;
+    }
+}
+
+/* Enlarged portraits occupy layout space so annotations stay readable. */
+.poster-profiles:not(.poster-profiles--columns)
+    .poster-profile:is(:hover, [data-focus-visible="true"])
+    .poster-profile__content {
+    grid-template-columns: 9rem minmax(0, 1fr) auto;
+}
+
+.poster-profiles--columns .poster-profile__portrait {
+    width: 50%;
+    justify-self: center;
+}
+
+.poster-profiles--columns
+    .poster-profile:is(:hover, [data-focus-visible="true"])
+    .poster-profile__portrait {
+    width: 100%;
+}
+
+@media (width < 43rem) {
+    .poster-profiles--columns .poster-profile__portrait {
+        width: 100%;
+    }
+
+    .poster-profile:is(:hover, [data-focus-visible="true"]) .poster-profile__content,
+    .poster-profiles--columns
+        .poster-profile:is(:hover, [data-focus-visible="true"])
+        .poster-profile__content {
+        grid-template-columns: minmax(0, 1fr) auto;
+        grid-template-areas: "portrait portrait" "text radio";
+    }
+
+    .poster-profile:is(:hover, [data-focus-visible="true"]) .poster-profile__portrait {
+        grid-area: portrait;
+        width: 9rem;
+        max-width: 100%;
+        justify-self: center;
+    }
+
+    .poster-profile:is(:hover, [data-focus-visible="true"]) .poster-profile__text {
+        grid-area: text;
+    }
 }

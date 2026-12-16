@@ -124,7 +124,9 @@ disabled, component/draft/decision identity and exit with blocked persistence.
 `e2e/secret-presentation.smoke.spec.ts` uses real temporary entry, login and
 reload, keyboard/focus, reduced motion, narrow layout, ordinary light/dark and
 current/corporate restoration, DOCX/XLSX profile/review/result preservation,
-actual document/YAML/ZIP downloads and own-key restoration. Tests exercise
+actual document/YAML/ZIP downloads and own-key restoration. The login scenario
+confirms the Basic protection profile through the UI when the profile screen
+appears before entering a draft. Tests exercise
 cross-tab synchronization using the native StorageEvent contract, not an app
 test endpoint. `e2e/secret-pdf.smoke.spec.ts` checks actual local PDF raster
 export, an accepted region, unsaved OCR correction and acknowledgement across

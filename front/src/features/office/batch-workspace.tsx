@@ -21,6 +21,14 @@ import {
 import { ConfirmedDocument } from "./confirmed-document";
 import { OfficeProgress } from "./office-progress";
 
+const BATCH_UPLOAD_LIMIT = 20 * 1024 ** 2;
+
+export function zipFileError(file: File): string | null {
+    return /\.zip$/i.test(file.name) && file.size > 0 && file.size <= BATCH_UPLOAD_LIMIT
+        ? null
+        : "Выберите один непустой ZIP до 20 МиБ.";
+}
+
 export type OfficeBatch = {
     id: string;
     filename: string;
@@ -115,12 +123,11 @@ export function BatchWorkspace({
     }
     async function upload(files: File[]) {
         if (busy) return;
-        const limit = 20 * 1024 ** 2;
         if (files.length && files.every((item) => /\.(docx|xlsx|rtf|xlsm)$/i.test(item.name))) {
             if (
                 files.length > 20 ||
                 files.some((item) => !item.size) ||
-                files.reduce((total, item) => total + item.size, 0) > limit
+                files.reduce((total, item) => total + item.size, 0) > BATCH_UPLOAD_LIMIT
             ) {
                 setError("Выберите до 20 непустых документов общим размером до 20 МиБ.");
                 return;
@@ -132,17 +139,12 @@ export function BatchWorkspace({
                     zip.file(`${index + 1}-${name}`, await item.arrayBuffer());
                 }
                 const packed = await zip.generateAsync({ type: "blob" });
-                if (packed.size > limit) throw new Error("Готовый ZIP больше 20 МиБ.");
+                if (packed.size > BATCH_UPLOAD_LIMIT) throw new Error("Готовый ZIP больше 20 МиБ.");
                 setPendingFile(new File([packed], "Пакет документов.zip"));
             });
             return;
         }
-        if (
-            files.length !== 1 ||
-            !/\.zip$/i.test(files[0].name) ||
-            !files[0].size ||
-            files[0].size > 20 * 1024 ** 2
-        ) {
+        if (files.length !== 1 || zipFileError(files[0])) {
             setError("Выберите документы DOCX, XLSX, RTF или XLSM либо один ZIP до 20 МиБ.");
             return;
         }

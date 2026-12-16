@@ -12,13 +12,12 @@ afterEach(() => {
 const document = (name = "different.docx") =>
     new File([new Uint8Array([0x50, 0x4b, 3, 4, 0])], name);
 const yaml = () => new File(["Организации:\n  - Учебная организация\n"], "keys.yml");
-type Hook = ReturnType<typeof renderHook<ReturnType<typeof useMaskerWorkflow>, unknown>>;
 function begin() {
     const hook = renderHook(useMaskerWorkflow);
     act(() => hook.result.current.onModeChange("unmask"));
     return hook;
 }
-async function select(hook: Hook, files: File[]) {
+async function select(hook: ReturnType<typeof begin>, files: File[]) {
     await act(async () =>
         hook.result.current.onFileSelected({
             target: { files, value: "synthetic" },

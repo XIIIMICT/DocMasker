@@ -7,16 +7,16 @@ import type { ProfileChoice } from "@/features/masking-profiles/model";
 import { BatchPreview } from "@/features/masking/batch-preview";
 import { DocxReviewWorkspace } from "@/features/masking/docx-review-workspace";
 import { TextFileReview } from "@/features/masking/text-file-review";
-import { ACCEPTED_EXTENSIONS, DOCX_MIME, fileKind, XLSX_MIME } from "@/features/masking/types";
+import { DOCX_MIME, fileKind, LEGACY_OFFICE_IMPORTS, XLSX_MIME } from "@/features/masking/types";
 import { useMaskerWorkflow } from "@/features/masking/use-masker-workflow";
 import { XlsxReviewWorkspace } from "@/features/masking/xlsx-review-workspace";
-import { BatchWorkspace } from "@/features/office/batch-workspace";
+import { BatchWorkspace, zipFileError } from "@/features/office/batch-workspace";
 import { ConfirmedDocument } from "@/features/office/confirmed-document";
 import { OfficeProgress } from "@/features/office/office-progress";
 import { OperatorQueue } from "@/features/office/operator-queue";
 import { SessionDocuments, type CurrentPdf } from "@/features/office/session-documents";
 import { useOfficeFeatures } from "@/features/office/use-features";
-import { PdfEntry, type PdfDestination } from "@/features/pdf-ocr/entry";
+import { PdfEntry, pdfFileError, type PdfDestination } from "@/features/pdf-ocr/entry";
 import { PdfRecovery } from "@/features/pdf-ocr/recovery";
 import { PdfWorkspace } from "@/features/pdf-ocr/workspace";
 import {
@@ -27,7 +27,6 @@ import type { Profile } from "@/features/protection/download";
 import { clearProfileIntent } from "@/features/protection/profile-intent";
 import { ProfileStart, useProfileStart } from "@/features/protection/profile-start";
 import { ProtectionSettings } from "@/features/protection/settings";
-import { StrictOffice } from "@/features/protection/strict";
 import { Brand } from "@/shared/ui/brand";
 import { Button } from "@/shared/ui/button";
 import { FormatIcon } from "@/shared/ui/format-icon";
@@ -49,9 +48,6 @@ import { ThemeSwitcher } from "@/shared/ui/theme-switcher";
 import { WelcomeGuide } from "@/shared/ui/welcome-guide";
 
 const OFFICE_BATCH_PREVIEW = process.env.NEXT_PUBLIC_OFFICE_BATCH_PREVIEW === "true";
-const OFFICE_TAB_EXTENSIONS = ACCEPTED_EXTENSIONS.filter((extension) => extension !== ".txt").join(
-    ", ",
-);
 
 function ConfirmedSource({
     file,
@@ -61,7 +57,7 @@ function ConfirmedSource({
 }: {
     file: File;
     profile: Profile;
-    onReady: (id: string) => void;
+    onReady?: (id: string) => void;
     onBack: () => void;
 }) {
     const [bound, setBound] = useState({ file, epoch: 0 });
@@ -77,16 +73,34 @@ function ConfirmedSource({
     );
 }
 
-export function MaskerPage({ supportMail }: { supportMail: string }) {
+export function MaskerPage({
+    supportMail,
+    preferenceScope,
+}: {
+    supportMail: string;
+    preferenceScope: string | null;
+}) {
     const secret = useSecret();
-    const w = useMaskerWorkflow();
     const officeFeatures = useOfficeFeatures();
     const profileStart = useProfileStart(officeFeatures);
     const { protection } = profileStart;
     const profileRequired = profileStart.pending || profileStart.required;
-    const [isolatedFileActive, setIsolatedFileActive] = useState(false);
     const isolated = protection !== "basic";
     const officeEnabled = officeFeatures.confirmation && officeFeatures.original_recovery;
+    const officeImports = officeEnabled
+        ? { rtf: officeFeatures.rtf, xlsm: officeFeatures.xlsm }
+        : LEGACY_OFFICE_IMPORTS;
+    const officeExtensions = [
+        ".docx",
+        ".xlsx",
+        ...(officeImports.xlsm ? [".xlsm"] : []),
+        ...(officeImports.rtf ? [".rtf"] : []),
+    ];
+    const pdfAvailable =
+        !isolated ||
+        (protection === "strict" ? officeFeatures.strict_pdf : officeFeatures.enhanced_pdf) ===
+            true;
+    const batchAvailable = officeFeatures.batch || (!isolated && OFFICE_BATCH_PREVIEW);
     const [currentPdf, setCurrentPdf] = useState<CurrentPdf | null>(null);
     const [documents, setDocuments] = useState<{
         id?: string;
@@ -104,6 +118,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
     const [documentFormat, setDocumentFormat] = useState<"office" | "pdf" | "batch">("office");
     const [pdfDestination, setPdfDestination] = useState<PdfDestination>("pdf");
     const [pdfFile, setPdfFile] = useState<File | null>(null);
+    const [batchFile, setBatchFile] = useState<File>();
     const [importedProfile, setImportedProfile] = useState<{
         file: File;
         choice: ProfileChoice;
@@ -111,8 +126,33 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
     const [pdfImport, setPdfImport] = useState<{ file: File; context?: PdfImportContext } | null>(
         null,
     );
+    function routePdfOrZip(file: File) {
+        if (/\.pdf$/i.test(file.name)) {
+            const error = pdfAvailable
+                ? pdfFileError(file)
+                : "Обработчик PDF для выбранного профиля недоступен.";
+            if (!error) {
+                setPdfDestination("pdf");
+                setPdfFile(file);
+                setDocumentFormat("pdf");
+            }
+            return { error };
+        }
+        if (/\.zip$/i.test(file.name)) {
+            const error = officeFeatures.batch
+                ? zipFileError(file)
+                : "Загрузка ZIP-пакетов для выбранного профиля недоступна.";
+            if (!error) {
+                setBatchFile(file);
+                setDocumentFormat("batch");
+            }
+            return { error };
+        }
+    }
+    const w = useMaskerWorkflow(protection, officeImports, routePdfOrZip);
     const shownFormat = w.inMaskMode ? documentFormat : "office";
     function chooseDocumentFormat(next: "office" | "pdf" | "batch") {
+        if (next !== "batch") setBatchFile(undefined);
         setDocumentFormat(next);
         if (w.fileInputRef.current) w.fileInputRef.current.value = "";
     }
@@ -126,28 +166,23 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
         setPdfFile(null);
         setDocumentFormat("pdf");
     }
-    const reviewState = w.inMaskMode ? w.docxReview : null;
+    const reviewState = w.inMaskMode && !isolated ? w.docxReview : null;
     const reviewFile = reviewState ? w.selectedFile : null;
+    const maskingKind = w.maskingFile ? fileKind(w.maskingFile, officeImports) : null;
     const confirmedFile =
-        officeFeatures.confirmation &&
-        officeFeatures.original_recovery &&
-        w.maskingFile &&
+        (officeEnabled || isolated) &&
         pdfImport?.file !== w.maskingFile &&
-        ["docx", "xlsx"].includes(fileKind(w.maskingFile) ?? "")
+        (maskingKind === "docx" || maskingKind === "xlsx")
             ? w.maskingFile
             : null;
     const confirmedActive = Boolean(confirmedFile && w.inMaskMode && shownFormat === "office");
     const reviewActive =
         !confirmedFile && shownFormat === "office" && reviewState !== null && reviewFile !== null;
-    const xlsxFile =
-        !confirmedFile && w.maskingFile && fileKind(w.maskingFile) === "xlsx"
-            ? w.maskingFile
-            : null;
+    const xlsxFile = !isolated && !confirmedFile && maskingKind === "xlsx" ? w.maskingFile : null;
     const xlsxActive = w.inMaskMode && shownFormat === "office" && xlsxFile !== null;
     const pdfActive = w.inMaskMode && shownFormat === "pdf" && pdfFile !== null;
     const pdfShown = w.inMaskMode && shownFormat === "pdf";
     const batchShown = w.inMaskMode && shownFormat === "batch";
-    const batchAvailable = officeFeatures.batch || OFFICE_BATCH_PREVIEW;
     const inReview = reviewActive || xlsxActive || pdfActive || confirmedActive;
     const textFileActive = w.inMaskMode && shownFormat === "office" && w.textFileName !== null;
     const textReview = textFileActive && w.correctionBaseline !== null;
@@ -174,8 +209,15 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
             <header
                 className={`app-header shrink-0 ${inReview ? "app-header--review" : "app-header--upload"}${xlsxActive ? " app-header--xlsx" : ""}${pdfActive ? " app-header--pdf" : ""}`}
             >
-                <Brand mode={w.mode} onModeChange={w.onModeChange} />
-                <WelcomeGuide />
+                <Brand
+                    mode={w.mode}
+                    onModeChange={(mode) => {
+                        if (mode === w.mode) return;
+                        setDocuments(null);
+                        w.onModeChange(mode);
+                    }}
+                />
+                <WelcomeGuide preferenceScope={preferenceScope} />
                 <ProtectionSettings
                     profile={protection}
                     setProfile={profileStart.confirm}
@@ -184,24 +226,25 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                     strictAvailable={!!officeFeatures.strict}
                     locked={
                         profileRequired ||
-                        isolatedFileActive ||
-                        textFileActive ||
+                        w.textFileName !== null ||
                         w.busy ||
                         w.activeJob !== null ||
-                        (!isolated &&
-                            (inReview ||
-                                !!w.maskingFile ||
-                                !!pdfFile ||
-                                (batchShown && batchAvailable)))
+                        inReview ||
+                        !!w.maskingFile ||
+                        !!pdfFile ||
+                        (documentFormat === "batch" && batchAvailable)
                     }
                 />
-                {!isolated && !inReview && !documentsShown ? (
+                {!inReview && !documentsShown ? (
                     <Tabs
                         className="format-menu shrink-0 max-[22rem]:[&_.format-symbol]:hidden"
                         orientation={secret.active ? "vertical" : "horizontal"}
                         selectedKey={shownFormat}
                         onSelectionChange={(key) => {
-                            if (key === "office" || key === "pdf" || key === "batch")
+                            if (
+                                w.inMaskMode &&
+                                (key === "office" || key === "pdf" || key === "batch")
+                            )
                                 chooseDocumentFormat(key);
                         }}
                     >
@@ -217,7 +260,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                         {w.inMaskMode ? (
                                             <span className="block font-sans text-[11px] leading-tight">
                                                 {" "}
-                                                {OFFICE_TAB_EXTENSIONS}
+                                                {officeExtensions.join(", ")}
                                             </span>
                                         ) : null}
                                     </span>
@@ -418,7 +461,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                             }
                             onReview={openOfficeReview}
                             onBatch={
-                                !isolated
+                                batchAvailable
                                     ? () => {
                                           w.onModeChange("mask");
                                           setDocumentFormat("batch");
@@ -440,39 +483,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                     />
                 </main>
             )}
-            {isolated && !profileRequired ? (
-                <main
-                    className="masker-body overflow-auto"
-                    style={w.inMaskMode && !textFileActive ? undefined : { display: "none" }}
-                >
-                    {w.error && !textFileActive && w.inMaskMode && (
-                        <p className="text-danger" role="alert">
-                            {w.error}
-                        </p>
-                    )}
-                    <StrictOffice
-                        key={protection}
-                        profile={protection}
-                        rtf={officeFeatures.rtf}
-                        xlsm={officeFeatures.xlsm}
-                        batch={officeFeatures.batch}
-                        pdf={
-                            (protection === "strict"
-                                ? officeFeatures.strict_pdf
-                                : officeFeatures.enhanced_pdf) === true
-                        }
-                        onReady={openDocuments}
-                        onOfficeReview={openOfficeReview}
-                        onSessionPdf={setCurrentPdf}
-                        onFileActiveChange={setIsolatedFileActive}
-                        onTextFile={(file) => {
-                            setDocumentFormat("office");
-                            void w.loadTextMaskingFile(file, protection);
-                        }}
-                    />
-                </main>
-            ) : null}
-            {!profileRequired && (!isolated || !w.inMaskMode || textFileActive) && (
+            {!profileRequired && (
                 <main className={`masker-body${inReview ? " masker-body--review" : ""}`}>
                     {xlsxFile ? (
                         <div
@@ -500,34 +511,36 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                 pdfActive ? "flex min-h-0 min-w-0 flex-1 flex-col" : "hidden"
                             }
                         >
-                            <Tabs
-                                selectedKey={pdfDestination}
-                                onSelectionChange={(key) => {
-                                    if (key === "pdf" || key === "docx" || key === "xlsx")
-                                        setPdfDestination(key);
-                                }}
-                                className="shrink-0"
-                            >
-                                <Tabs.ListContainer>
-                                    <Tabs.List aria-label="Результат PDF">
-                                        <Tabs.Tab id="pdf">
-                                            PDF
-                                            <Tabs.Indicator />
-                                        </Tabs.Tab>
-                                        <Tabs.Tab id="docx">
-                                            Word + YAML
-                                            <Tabs.Indicator />
-                                        </Tabs.Tab>
-                                        <Tabs.Tab id="xlsx">
-                                            Excel + YAML
-                                            <Tabs.Indicator />
-                                        </Tabs.Tab>
-                                    </Tabs.List>
-                                </Tabs.ListContainer>
-                            </Tabs>
+                            {!isolated && (
+                                <Tabs
+                                    selectedKey={pdfDestination}
+                                    onSelectionChange={(key) => {
+                                        if (key === "pdf" || key === "docx" || key === "xlsx")
+                                            setPdfDestination(key);
+                                    }}
+                                    className="shrink-0"
+                                >
+                                    <Tabs.ListContainer>
+                                        <Tabs.List aria-label="Результат PDF">
+                                            <Tabs.Tab id="pdf">
+                                                PDF
+                                                <Tabs.Indicator />
+                                            </Tabs.Tab>
+                                            <Tabs.Tab id="docx">
+                                                Word + YAML
+                                                <Tabs.Indicator />
+                                            </Tabs.Tab>
+                                            <Tabs.Tab id="xlsx">
+                                                Excel + YAML
+                                                <Tabs.Indicator />
+                                            </Tabs.Tab>
+                                        </Tabs.List>
+                                    </Tabs.ListContainer>
+                                </Tabs>
+                            )}
                             <div
                                 className={
-                                    pdfDestination === "pdf"
+                                    isolated || pdfDestination === "pdf"
                                         ? "flex min-h-0 flex-1 flex-col"
                                         : "hidden"
                                 }
@@ -535,8 +548,11 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                 <PdfWorkspace
                                     key={pdfFile.lastModified + pdfFile.name}
                                     file={pdfFile}
+                                    strict={protection === "strict"}
                                     processingProfile={
-                                        officeFeatures.basic_pdf ? "basic" : undefined
+                                        isolated || officeFeatures.basic_pdf
+                                            ? protection
+                                            : undefined
                                     }
                                     onChooseAnotherFile={chooseAnotherPdfFile}
                                     officeEnabled={officeEnabled}
@@ -545,41 +561,50 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                     onSessionPdf={setCurrentPdf}
                                 />
                             </div>
-                            <div
-                                className={
-                                    pdfDestination !== "pdf"
-                                        ? "flex min-h-0 flex-1 flex-col overflow-auto"
-                                        : "hidden"
-                                }
-                            >
-                                <PdfToDocxWorkspace
-                                    key={pdfFile.lastModified + pdfFile.name}
-                                    file={pdfFile}
-                                    destination={pdfDestination === "xlsx" ? "xlsx" : "docx"}
-                                    onChooseAnotherFile={chooseAnotherPdfFile}
-                                    onConvertedFile={(file, context, profile) => {
-                                        setImportedProfile(
-                                            profile ? { file, choice: profile } : null,
-                                        );
-                                        setPdfImport({ file, context });
-                                        w.importMaskingFile(file);
-                                        setPdfFile(null);
-                                        setPdfDestination("pdf");
-                                        setDocumentFormat("office");
-                                    }}
-                                />
-                            </div>
+                            {!isolated && (
+                                <div
+                                    className={
+                                        pdfDestination !== "pdf"
+                                            ? "flex min-h-0 flex-1 flex-col overflow-auto"
+                                            : "hidden"
+                                    }
+                                >
+                                    <PdfToDocxWorkspace
+                                        key={pdfFile.lastModified + pdfFile.name}
+                                        file={pdfFile}
+                                        destination={pdfDestination === "xlsx" ? "xlsx" : "docx"}
+                                        onChooseAnotherFile={chooseAnotherPdfFile}
+                                        onConvertedFile={(file, context, profile) => {
+                                            setImportedProfile(
+                                                profile ? { file, choice: profile } : null,
+                                            );
+                                            setPdfImport({ file, context });
+                                            w.importMaskingFile(file);
+                                            setPdfFile(null);
+                                            setPdfDestination("pdf");
+                                            setDocumentFormat("office");
+                                        }}
+                                    />
+                                </div>
+                            )}
                         </div>
                     ) : null}
-                    {pdfShown && !pdfFile ? (
-                        <PdfEntry
-                            destination={pdfDestination}
-                            onDestinationChange={setPdfDestination}
-                            onFile={setPdfFile}
-                            wordReady
-                            excelReady
-                        />
-                    ) : null}
+                    {pdfShown &&
+                        !pdfFile &&
+                        (pdfAvailable ? (
+                            <PdfEntry
+                                destination={isolated ? "pdf" : pdfDestination}
+                                onDestinationChange={setPdfDestination}
+                                onFile={(file) => {
+                                    if (isolated) setPdfDestination("pdf");
+                                    setPdfFile(file);
+                                }}
+                                wordReady={!isolated}
+                                excelReady={!isolated}
+                            />
+                        ) : (
+                            <p role="status">Обработчик PDF для выбранного профиля недоступен.</p>
+                        ))}
                     {reviewActive && reviewState && reviewFile ? (
                         <DocxReviewWorkspace
                             file={reviewFile}
@@ -628,17 +653,25 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                 file={confirmedFile}
                                 profile={protection}
                                 onBack={chooseAnotherFile}
-                                onReady={(id) => {
-                                    chooseAnotherFile();
-                                    openDocuments(id);
-                                }}
+                                onReady={
+                                    confirmedActive && !documentsShown
+                                        ? (id) => {
+                                              chooseAnotherFile();
+                                              openDocuments(id);
+                                          }
+                                        : undefined
+                                }
                             />
                         </div>
                     ) : null}
-                    {batchShown ? (
-                        officeFeatures.batch ? (
-                            <BatchWorkspace />
-                        ) : OFFICE_BATCH_PREVIEW ? (
+                    {documentFormat === "batch" && officeFeatures.batch && (
+                        <div className={batchShown ? "contents" : "hidden"}>
+                            <BatchWorkspace profile={protection} initialFile={batchFile} />
+                        </div>
+                    )}
+                    {batchShown &&
+                        !officeFeatures.batch &&
+                        (batchAvailable ? (
                             <BatchPreview />
                         ) : (
                             <section
@@ -652,8 +685,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                         : "На этом стенде пакетная обработка отключена. Загрузка ZIP недоступна."}
                                 </p>
                             </section>
-                        )
-                    ) : null}
+                        ))}
                     <div
                         className={
                             pdfShown || batchShown || xlsxActive || reviewActive || confirmedActive
@@ -711,19 +743,25 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                         inFileMode={w.inFileMode}
                                         busy={w.busy}
                                         jobStatus={w.jobStatus}
-                                        maskEnabled={w.maskEnabled}
+                                        maskEnabled={w.maskEnabled && (!isolated || textFileActive)}
                                         activeJob={w.activeJob !== null}
-                                        drag={isolated || textReview ? undefined : w.drag}
+                                        drag={textReview ? undefined : w.drag}
                                         corrections={w.corrections}
                                         keys={w.keys}
                                         onTextChange={w.onTextChange}
                                         onSelectionChange={w.onInputSelect}
                                         onFileActionPress={
-                                            isolated ? chooseAnotherFile : w.onMaskFileActionPress
+                                            isolated && textFileActive
+                                                ? chooseAnotherFile
+                                                : w.onMaskFileActionPress
                                         }
                                         onMask={() => w.handleMask(protection)}
                                         textFileName={textFileActive ? w.textFileName : null}
-                                        isolatedText={isolated}
+                                        isolatedText={isolated && textFileActive}
+                                        textFileRequired={isolated && !textFileActive}
+                                        officeImports={officeImports}
+                                        pdfAvailable={pdfAvailable}
+                                        zipAvailable={officeFeatures.batch}
                                         reviewingText={textReview}
                                     />
                                 )
@@ -910,17 +948,24 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                         type="file"
                         accept={
                             w.inMaskMode
-                                ? `${ACCEPTED_EXTENSIONS.join(",")},${DOCX_MIME},${XLSX_MIME}`
+                                ? [
+                                      ...officeExtensions,
+                                      ".txt",
+                                      ...(pdfAvailable ? [".pdf"] : []),
+                                      ...(officeFeatures.batch ? [".zip"] : []),
+                                      DOCX_MIME,
+                                      XLSX_MIME,
+                                  ].join(",")
                                 : `.docx,.xlsx,.pdf,.txt,.yaml,.yml,.zip,${DOCX_MIME},${XLSX_MIME}`
                         }
                         multiple={!w.inMaskMode}
                         aria-label={
                             w.inMaskMode
-                                ? "Загрузить Word, Excel или TXT"
+                                ? "Загрузить документ для маскировки"
                                 : "Документ и YAML или ZIP-комплект"
                         }
                         hidden
-                        onChange={w.inMaskMode && isolated ? undefined : w.onFileSelected}
+                        onChange={w.onFileSelected}
                     />
                 </main>
             )}

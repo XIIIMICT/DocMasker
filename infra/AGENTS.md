@@ -177,5 +177,9 @@ databases/roles. Apply explicit runtime grants after migrations; new tables are
 not implicitly granted. Never place migration credentials in runtime images.
 
 Native Office source/config COPY steps must set the unprivileged 100:101 owner;
-source snapshots may contain mode-0600 files. Verify imports as the runtime user
-before native acceptance. API/PDF COPY ownership follows the same invariant.
+source snapshots may contain mode-0600 files. Run the built image with only its
+private workspace volume. Host source/config bind mounts can be unreadable by
+the sandboxed interpreter on Docker Desktop. The PDF image defaults to
+single-use mode. Basic and Enhanced PDF deployments must set `OFFICE_SINGLE_USE=0`
+and use `runner.sock`. Strict PDF uses `once.sock`. Verify with a synthetic
+review and export through each configured profile.

@@ -74,22 +74,7 @@ export function SecurityGuide() {
     return (
         <article aria-label="Информационная безопасность" className={styles.document}>
             <header className={styles.hero}>
-                <div className={styles.logo}>
-                    <img
-                        src="/roschim-security.png"
-                        alt="Росхим — информационная безопасность"
-                        width={1254}
-                        height={1254}
-                        className={`${styles.logoImage} ${styles.ordinaryLogo}`}
-                    />
-                    <img
-                        src="/roschim-security-secret.png"
-                        alt="Росхим — информационная безопасность"
-                        width={1254}
-                        height={1254}
-                        className={`${styles.logoImage} ${styles.secretLogo}`}
-                    />
-                </div>
+                <SecurityLogo />
                 <div className={styles.heroText}>
                     <p className={styles.eyebrow}>Каштанка · Документация</p>
                     <h3 className={styles.heading}>{security.title}</h3>
@@ -124,5 +109,29 @@ export function SecurityGuide() {
                 </section>
             ))}
         </article>
+    );
+}
+
+export function SecurityLogo() {
+    return (
+        <div className={styles.logo}>
+            <div className={`${styles.logoLayers} ${styles.ordinaryLogo}`}>
+                <img
+                    src="/roschim-security.png"
+                    alt="Росхим — информационная безопасность"
+                    width={1254}
+                    height={1254}
+                    className={styles.stationaryWordmark}
+                />
+                <div className={styles.spinningEmblem} aria-hidden="true" />
+            </div>
+            <img
+                src="/roschim-security-secret.png"
+                alt="Росхим — информационная безопасность"
+                width={1254}
+                height={1254}
+                className={`${styles.logoImage} ${styles.secretLogo}`}
+            />
+        </div>
     );
 }

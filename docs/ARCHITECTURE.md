@@ -423,3 +423,16 @@ with the application chrome and proposal sidebar hidden. «Подготовит�
 downloads the masked DOCX and opens a prefilled `mailto:` draft. The user
 attaches the downloaded file manually because web mailto links cannot attach
 local files.
+
+Protection profile cards display usage annotations on hover and keyboard focus, with the entire portrait frame enlarged twofold in layout, reserving space for readable annotations. The login panel is wider; narrow screens place enlarged portraits above the text. Reduced motion removes the transition. These annotations do not change processing policy.
+
+Welcome auto-display is a browser-local preference keyed by the authenticated opaque preference scope. The welcome footer disables it; the history tab restores it with «Показывать при загрузке». Manual opening remains available. Storage failures fall back to showing the guide.
+
+The security guide visually separates the original Roskhim asset into a rotating emblem and stationary wordmark. Reduced motion disables the animation.
+
+The security backlog reuses the overview logo to the left of its heading, with the same responsive layout and reduced-motion behavior.
+
+The classic login card and capabilities header use the same eight-second
+animation. Kashtanka walks across clean documents and leaves muddy paw prints
+that remain after she exits. The loop resets to clean pages. Browsers with
+reduced motion use the original portrait.

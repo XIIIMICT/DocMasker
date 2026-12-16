@@ -79,8 +79,9 @@ Rules:
 
 ## Layout map
 
-- `shared/ui/welcome-guide.tsx` opens the onboarding HeroUI `Modal` on each
-  fresh application mount. Closing it is local component state only. The
+- `shared/ui/welcome-guide.tsx` opens the onboarding HeroUI `Modal` unless the current user has disabled
+  automatic display in local storage using the server-issued opaque preference scope.
+  The welcome footer and history tab can change this preference. Closing alone is local state. The
   header trigger reopens it at every document step; mode/format changes must
   not remount it. Keep illustrations decorative SVG, text selectable, theme
   tokens and standard HeroUI surfaces. Mobile content scrolls inside the modal.
@@ -111,7 +112,8 @@ Rules:
   controls. Preserve the standard default and the optional poster appearance
   separately from corporate and Easter palettes. Use HeroUI RadioGroup,
   ToggleButton and Popover. Keep the shared protection portraits in their original
-  colors across login and workspace. See `docs/PROCESSING_PROFILES.ru.md`.
+  colors across login and workspace. Check artwork replacements in both pickers.
+  See `docs/PROCESSING_PROFILES.ru.md`.
   First-login approval notifications are sent to the configured Telegram admin
   and, when SMTP is configured, the admin email. Keep SMTP secrets server-only;
   never include document content in these notifications or logs.
@@ -749,10 +751,18 @@ the provider initial context used by the native-disabled hydration workaround.
 
 ## Protected document transport
 
-The default-off Office stages reuse the ordinary picker, profile and document
-renderers; `features/office/` presents server-owned revisions and confirmations.
-Its entry discovery cards show only server-enabled features and reuse the same
-picker and format/mode handlers. Keep the RTF pilot limitation visible. RTF
+All protection profiles use the same Office picker, server review and confirmed
+result layout when Office stages are enabled. Use the server's import flags
+for this picker. Route PDF scans and Office ZIP archives from this picker
+to their existing workspaces. Reuse the same size checks as the dedicated
+entries and keep the selected profile on the submitted job. Keep one recovery
+picker, key editor and result pane across profiles, with Word and Excel previews.
+Preserve each mode's in-memory draft.
+Changing modes closes the document overview and opens the destination workspace.
+Defer the masking result transition while recovery is active.
+Pass the current protection profile on admission and preserve the bound profile
+when resuming a review. If a protected route is unavailable, surface the refusal.
+Keep the RTF pilot limitation visible. RTF
 refusal messages use fixed codes and direct users to save Word exports as DOCX.
 Never equate a proposal decision with confirmation or regenerate downloads in
 the browser. Password protection may wrap authorized download bytes locally without regenerating the masked document. Printing must fetch the authorized confirmed result into an isolated
@@ -849,3 +859,17 @@ cleanup. Bulk removal uses the server queue endpoint, including non-visible
 entries and all profiles; never enumerate only the current list in the browser.
 Do not clear pending uploads while submission is in progress. Preserve PDF
 resume, the retained-document list, drafts and batch callbacks when changing it.
+
+Protection profile cards reveal their usage annotation and enlarge the whole
+portrait frame on hover or visible keyboard focus. Use `data-focus-visible`
+so pointer focus does not resize a card when the operator confirms the profile.
+
+The security guide animates only the ordinary Roskhim emblem; its wordmark stays static and reduced motion disables rotation.
+
+`SecurityLogo` shares the animated emblem and static wordmark between security overview and backlog headers.
+
+The capabilities header and classic login mascot use the same walk cycle in
+`/kashtanka-walk.webp`. Use a `<picture>` source with
+`prefers-reduced-motion: no-preference` and keep the original portrait for
+reduced motion. Keep the classic mascot inside its existing button so the login
+sequence still works.

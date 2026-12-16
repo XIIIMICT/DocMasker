@@ -8,6 +8,14 @@ import { UploadDropzone } from "@/shared/ui/upload-dropzone";
 
 export type PdfDestination = "pdf" | "docx" | "xlsx";
 
+export function pdfFileError(file: File): string | null {
+    if (!/\.pdf$/i.test(file.name)) return "Для этого действия нужен файл PDF.";
+    if (!file.size) return "PDF пуст. Выберите другой файл.";
+    if (file.size > 25 * 1024 ** 2)
+        return "PDF больше 25 МиБ. Разделите документ и повторите загрузку.";
+    return null;
+}
+
 /** PDF redaction is the default; Office conversion opens its own choices. */
 export function PdfEntry({
     destination,
@@ -43,13 +51,7 @@ export function PdfEntry({
               ? "Это действие пока недоступно. Выберите доступное направление PDF."
               : files.length !== 1
                 ? "Загрузите ровно один PDF. Несколько файлов не выбираются автоматически."
-                : !/\.pdf$/i.test(files[0].name)
-                  ? "Для этого действия нужен файл PDF."
-                  : files[0].size === 0
-                    ? "PDF пуст. Выберите другой файл."
-                    : files[0].size > 25 * 1024 ** 2
-                      ? "PDF больше 25 МиБ. Разделите документ и повторите загрузку."
-                      : null;
+                : pdfFileError(files[0]);
         setError(message);
         if (!message) onFile(files[0]);
     }

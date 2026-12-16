@@ -23,6 +23,7 @@ import { openReviewEmail } from "@/features/masking/review-email";
 import {
     emptyModeState,
     fileKind,
+    LEGACY_OFFICE_IMPORTS,
     MODE_STORAGE_KEY,
     type DocxReviewProposal,
     type ModeState,
@@ -93,7 +94,11 @@ function conflictsWithOtherProposal(
     );
 }
 
-export function useMaskerWorkflow() {
+export function useMaskerWorkflow(
+    protection: Profile = "basic",
+    imports = LEGACY_OFFICE_IMPORTS,
+    onPdfOrZip?: (file: File) => { error: string | null } | undefined,
+) {
     const admissionEpoch = useRef({ mask: 0, unmask: 0 });
     const restoreEpoch = useRef(0);
     useEffect(() => {
@@ -557,7 +562,7 @@ export function useMaskerWorkflow() {
         }
         if (inMaskMode) {
             if (files.length !== 1) {
-                update({ error: "Для маскировки выберите один Word, Excel или TXT." });
+                update({ error: "Для маскировки выберите один документ или ZIP-пакет." });
                 return;
             }
             await applyFile(files[0]!);
@@ -742,7 +747,7 @@ export function useMaskerWorkflow() {
 
     /** A converted PDF becomes a new masking source, even after a mode switch. */
     function importMaskingFile(file: File) {
-        const kind = fileKind(file);
+        const kind = fileKind(file, imports);
         if (kind !== "docx" && kind !== "xlsx") return;
         docxReviewEpoch.current += 1;
         docxAnalysisRequest.current?.abort();
@@ -762,9 +767,18 @@ export function useMaskerWorkflow() {
     }
 
     async function applyFile(file: File) {
-        const kind = fileKind(file);
+        const routed = onPdfOrZip?.(file);
+        if (routed) {
+            update(routed);
+            return;
+        }
+        const kind = fileKind(file, imports);
         if (kind === null) {
             update({ error: "Поддерживаются файлы Word (.docx), Excel (.xlsx) и .txt." });
+            return;
+        }
+        if (file.size === 0 || file.size > 25 * 1024 ** 2) {
+            update({ error: "Выберите непустой документ до 25 МиБ." });
             return;
         }
         if (kind === "xlsx") {
@@ -801,7 +815,7 @@ export function useMaskerWorkflow() {
             });
             return;
         }
-        await loadTextMaskingFile(file);
+        await loadTextMaskingFile(file, protection);
     }
 
     async function loadTextMaskingFile(file: File, profile: Profile = "basic") {
@@ -886,7 +900,7 @@ export function useMaskerWorkflow() {
         if (profile !== "basic" && (hasFile || textBaseName === null)) return;
 
         if (hasFile) {
-            if (selectedFile && fileKind(selectedFile) === "xlsx") {
+            if (selectedFile && fileKind(selectedFile, imports) === "xlsx") {
                 update({ busy: true });
                 try {
                     const formData = new FormData();
