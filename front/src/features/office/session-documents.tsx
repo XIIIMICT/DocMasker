@@ -92,12 +92,14 @@ export function SessionDocuments({
     pdf,
     onBack,
     onReview,
+    onQueue,
 }: {
     initialId?: string;
     officeEnabled?: boolean;
     pdf?: CurrentPdf | null;
     onBack: () => void;
     onReview: (id: string) => void;
+    onQueue?: () => void;
 }) {
     const [rows, setRows] = useState<OfficeDocument[]>([]);
     const [active, setActive] = useState(initialId ?? (pdf ? "current-pdf" : null));
@@ -205,9 +207,16 @@ export function SessionDocuments({
                         </p>
                     )}
                 </div>
-                <Button variant="tertiary" onPress={onBack}>
-                    Назад к документам
-                </Button>
+                <div className="flex flex-wrap gap-2">
+                    {onQueue && (
+                        <Button variant="secondary" onPress={onQueue}>
+                            Очередь обработки
+                        </Button>
+                    )}
+                    <Button variant="tertiary" onPress={onBack}>
+                        Назад к документам
+                    </Button>
+                </div>
             </header>
             <div className="session-documents__grid">
                 <Card className="session-documents__card">

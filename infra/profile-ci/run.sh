@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run from the repository root with the four CI images and frontend dependencies ready.
+# Run from the repository root with the four CI images, frontend dependencies and Chromium ready.
 set -euo pipefail
 
 output=${1:?Usage: run.sh absolute-output-directory}
@@ -52,3 +52,11 @@ BEGIN
   END IF;
 END $$;
 SQL
+
+(
+  cd front
+  export E2E_BASE_URL=http://127.0.0.1:15361
+  export E2E_OPERATOR_QUEUE=true E2E_OFFICE_FORMAT_FIXTURES="$output/fixtures"
+  bunx --no-install playwright test e2e/operator-queue.smoke.spec.ts \
+    --project=smoke --reporter=list --output="$output/browser-results"
+) 2>&1 | tee "$output/operator-queue.log"

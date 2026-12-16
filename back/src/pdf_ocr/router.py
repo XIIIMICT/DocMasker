@@ -8,12 +8,14 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, File, Form, Request, Response, UploadFile
 
+from src.auth.context import owner_id
 from src.config import get_settings
 from src.errors import ApiError
 from src.jobs.dependencies import artifact_store, job_repository
 from src.jobs.repository import JobNotFoundError, JobQueueFullError
 from src.jobs.routing import enqueue_from_path
 from src.jobs.schemas import JobAccepted
+from src.jobs.storage import ArtifactError
 from src.masking.docx_validation import DocxLimits
 from src.masking.executor import run_blocking, run_cpu
 from src.masking.profiles import parse_snapshot
@@ -96,6 +98,7 @@ def _submit(
     profile: dict | None = None,
     strict: bool = False,
     policy: ProcessingPolicy | None = None,
+    filename: str = "",
 ) -> JobAccepted:
     with path.open("rb") as stream:
         if stream.read(5) != b"%PDF-":
@@ -106,6 +109,7 @@ def _submit(
             "review_pdf",
             input_path=path,
             input_digest=digest,
+            filename=filename,
             keys_bytes=json.dumps(
                 {
                     **({"strict": True} if strict else {}),
@@ -119,8 +123,47 @@ def _submit(
             policy=policy,
         )
     except JobQueueFullError as error:
-        msg = "pdf_busy"
-        raise ApiError(msg, _MESSAGES["pdf_busy"], 429) from error
+        msg = "queue_full"
+        raise ApiError(msg, "Очередь заполнена. Повторите позже.", 429) from error
+
+
+def _queued_reviews() -> list[dict]:
+    store = artifact_store()
+    result = []
+    for job in job_repository().pdf_reviews():
+        try:
+            filename = store.read(job.id, "name").decode("utf-8")
+        except ArtifactError:
+            continue
+        if not filename:
+            continue
+        profile = load(job.processing_policy).profile if job.processing_policy is not None else "basic"
+        result.append(
+            {
+                "id": job.id,
+                "filename": filename,
+                "status": job.status,
+                "phase": job.phase,
+                "progress": job.progress,
+                "error_code": job.error_code,
+                "expires_at": job.expires_at,
+                "profile": profile,
+            }
+        )
+    return result
+
+
+@router.get("/review-pdf")
+async def queued_reviews() -> Response:
+    if owner_id() is None:
+        code = "authentication_required"
+        raise ApiError(code, "Войдите в приложение.", 401)
+    items = await run_blocking(_queued_reviews)
+    return Response(
+        json.dumps({"documents": items}),
+        media_type="application/json",
+        headers={"Cache-Control": "no-store"},
+    )
 
 
 @router.post("/review-pdf", status_code=202)
@@ -131,10 +174,14 @@ async def review_pdf(
     strict: Annotated[bool, Form()] = False,
     profile_snapshot: Annotated[str | None, Form()] = None,
     processing_profile: Annotated[Profile | None, Form()] = None,
+    operator_queue: Annotated[bool, Form()] = False,
 ) -> JobAccepted:
     if strict and processing_profile not in (None, "strict"):
         code = "invalid_processing_profile"
         raise ApiError(code, "Укажите один профиль ИБ для PDF.", 422)
+    if operator_queue and (owner_id() is None or processing_profile is None):
+        code = "invalid_processing_profile"
+        raise ApiError(code, "Войдите в приложение и выберите профиль ИБ.", 422)
     desired = processing_profile or ("strict" if strict else None)
     policy = bind(desired, "pdf", get_settings()) if desired else None
     try:
@@ -153,7 +200,13 @@ async def review_pdf(
         msg = "file_too_large"
         raise ApiError(msg, "PDF больше 25 МБ.", 413) from error
     try:
-        return await run_blocking(_submit, staged.path, staged.sha256, include_amounts, labels, profile, strict, policy)
+        filename = ""
+        if operator_queue:
+            basename = file.filename.replace("\\", "/").rsplit("/", 1)[-1]
+            filename = "".join(char for char in basename if char.isprintable())[:255] or "document.pdf"
+        return await run_blocking(
+            _submit, staged.path, staged.sha256, include_amounts, labels, profile, strict, policy, filename
+        )
     finally:
         await run_blocking(cleanup, staged)
 

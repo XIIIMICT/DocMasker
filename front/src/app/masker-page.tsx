@@ -13,6 +13,7 @@ import { XlsxReviewWorkspace } from "@/features/masking/xlsx-review-workspace";
 import { BatchWorkspace } from "@/features/office/batch-workspace";
 import { ConfirmedDocument } from "@/features/office/confirmed-document";
 import { OfficeProgress } from "@/features/office/office-progress";
+import { OperatorQueue } from "@/features/office/operator-queue";
 import { SessionDocuments, type CurrentPdf } from "@/features/office/session-documents";
 import { useOfficeFeatures } from "@/features/office/use-features";
 import { PdfEntry, type PdfDestination } from "@/features/pdf-ocr/entry";
@@ -87,7 +88,16 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
     const isolated = protection !== "basic";
     const officeEnabled = officeFeatures.confirmation && officeFeatures.original_recovery;
     const [currentPdf, setCurrentPdf] = useState<CurrentPdf | null>(null);
-    const [documents, setDocuments] = useState<{ id?: string; review?: string } | null>(null);
+    const [documents, setDocuments] = useState<{
+        id?: string;
+        review?: string;
+        queue?: boolean;
+    } | null>(null);
+    const [queueOpened, setQueueOpened] = useState(false);
+    function openQueue() {
+        setQueueOpened(true);
+        setDocuments({ queue: true });
+    }
     const documentsShown = documents !== null && w.inMaskMode;
     const openDocuments = (id?: string) => setDocuments({ id });
     const openOfficeReview = (review: string) => setDocuments({ id: review, review });
@@ -308,17 +318,38 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                 </div>
             ) : null}
 
-            {documentsShown && (
+            {queueOpened && (
+                <main
+                    className="masker-body masker-body--documents masker-body--review"
+                    style={
+                        documentsShown && documents.queue && !documents.review
+                            ? undefined
+                            : { display: "none" }
+                    }
+                >
+                    <OperatorQueue
+                        active={Boolean(documentsShown && documents.queue && !documents.review)}
+                        profile={protection}
+                        features={officeFeatures}
+                        onBack={() => openDocuments()}
+                        onReview={(id) => setDocuments({ review: id, queue: true })}
+                    />
+                </main>
+            )}
+            {documentsShown && (!documents.queue || documents.review) && (
                 <main className="masker-body masker-body--documents masker-body--review">
                     {documents.review ? (
                         <ConfirmedDocument
                             key={documents.review}
                             documentId={documents.review}
-                            onBack={() => openDocuments(documents.review)}
+                            onBack={() =>
+                                documents.queue ? openQueue() : openDocuments(documents.review)
+                            }
                             onReady={openDocuments}
                         />
                     ) : (
                         <SessionDocuments
+                            onQueue={officeEnabled && !profileRequired ? openQueue : undefined}
                             initialId={documents.id}
                             onBack={() => setDocuments(null)}
                             pdf={

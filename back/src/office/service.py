@@ -52,14 +52,18 @@ def create(
 ) -> dict:
     enabled()
     owner = actor()
-    kind = "rtf" if source.startswith(b"{\\rtf") else "docx"
+    suffix = filename.rpartition(".")[2].lower()
+    kind = "rtf" if source.startswith(b"{\\rtf") else suffix if suffix in {"xlsx", "xlsm"} else "docx"
     policy = bind(processing_profile, kind, get_settings()) if processing_profile is not None else None
     if kind == "rtf" and not get_settings().rtf_import_enabled:
         code = "rtf_disabled"
         raise ApiError(code, "Импорт RTF пока отключён.", 415)
-    if not source or len(source) > 25 * 1024**2 or (kind == "docx" and not source.startswith(b"PK\x03\x04")):
+    if kind == "xlsm" and not get_settings().xlsm_import_enabled:
+        code = "xlsm_disabled"
+        raise ApiError(code, "Импорт XLSM пока отключён.", 415)
+    if not source or len(source) > 25 * 1024**2 or (kind != "rtf" and not source.startswith(b"PK\x03\x04")):
         msg = "invalid_document"
-        raise ApiError(msg, "Ожидается поддерживаемый документ DOCX.", 422)
+        raise ApiError(msg, "Ожидается поддерживаемый документ Office.", 422)
     repo, files = office_repository(), office_store()
     row = repo.create(owner, kind, digest(source))
     identifier = str(row["id"])

@@ -145,15 +145,20 @@ def main() -> None:
 
         raw = (workspace / "input").read_bytes()
         kind = request["kind"]
-        if request["action"] == "review" and kind == "docx":
+        if request["action"] == "review" and kind in {"docx", "xlsx", "xlsm"}:
             import io  # noqa: PLC0415 - package inspection stays confined
             import zipfile  # noqa: PLC0415 - package inspection stays confined
 
             from src.masking.xlsm_input import classify_excel_package  # noqa: PLC0415
 
-            with zipfile.ZipFile(io.BytesIO(raw)) as archive:
-                if "xl/workbook.xml" in archive.namelist():
-                    kind = classify_excel_package(raw, 25 * 1024**2)
+            if kind == "docx":
+                with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+                    if "xl/workbook.xml" in archive.namelist():
+                        kind = classify_excel_package(raw, 25 * 1024**2)
+            elif classify_excel_package(raw, 25 * 1024**2) != kind:
+                from src.office.docx import reject  # noqa: PLC0415
+
+                reject("invalid_document")
         if kind == "xlsm" and request.get("xlsm_enabled") is not True:
             from src.office.docx import reject  # noqa: PLC0415
 

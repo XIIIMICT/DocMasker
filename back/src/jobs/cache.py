@@ -321,5 +321,11 @@ def fingerprint_for(
         keys_hash=sha256_hex(keys_bytes) if keys_bytes is not None else None,
         # Archive entry names depend on the filename stem, so it is part of the
         # fingerprint (§4.2 / test 8). Text operations ignore it.
-        output_name=Path(filename).stem if operation.endswith("_file") else None,
+        output_name=(
+            filename
+            if operation == "review_pdf" and filename
+            else Path(filename).stem
+            if operation.endswith("_file")
+            else None
+        ),
     )

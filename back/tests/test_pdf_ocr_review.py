@@ -278,9 +278,9 @@ def test_processing_lock_is_cross_process_and_nonblocking(tmp_path):
             run("analyze", work)
 
 
-def test_pdf_admission_does_not_block_legacy_jobs(pg_url, clean_jobs):
+def test_pdf_queue_serializes_across_lanes_without_blocking_legacy_jobs(pg_url, clean_jobs):
     from src.config import Settings
-    from src.jobs.repository import JobQueueFullError, JobRepository
+    from src.jobs.repository import JobRepository
 
     repository = JobRepository(Settings(DATABASE_URL=pg_url))
     try:
@@ -293,12 +293,26 @@ def test_pdf_admission_does_not_block_legacy_jobs(pg_url, clean_jobs):
         )
         assert not created
         assert attached.id == first.id
-        with pytest.raises(JobQueueFullError):
-            repository.create_staging("review_pdf", max_active=10, max_attempts=1, cache_key="synthetic-pdf-b")
-        other, created = repository.create_staging(
-            "review_docx", max_active=10, max_attempts=1, cache_key="synthetic-docx"
+        second, created = repository.create_staging(
+            "review_pdf", max_active=10, max_attempts=1, cache_key="synthetic-pdf-b", lane="enhanced"
         )
         assert created
-        assert other.kind == "review_docx"
+        other, _ = repository.create_staging("review_docx", max_active=10, max_attempts=1, cache_key="synthetic-docx")
+        for job in (first, second, other):
+            repository.publish_staging(job.id, input_artifact="input", keys_artifact=None, ttl_seconds=300)
+
+        claim = repository.claim_with_owner(lease_seconds=30, concurrency=2)
+        assert claim is not None
+        assert claim[0].id == first.id
+        assert repository.claim_with_owner(lease_seconds=30, concurrency=2, lane="enhanced") is None
+        unrelated = repository.claim_with_owner(lease_seconds=30, concurrency=2)
+        assert unrelated is not None
+        assert unrelated[0].id == other.id
+        assert repository.request_cancel(first.id) == "cancelling"
+        assert repository.claim_with_owner(lease_seconds=30, concurrency=2, lane="enhanced") is None
+        repository.acknowledge_cancel(first.id, claim[1])
+        next_pdf = repository.claim_with_owner(lease_seconds=30, concurrency=2, lane="enhanced")
+        assert next_pdf is not None
+        assert next_pdf[0].id == second.id
     finally:
         repository.dispose()

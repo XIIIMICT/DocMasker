@@ -82,10 +82,17 @@ async function checked(response: Response) {
     return response;
 }
 
+async function fetchPdfReview(id: string, signal: AbortSignal): Promise<PdfReview> {
+    return (
+        await checked(await fetch(`/api/pdf-review/${id}`, { signal, cache: "no-store" }))
+    ).json();
+}
+
 export function PdfWorkspace({
     strict = false,
     processingProfile,
     file,
+    reviewJob,
     onChooseAnotherFile,
     officeEnabled = false,
     onOfficeReview,
@@ -93,16 +100,21 @@ export function PdfWorkspace({
 }: {
     strict?: boolean;
     processingProfile?: "basic" | "enhanced" | "strict";
-    file: File;
     onChooseAnotherFile: () => void;
     officeEnabled?: boolean;
     onOfficeReview?: (id: string) => void;
     onSessionPdf?: (pdf: CurrentPdf | null) => void;
-}) {
+} & (
+    | { file: File; reviewJob?: never }
+    | { file?: never; reviewJob: { job_id: string; filename: string } }
+)) {
+    const filename = file?.name ?? reviewJob?.filename ?? "PDF";
+    const reviewJobId = reviewJob?.job_id;
     const profiles = useProfileSetup();
     const [selectedTypes, setSelectedTypes] = useState<string[] | undefined>(undefined);
     const [manualLabel, setManualLabel] = useState("person");
     const [review, setReview] = useState<PdfReview | null>(null);
+    const [resumeAttempt, setResumeAttempt] = useState(0);
     const [candidates, setCandidates] = useState<PdfCandidate[]>([]);
     const [job, setJob] = useState<JobAccepted | null>(null);
     const [busy, setBusy] = useState(false);
@@ -124,7 +136,7 @@ export function PdfWorkspace({
     const [resultUrl, setResultUrl] = useState<string | null>(null);
     const currentPdf = useMemo<CurrentPdf>(
         () => ({
-            filename: file.name,
+            filename,
             status: result ? "confirmed" : busy ? "processing" : error ? "error" : "ready",
             previewUrl: resultUrl ?? undefined,
             open: () => setStep(result ? "3" : review ? "2" : "1"),
@@ -148,7 +160,7 @@ export function PdfWorkspace({
                       )
                 : undefined,
         }),
-        [file.name, result, resultUrl, busy, error, review, resultJob, processingProfile],
+        [filename, result, resultUrl, busy, error, review, resultJob, processingProfile],
     );
     useEffect(() => {
         onSessionPdf?.(currentPdf);
@@ -207,6 +219,36 @@ export function PdfWorkspace({
         setStep("1");
         setOutputMode("irreversible");
     }, [file]);
+    useEffect(() => {
+        if (!reviewJobId) return;
+        const request = new AbortController();
+        setBusy(true);
+        setError(null);
+        void fetchPdfReview(reviewJobId, request.signal)
+            .then((data) => {
+                if (request.signal.aborted) return;
+                setJob({
+                    job_id: reviewJobId,
+                    status: "succeeded",
+                    status_url: `/api/jobs/${reviewJobId}`,
+                    result_url: `/api/jobs/${reviewJobId}/result`,
+                });
+                setReview(data);
+                const proposals = data.pages.flatMap((page) => page.candidates);
+                setCandidates(proposals);
+                setSelected(proposals[0]?.id ?? null);
+                setPageNumber(proposals[0]?.page ?? 1);
+                setStep("2");
+            })
+            .catch((cause) => {
+                if (!request.signal.aborted)
+                    setError(cause instanceof Error ? cause.message : "Не удалось открыть PDF.");
+            })
+            .finally(() => {
+                if (!request.signal.aborted) setBusy(false);
+            });
+        return () => request.abort();
+    }, [reviewJobId, resumeAttempt]);
     useEffect(() => {
         if (!result) {
             setResultUrl(null);
@@ -276,7 +318,7 @@ export function PdfWorkspace({
     }
     async function analyze(profile?: ProfileChoice) {
         const labels = profile?.attributes ?? selectedTypes;
-        if (!labels?.length) return;
+        if (!file || !labels?.length) return;
         setSelectedTypes(labels);
         controller.current?.abort();
         const request = new AbortController();
@@ -309,14 +351,7 @@ export function PdfWorkspace({
             setJob(accepted);
             currentJob.current = accepted;
             await waitForJobCompletion(accepted, request.signal, (status) => setProgress(status));
-            const data = (await (
-                await checked(
-                    await fetch(`/api/pdf-review/${accepted.job_id}`, {
-                        signal: request.signal,
-                        cache: "no-store",
-                    }),
-                )
-            ).json()) as PdfReview;
+            const data = await fetchPdfReview(accepted.job_id, request.signal);
             if (request.signal.aborted) return;
             setReview(data);
             setSelectedWarning(null);
@@ -458,10 +493,10 @@ export function PdfWorkspace({
         }
         setDrawing(null);
     }
-    if (profiles.open)
+    if (file && profiles.open)
         return (
             <ProfileScreen
-                fileName={file.name}
+                fileName={filename}
                 format="pdf"
                 initialChoice={profiles.draft}
                 hasReview={review !== null}
@@ -510,7 +545,7 @@ export function PdfWorkspace({
                     }
                 />
             ) : null}
-            {profilesEnabled ? (
+            {file && profilesEnabled ? (
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3">
                     <span className="text-muted text-sm">
                         {profiles.applied
@@ -538,7 +573,7 @@ export function PdfWorkspace({
                     >
                         <Tabs.ListContainer>
                             <Tabs.List aria-label="Этап PDF">
-                                {["1", "2", "3"].map((id) => (
+                                {(reviewJobId ? ["2", "3"] : ["1", "2", "3"]).map((id) => (
                                     <Tabs.Tab
                                         key={id}
                                         id={id}
@@ -554,7 +589,7 @@ export function PdfWorkspace({
                         </Tabs.ListContainer>
                     </Tabs>
                     <Button size="sm" variant="outline" onPress={onChooseAnotherFile}>
-                        Выбрать другой файл
+                        {reviewJobId ? "Назад к заданиям" : "Выбрать другой файл"}
                     </Button>
                 </div>
             </Card>
@@ -563,12 +598,19 @@ export function PdfWorkspace({
                     {error}
                 </p>
             ) : null}
-            {step === "1" ? (
+            {error && reviewJobId && !review && !busy && (
+                <div className="px-3">
+                    <Button size="sm" onPress={() => setResumeAttempt((attempt) => attempt + 1)}>
+                        Повторить открытие рецензии
+                    </Button>
+                </div>
+            )}
+            {file && step === "1" ? (
                 <Card className="mx-auto w-full max-w-2xl">
                     <Card.Header>
                         <Page aria-hidden className="text-accent size-6" />
                         <Card.Title>PDF со сканера · поиск данных</Card.Title>
-                        <Card.Description>{file.name}</Card.Description>
+                        <Card.Description>{filename}</Card.Description>
                     </Card.Header>
                     <Card.Content className="flex flex-col gap-4">
                         <p>

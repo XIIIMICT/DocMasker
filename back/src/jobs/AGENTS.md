@@ -71,19 +71,19 @@ publication, long jobs across lease intervals, queue-full staging cleanup and ac
   `docs/REVIEW_TYPE_SELECTION.md`.
 
 - `review_pdf` uses the existing private spool, fencing, progress and terminal
-  TTL. Migration `0005_pdf_ocr_review_job` extends the kind vocabulary. PDF
-  admission is serialized by a PostgreSQL advisory transaction lock and limits
-  active PDF jobs without blocking legacy kinds. Raster-result and cancellation
-  rules are specified in `docs/PDF_OCR_MVP.md`.
+  TTL. Migration `0005_pdf_ocr_review_job` extends the kind vocabulary. The
+  claim transaction enforces one running or cancelling PDF across both
+  lanes. Keep the native spool lock and lease fencing. See `docs/PDF_OCR_MVP.md`
+  and the owner-scoped operator list in `docs/API.md`.
 
 - `review_pdf_docx` uses existing worker/artifact/fencing lifecycle and migration
-  `0006` after parent OCR migration `0005`. Share one admission lock and active
-  count with `review_pdf`; both native runners lock the same spool parent.
+  `0006` after parent OCR migration `0005`. Share the execution slot with
+  `review_pdf`; both native runners lock the same spool parent.
   Converter output contracts and pending XLSX handoff hints live in
   `docs/PDF_TO_DOCX_MVP.md`. Never add a process-local converter scheduler.
 
 - `apply_pdf` / `restore_pdf` use migration `0008` after document ownership
-  migration `0007`. Share the same PDF-family admission and native spool lock;
+  migration `0007`. Share the same PDF-family execution slot and native spool lock;
   publish a single complete result archive through ordinary worker fencing.
   Key/PDF individual downloads still require owner-checked succeeded state.
   Versioned schema, sensitive keys, resource and cleanup contract:

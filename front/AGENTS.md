@@ -834,3 +834,8 @@ same help dialog. Keep focus on the new heading and restore it to the opening
 button on return. Corporate Markdown downloads use the same authored data as
 the displayed page. Use dated highlights only for verified controls and keep
 work in progress in the independent backlog. See `docs/HELP_CONTENT.md`.
+
+The operator queue belongs to the existing «Документы» overview. Reuse Office,
+ZIP and PDF review entry points. Opening or leaving a queued PDF review never
+resubmits OCR or cancels that analysis. The profile belongs to the admitted
+file. See `docs/OFFICE_STAGES.md`.

@@ -251,9 +251,11 @@ jobs:
           test "$(docker version --format '{{.Server.Os}}/{{.Server.Arch}}')" = linux/amd64
           echo "PROFILE_CI_OUTPUT=$RUNNER_TEMP/profile-ci" >> "$GITHUB_ENV"
           docker compose -f infra/profile-ci/compose.yaml config --quiet
-      - name: Install frozen frontend dependencies for the acceptance client
+      - name: Install acceptance client and Chromium
         working-directory: front
-        run: bun install --frozen-lockfile
+        run: |
+          bun install --frozen-lockfile
+          bunx --no-install playwright install --with-deps chromium
       - name: Build application and parser images
         run: |
           docker build --platform linux/amd64 --target prod -t dm-profile-linux:api back
@@ -262,7 +264,7 @@ jobs:
           docker build --platform linux/amd64 --target prod \
             --build-arg NEXT_PUBLIC_RTF_IMPORT=true --build-arg NEXT_PUBLIC_XLSM_IMPORT=true \
             -t dm-profile-linux:front front
-      - name: Mask and restore seven formats in each of the three profiles
+      - name: Verify round trips and the operator queue in all three profiles
         run: bash infra/profile-ci/run.sh "$PROFILE_CI_OUTPUT"
       - name: Collect isolated runner logs
         if: always()
@@ -277,6 +279,7 @@ jobs:
             ${{ env.PROFILE_CI_OUTPUT }}/*.log
             ${{ env.PROFILE_CI_OUTPUT }}/*.jsonl
             ${{ env.PROFILE_CI_OUTPUT }}/*.tsv
+            ${{ env.PROFILE_CI_OUTPUT }}/browser-results
           retention-days: 7
       - name: Remove isolated test stack
         if: always()

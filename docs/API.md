@@ -845,3 +845,15 @@ Both ZIP responses use `Cache-Control: no-store`.
 capsule and returns an existing durable job with `original.<source-format>`.
 All stages are unavailable by default; see [Office stages](OFFICE_STAGES.md)
 for the canonical retention, crypto, error/refusal and format contract.
+
+### Очередь рецензирования PDF
+
+`POST /api/review-pdf` с `operator_queue=true` требует владельца и
+`processing_profile`. Ответ остаётся обычным `202 JobAccepted`.
+`GET /api/review-pdf` возвращает `{documents: [...]}` с `Cache-Control: no-store`
+только текущему владельцу. Элемент содержит `id`, `filename`, `status`, `phase`,
+`progress`, `error_code`, `expires_at` (Unix seconds) и `profile`. Имя находится
+в приватном артефакте. Анализ и страницы выдаются через существующие маршруты
+`/api/pdf-review/{id}` и `/api/pdf-review/{id}/pages/{page}`.
+`DELETE /api/jobs/{id}` отменяет ожидающий или выполняющийся анализ. Владелец
+задаётся сервером, а очередь использует действующую ёмкость на профильную линию.

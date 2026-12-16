@@ -24,6 +24,8 @@ from src.auth.context import owner_id
 from .models import Claim, Job, JobKind, JobPhase
 from .schema import ALLOWED_TRANSITIONS, jobs
 
+_PDF_KINDS = ("review_pdf", "review_pdf_docx", "apply_pdf", "restore_pdf")
+
 if TYPE_CHECKING:
     from src.config import Settings
     from src.processing_profiles import Lane
@@ -146,9 +148,8 @@ class JobRepository:
         now = _now()
         attached_id: str | None = None
         with self._session() as session, session.begin():
-            if kind in ("review_pdf", "review_pdf_docx", "apply_pdf", "restore_pdf"):
-                # Serialize PDF admission across API processes, not a local mutex.
-                session.execute(select(func.pg_advisory_xact_lock(72418501)))
+            # Keep the capacity check and de-duplication atomic across producers.
+            session.execute(select(func.pg_advisory_xact_lock(72418501)))
             existing = session.execute(
                 select(jobs.c.id)
                 .where(
@@ -163,17 +164,6 @@ class JobRepository:
             if existing is not None:
                 attached_id = str(existing)
             else:
-                if kind in ("review_pdf", "review_pdf_docx", "apply_pdf", "restore_pdf"):
-                    pdf_active = session.execute(
-                        select(func.count())
-                        .select_from(jobs)
-                        .where(
-                            jobs.c.kind.in_(("review_pdf", "review_pdf_docx", "apply_pdf", "restore_pdf")),
-                            jobs.c.status.in_(("staging", "queued", "running", "cancelling")),
-                        )
-                    ).scalar_one()
-                    if pdf_active:
-                        raise JobQueueFullError("Обработка PDF уже выполняется. Повторите позже.")
                 active = session.execute(
                     select(func.count())
                     .select_from(jobs)
@@ -296,6 +286,25 @@ class JobRepository:
             raise JobNotFoundError(job_id)
         return _row_to_job(row)
 
+    def pdf_reviews(self, *, limit: int = 100) -> list[Job]:
+        """Return live raster review rows for the current operator only."""
+        owner = owner_id()
+        if owner is None:
+            return []
+        with self._session() as session:
+            rows = session.execute(
+                select(jobs)
+                .where(
+                    jobs.c.owner_id == owner,
+                    jobs.c.kind == "review_pdf",
+                    jobs.c.status.in_(("queued", "running", "cancelling", "succeeded", "failed")),
+                    jobs.c.expires_at > func.clock_timestamp(),
+                )
+                .order_by(jobs.c.created_at.desc(), jobs.c.id)
+                .limit(limit)
+            ).all()
+        return [_row_to_job(row) for row in rows]
+
     @property
     def engine(self) -> Engine:
         """Share the existing pool with related metadata repositories."""
@@ -325,7 +334,7 @@ class JobRepository:
         worker = worker_id or str(uuid.uuid4())
         with self._session() as session, session.begin():
             # Serialize the brief admission decision across worker processes.
-            # Office jobs may queue, but only one native Office job may run.
+            # Enforce the Office lane and global PDF concurrency limits.
             session.execute(select(func.pg_advisory_xact_lock(72418503)))
             now = self._db_now(session)
             # A worker may die after cancellation was requested. Expired
@@ -392,6 +401,11 @@ class JobRepository:
                     jobs.c.status.in_(("running", "cancelling")),
                 )
             ).scalar_one()
+            pdf_running = session.execute(
+                select(jobs.c.id)
+                .where(jobs.c.kind.in_(_PDF_KINDS), jobs.c.status.in_(("running", "cancelling")))
+                .limit(1)
+            ).first()
             row = session.execute(
                 select(jobs.c.id)
                 .where(
@@ -400,6 +414,7 @@ class JobRepository:
                     (jobs.c.attempt > 0) | (jobs.c.queue_expires_at.is_(None)) | (jobs.c.queue_expires_at > now),
                     (jobs.c.next_attempt_at.is_(None)) | (jobs.c.next_attempt_at <= now),
                     ~jobs.c.kind.in_(office_kinds) if office_running else jobs.c.kind.is_not(None),
+                    ~jobs.c.kind.in_(_PDF_KINDS) if pdf_running else jobs.c.kind.is_not(None),
                 )
                 .order_by(jobs.c.created_at)
                 .with_for_update(skip_locked=True)

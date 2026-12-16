@@ -5,6 +5,7 @@ import json
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from httpx2 import ASGITransport, AsyncClient
@@ -12,11 +13,13 @@ from PIL import Image
 
 from src.config import Settings
 from src.jobs import dependencies, routing
-from src.jobs.repository import JobQueueFullError
 from src.jobs.worker import Worker
 from src.pdf_to_docx import jobs, router
 from src.pdf_to_docx.harness import app
 from src.pdf_to_docx.service import create_docx, sha
+
+if TYPE_CHECKING:
+    from src.jobs.models import Claim, Job, JobKind
 
 
 @pytest.fixture
@@ -64,30 +67,40 @@ def run_worker(settings, identifier):
 
 
 @pytest.mark.parametrize(("first", "second"), [("review_pdf", "review_pdf_docx"), ("review_pdf_docx", "review_pdf")])
-def test_both_pdf_kinds_share_admission_and_active_dedupe(durable, first, second):
+def test_both_pdf_kinds_queue_and_deduplicate_independently(durable, first, second):
     repo = dependencies.job_repository()
     original, created = repo.create_staging(first, max_active=16, max_attempts=3, cache_key="same")
     assert created
     attached, created = repo.create_staging(first, max_active=16, max_attempts=3, cache_key="same")
     assert not created
     assert attached.id == original.id
-    with pytest.raises(JobQueueFullError):
-        repo.create_staging(second, max_active=16, max_attempts=3, cache_key="other")
-    repo.abort_staging(original.id, "invalid_input")
-    assert repo.create_staging(second, max_active=16, max_attempts=3, cache_key="other")[1]
+    other, created = repo.create_staging(second, max_active=16, max_attempts=3, cache_key="other")
+    assert created
+    assert other.id != original.id
+    for job in (original, other):
+        repo.publish_staging(job.id, input_artifact="input", keys_artifact=None, ttl_seconds=300)
+    claim = repo.claim_with_owner(lease_seconds=30, concurrency=2)
+    assert claim is not None
+    assert claim[0].id == original.id
+    assert repo.get(other.id).status == "queued"
 
 
-def test_cross_kind_concurrent_admission_is_atomic(durable):
+def test_cross_kind_concurrent_claim_is_atomic(durable):
     repo = dependencies.job_repository()
 
-    def enqueue(kind) -> bool:
-        try:
-            return repo.create_staging(kind, max_active=16, max_attempts=3, cache_key=kind)[1]
-        except JobQueueFullError:
-            return False
+    def enqueue(kind: JobKind) -> Job:
+        job, created = repo.create_staging(kind, max_active=16, max_attempts=3, cache_key=kind)
+        assert created
+        return repo.publish_staging(job.id, input_artifact="input", keys_artifact=None, ttl_seconds=300)
+
+    def claim(_: int) -> tuple[Job, Claim] | None:
+        return repo.claim_with_owner(lease_seconds=30, concurrency=2)
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        assert sorted(pool.map(enqueue, ["review_pdf", "review_pdf_docx"])) == [False, True]
+        queued = list(pool.map(enqueue, ["review_pdf", "review_pdf_docx"]))
+        claims = [result for result in pool.map(claim, range(2)) if result is not None]
+    assert len(claims) == 1
+    assert sorted(repo.get(job.id).status for job in queued) == ["queued", "running"]
 
 
 async def test_real_job_routes_metadata_correction_and_private_temp_cleanup(durable, monkeypatch):

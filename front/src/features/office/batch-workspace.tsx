@@ -21,7 +21,7 @@ import {
 import { ConfirmedDocument } from "./confirmed-document";
 import { OfficeProgress } from "./office-progress";
 
-type Batch = {
+export type OfficeBatch = {
     id: string;
     filename: string;
     state: string;
@@ -39,15 +39,31 @@ type Batch = {
         processing?: OfficeProcessing;
     }[];
 };
+async function loadWorkspace(batchId?: string) {
+    if (batchId) {
+        const batch = await officeRequest<OfficeBatch>(`batches/${batchId}`);
+        return { batches: [batch], documents: [] };
+    }
+    const [batchList, documentList] = await Promise.all([
+        officeRequest<{ batches: OfficeBatch[] }>("batches"),
+        officeRequest<{ documents: OfficeDocument[] }>("documents"),
+    ]);
+    return { batches: batchList.batches, documents: documentList.documents };
+}
+
 export function BatchWorkspace({
     profile = "basic",
     initialFile,
+    batchId,
+    onDeleted,
 }: {
     profile?: Profile;
     initialFile?: File;
+    batchId?: string;
+    onDeleted?: () => void;
 } = {}) {
     const input = useRef<HTMLInputElement>(null);
-    const [batches, setBatches] = useState<Batch[]>([]);
+    const [batches, setBatches] = useState<OfficeBatch[]>([]);
     const [documents, setDocuments] = useState<OfficeDocument[]>([]);
     const [selected, setSelected] = useState<string[]>([]);
     const [document, setDocument] = useState<string | null>(null);
@@ -57,24 +73,18 @@ export function BatchWorkspace({
     const [file, setFile] = useState<File | null>(null);
     const [pendingFile, setPendingFile] = useState<File | null>(initialFile ?? null);
     async function refresh() {
-        const [batchList, documentList] = await Promise.all([
-            officeRequest<{ batches: Batch[] }>("batches"),
-            officeRequest<{ documents: OfficeDocument[] }>("documents"),
-        ]);
-        setBatches(batchList.batches);
-        setDocuments(documentList.documents);
+        const result = await loadWorkspace(batchId);
+        setBatches(result.batches);
+        setDocuments(result.documents);
     }
     useEffect(() => {
         let cancelled = false;
         const refreshNow = async () => {
             try {
-                const [batchList, documentList] = await Promise.all([
-                    officeRequest<{ batches: Batch[] }>("batches"),
-                    officeRequest<{ documents: OfficeDocument[] }>("documents"),
-                ]);
+                const result = await loadWorkspace(batchId);
                 if (!cancelled) {
-                    setBatches(batchList.batches);
-                    setDocuments(documentList.documents);
+                    setBatches(result.batches);
+                    setDocuments(result.documents);
                 }
             } catch {
                 if (!cancelled) setError("Список недоступен. Обновите страницу.");
@@ -88,7 +98,7 @@ export function BatchWorkspace({
             cancelled = true;
             clearInterval(timer);
         };
-    }, []);
+    }, [batchId]);
     async function perform(action: () => Promise<void>) {
         if (busy) return;
         setBusy(true);
@@ -175,11 +185,12 @@ export function BatchWorkspace({
             className="min-w-0 flex-1 space-y-4 overflow-auto p-4"
             aria-label="Пакетная обработка Office"
         >
-            <p className="text-warning">
+            <p className={batchId ? "hidden" : "text-warning"}>
                 Пакет принимает Word, Excel, RTF и Excel с VBA. RTF выдаётся в DOCX, XLSM — в XLSX
                 без VBA.
             </p>
             <div
+                className={batchId ? "hidden" : undefined}
                 onDragOverCapture={(event) => {
                     if (event.dataTransfer.types.includes("Files")) {
                         event.preventDefault();
@@ -385,7 +396,8 @@ export function BatchWorkspace({
                                         await officeRequest(`batches/${batch.id}`, {
                                             method: "DELETE",
                                         });
-                                        await refresh();
+                                        if (onDeleted) onDeleted();
+                                        else await refresh();
                                     })
                                 }
                             >
@@ -405,7 +417,7 @@ export function BatchWorkspace({
                     </article>
                 );
             })}
-            <details>
+            <details className={batchId ? "hidden" : undefined}>
                 <summary>Продолжить сохранённую проверку</summary>
                 {documents.map((item) => (
                     <p key={item.id}>

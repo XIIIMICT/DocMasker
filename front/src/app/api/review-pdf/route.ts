@@ -4,6 +4,13 @@ import { passThrough, postToBackend } from "@/shared/api/proxy";
 
 export const dynamic = "force-dynamic";
 
+export async function GET(request: Request) {
+    return passThrough(
+        await postToBackend("/api/review-pdf", { method: "GET" }, "job-status", request.signal),
+        ["Cache-Control", "X-Request-ID"],
+    );
+}
+
 export async function POST(request: Request) {
     const contentType = request.headers.get("Content-Type");
     if (!contentType?.toLowerCase().startsWith("multipart/form-data")) {

@@ -164,5 +164,5 @@ Apply migration 0011 before enabling Office traffic. Verify cleanup on synthetic
 
 The `profiles` CI job uses `infra/profile-ci/compose.yaml` on native Linux
 x86_64. It builds the application and parser images, generates fixtures, checks
-all three profile routes with real containers, and records the recovery matrix
-and database lanes. See `docs/PROCESSING_PROFILES.ru.md` for the acceptance scope.
+all three profile routes with real containers, and runs the operator queue
+scenarios in Chromium against the same isolated stand. See `docs/PROCESSING_PROFILES.ru.md` for the acceptance scope.
