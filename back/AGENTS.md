@@ -141,3 +141,12 @@ policy on documents and PDF jobs, including batch children. See
 
 Use MAX_RETENTION_SECONDS for the absolute two-hour Office deadline, including batch parents. Never renew on read. See docs/OFFICE_STAGES.md.
 Validate every exact-original pair before returning a batch recovery archive. Errors identify only the safe entry index.
+
+## Unified queue removal
+
+`office/queue.py` owns queue-wide removal; never substitute a paginated UI list
+for the server snapshot. Preserve owner scope, pending cancellation and partial
+failure counts. `jobs/admission.py` serializes queue removal and PDF publication
+per owner on the shared spool; PDF derivatives must revalidate their parent
+inside that boundary. Runtime-role grants are explicit and fail closed for new
+tables; readiness must exercise jobs permissions rather than only `SELECT 1`.

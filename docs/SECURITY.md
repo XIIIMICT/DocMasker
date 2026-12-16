@@ -155,3 +155,17 @@ threat model, PP 1119 protection level, applicable FSTEC Order 21 measures,
 identity and administrator rules, retention/deletion/backups, incident handling,
 audit-log access, and whether certified cryptographic tools are required.
 No legal conclusion is inferred from this source audit.
+
+### Runtime database role
+
+API and workers use `docmasker_runtime`, without ownership, role memberships,
+SUPERUSER, CREATEDB, CREATEROLE, REPLICATION or BYPASSRLS. Its explicit grants are
+in `infra/postgres-runtime-grants.sql`; it cannot create schema objects, truncate
+jobs or read/write Alembic state. Readiness reads the jobs table with `LIMIT 0`
+so missing runtime permissions fail readiness. `docmasker_migrator` owns the six
+known application tables; provisioning credentials is an operator-only step.
+Apply `infra/postgres-app-roles.sql` only to the dedicated application database
+with the `app_database` psql variable, then run migrations and the explicit grant
+script as migrator. Reapply reviewed grants after each migration. Snapshot old
+ownership/ACLs and application configuration before changing production. Keep
+administrator/migrator credentials out of application container environments.

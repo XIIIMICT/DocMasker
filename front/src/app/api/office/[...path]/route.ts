@@ -5,7 +5,7 @@ async function proxy(request: Request, context: { params: Promise<{ path: string
     const { path } = await context.params;
     const route = path.join("/");
     if (
-        !/^(features|strict-text|protected-text-unmask|documents-overview|restore-original|restore-batch(?:-progress)?|documents(?:\/[a-f0-9-]{36}(?:\/(?:source|result|keys|archive|confirm|retry))?)?|batches(?:\/[a-f0-9-]{36}(?:\/(?:start|result|package))?)?)$/.test(
+        !/^(queue(?:\/pdf\/[a-f0-9-]{36})?|features|strict-text|protected-text-unmask|documents-overview|restore-original|restore-batch(?:-progress)?|documents(?:\/[a-f0-9-]{36}(?:\/(?:source|result|keys|archive|confirm|retry))?)?|batches(?:\/[a-f0-9-]{36}(?:\/(?:start|result|package))?)?)$/.test(
             route,
         )
     ) {

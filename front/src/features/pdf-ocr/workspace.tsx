@@ -1,7 +1,7 @@
 "use client";
 
-import { Card, Checkbox, Dropdown, Label, Tabs, TextArea } from "@heroui/react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Card, Checkbox, Dropdown, Label, Modal, Tabs, TextArea } from "@heroui/react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { profilesEnabled, type ProfileChoice } from "@/features/masking-profiles/model";
 import { ProfileScreen } from "@/features/masking-profiles/profile-screen";
@@ -22,10 +22,11 @@ import {
 } from "@/shared/ui/processing-progress";
 
 import {
-    drawnBox,
+    acceptPendingPdfCandidates,
     applyPdfDecision,
     canCoverCandidates,
     changePdfCandidate,
+    drawnBox,
     editCandidate,
     nextPdfConflict,
     overlappingCandidates,
@@ -84,9 +85,13 @@ async function checked(response: Response) {
 }
 
 async function fetchPdfReview(id: string, signal: AbortSignal): Promise<PdfReview> {
-    return (
-        await checked(await fetch(`/api/pdf-review/${id}`, { signal, cache: "no-store" }))
-    ).json();
+    const response = await checked(
+        await fetch(`/api/pdf-review/${id}`, { signal, cache: "no-store" }),
+    );
+    return {
+        ...(await response.json()),
+        rotationAvailable: response.headers.get("X-PDF-Page-Rotation") === "available",
+    };
 }
 
 export function PdfWorkspace({
@@ -96,6 +101,7 @@ export function PdfWorkspace({
     reviewJob,
     onChooseAnotherFile,
     officeEnabled = false,
+    batchEnabled = false,
     onOfficeReview,
     onSessionPdf,
 }: {
@@ -103,14 +109,15 @@ export function PdfWorkspace({
     processingProfile?: "basic" | "enhanced" | "strict";
     onChooseAnotherFile: () => void;
     officeEnabled?: boolean;
+    batchEnabled?: boolean;
     onOfficeReview?: (id: string) => void;
     onSessionPdf?: (pdf: CurrentPdf | null) => void;
 } & (
     | { file: File; reviewJob?: never }
-    | { file?: never; reviewJob: { job_id: string; filename: string } }
+    | { file?: never; reviewJob: { job_id: string; filename: string; current_job_id?: string } }
 )) {
     const filename = file?.name ?? reviewJob?.filename ?? "PDF";
-    const reviewJobId = reviewJob?.job_id;
+    const [reviewJobId] = useState(reviewJob?.current_job_id ?? reviewJob?.job_id);
     const profiles = useProfileSetup();
     const [selectedTypes, setSelectedTypes] = useState<string[] | undefined>(undefined);
     const [manualLabel, setManualLabel] = useState("person");
@@ -119,8 +126,14 @@ export function PdfWorkspace({
     const [candidates, setCandidates] = useState<PdfCandidate[]>([]);
     const [job, setJob] = useState<JobAccepted | null>(null);
     const [busy, setBusy] = useState(false);
+    const [rotationChoice, setRotationChoice] = useState<{
+        page: number;
+        angle: -90 | 90 | 180;
+    } | null>(null);
+    const [rotatingPage, setRotatingPage] = useState<number | null>(null);
     const [progress, setProgress] = useState<ProcessingSnapshot | null>(null);
     const [error, setError] = useState<string | null>(null);
+    const [bulkBlocked, setBulkBlocked] = useState(false);
     const [step, setStep] = useState("1");
     const [pageNumber, setPageNumber] = useState(1);
     const [selected, setSelected] = useState<string | null>(null);
@@ -134,11 +147,17 @@ export function PdfWorkspace({
     const [zoom, setZoom] = useState(100);
     const [result, setResult] = useState<Blob | null>(null);
     const [outputMode, setOutputMode] = useState<"irreversible" | "reversible">("irreversible");
+    const selectedOutputMode = useMemo(() => new Set([outputMode]), [outputMode]);
+    const [sessionJobIds, setSessionJobIds] = useState<string[]>([]);
+    const removePdf = useRef(onChooseAnotherFile);
+    useEffect(() => { removePdf.current = onChooseAnotherFile; }, [onChooseAnotherFile]);
     const [resultJob, setResultJob] = useState<JobAccepted | null>(null);
     const [resultUrl, setResultUrl] = useState<string | null>(null);
     const currentPdf = useMemo<CurrentPdf>(
         () => ({
             filename,
+            jobIds: sessionJobIds,
+            remove: () => removePdf.current(),
             status: result ? "confirmed" : busy ? "processing" : error ? "error" : "ready",
             previewUrl: resultUrl ?? undefined,
             open: () => setStep(result ? "3" : review ? "2" : "1"),
@@ -162,30 +181,47 @@ export function PdfWorkspace({
                       )
                 : undefined,
         }),
-        [filename, result, resultUrl, busy, error, review, resultJob, processingProfile],
+        [filename, sessionJobIds, result, resultUrl, busy, error, review, resultJob, processingProfile],
     );
     useEffect(() => {
         onSessionPdf?.(currentPdf);
     }, [currentPdf, onSessionPdf]);
     useEffect(() => () => onSessionPdf?.(null), [onSessionPdf]);
-    const [imageReady, setImageReady] = useState(false);
+    const [loadedPages, setLoadedPages] = useState<Set<number>>(() => new Set());
     const [acceptedExpanded, setAcceptedExpanded] = useState(false);
     const controller = useRef<AbortController | null>(null);
     const currentJob = useRef<JobAccepted | null>(null);
     const origin = useRef<[number, number] | null>(null);
     const viewport = useRef<HTMLDivElement | null>(null);
-    const warningRegion = useRef<SVGRectElement | null>(null);
+    const programmaticScroll = useRef(false);
+    const scanPosition = useRef({ top: 0, left: 0 });
+    const mountScan = useCallback((container: HTMLDivElement | null) => {
+        viewport.current = container;
+        if (!container) return;
+        const { top, left } = scanPosition.current;
+        if (top || left) {
+            programmaticScroll.current = true;
+            container.scrollTo({ top, left, behavior: "instant" });
+        }
+    }, []);
+    const pendingRegion = useRef<
+        ({ page: number } & ({ ids: readonly string[] } | { warning: number })) | null
+    >(null);
     const cardList = useRef<HTMLDivElement | null>(null);
     const [navigationEpoch, setNavigationEpoch] = useState(0);
     const page = review?.pages[pageNumber - 1];
     const warningRegions = page?.ocr_warning_regions ?? [];
+    const imageReady = loadedPages.has(pageNumber);
     const activeWarning = selectedWarning?.page === pageNumber ? selectedWarning.index : null;
     const nextWarning =
         activeWarning === null ? 0 : (activeWarning + 1) % (warningRegions.length || 1);
     const pending = candidates.filter((c) => c.decision === "pending").length;
     const unreviewedPages =
-        review?.pages.filter((p) => p.ocr_status !== "ready" && !manualPages.includes(p.page)) ??
-        [];
+        review?.pages.filter(
+            (p) =>
+                (p.ocr_status !== "ready" || p.manual_review_required) &&
+                !manualPages.includes(p.page),
+        ) ?? [];
     const unreviewed = unreviewedPages.length;
     const nextUnchecked = unreviewedPages.find((p) => p.page > pageNumber) ?? unreviewedPages[0];
     const canExport = !!review && !busy && !pending && !unreviewed;
@@ -214,6 +250,8 @@ export function PdfWorkspace({
         if (currentJob.current) void cancelJob(currentJob.current);
         currentJob.current = null;
         setBusy(false);
+        setRotationChoice(null);
+        setRotatingPage(null);
         setReview(null);
         setCandidates([]);
         setFocusedConflict(null);
@@ -221,6 +259,12 @@ export function PdfWorkspace({
         setSelectedWarning(null);
         setResult(null);
         setResultJob(null);
+        setSessionJobIds([]);
+        setLoadedPages(new Set());
+        pendingRegion.current = null;
+        programmaticScroll.current = false;
+        scanPosition.current = { top: 0, left: 0 };
+        setBulkBlocked(false);
         setJob(null);
         setError(null);
         setStep("1");
@@ -234,6 +278,7 @@ export function PdfWorkspace({
         void fetchPdfReview(reviewJobId, request.signal)
             .then((data) => {
                 if (request.signal.aborted) return;
+                setSessionJobIds((previous) => [...new Set([...previous, reviewJobId])]);
                 setJob({
                     job_id: reviewJobId,
                     status: "succeeded",
@@ -244,8 +289,10 @@ export function PdfWorkspace({
                 const proposals = data.pages.flatMap((page) => page.candidates);
                 setCandidates(proposals);
                 setFocusedConflict(null);
-                setSelected(proposals[0]?.id ?? null);
-                setPageNumber(proposals[0]?.page ?? 1);
+                const first = proposals.find((item) => item.decision === "pending");
+                pendingRegion.current = first ? { page: first.page, ids: [first.id] } : null;
+                setSelected(first?.id ?? null);
+                setPageNumber(first?.page ?? 1);
                 setStep("2");
             })
             .catch((cause) => {
@@ -267,22 +314,18 @@ export function PdfWorkspace({
         return () => URL.revokeObjectURL(url);
     }, [result]);
     useEffect(() => {
-        setImageReady(false);
-    }, [job?.job_id, pageNumber]);
-    useEffect(() => {
         const container = viewport.current;
-        if (!imageReady || !container) return;
-        const ids = focusedConflict ?? (selected ? [selected] : []);
+        const target = pendingRegion.current;
+        if (!container || !target || !loadedPages.has(target.page)) return;
+        const sheet = container.querySelector(`[data-pdf-page="${target.page}"]`);
         const markers =
-            activeWarning !== null
-                ? [warningRegion.current]
-                : ids.map((id) => container.querySelector(`#${CSS.escape(`pdf-region-${id}`)}`));
-        if (markers.length === 0 || markers.some((marker) => !marker)) return;
-        if (
-            (activeWarning !== null || focusedConflict) &&
-            window.matchMedia("(width < 64rem)").matches
-        ) {
-            container.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+            "ids" in target
+                ? target.ids.map((id) => sheet?.querySelector(`#${CSS.escape(`pdf-region-${id}`)}`))
+                : [sheet?.querySelector(`[data-warning-index="${target.warning}"]`)];
+        if (markers.some((marker) => !marker)) return;
+        pendingRegion.current = null;
+        if (window.matchMedia("(width < 64rem)").matches) {
+            container.scrollIntoView({ block: "nearest", inline: "nearest" });
         }
         const surface = container.getBoundingClientRect();
         const bounds = markers.flatMap((marker) =>
@@ -296,14 +339,69 @@ export function PdfWorkspace({
             (Math.min(...bounds.map((rect) => rect.left)) +
                 Math.max(...bounds.map((rect) => rect.right))) /
             2;
-        container.scrollTo({
-            top: container.scrollTop + centerY - surface.top - surface.height / 2,
-            left: container.scrollLeft + centerX - surface.left - surface.width / 2,
-            behavior: "instant",
-        });
-    }, [activeWarning, focusedConflict, imageReady, selected, pageNumber, navigationEpoch, zoom]);
+        const top = Math.max(
+            0,
+            Math.min(
+                container.scrollTop + centerY - surface.top - surface.height / 2,
+                container.scrollHeight - container.clientHeight,
+            ),
+        );
+        const left = Math.max(
+            0,
+            Math.min(
+                container.scrollLeft + centerX - surface.left - surface.width / 2,
+                container.scrollWidth - container.clientWidth,
+            ),
+        );
+        if (top !== container.scrollTop || left !== container.scrollLeft) {
+            programmaticScroll.current = true;
+            container.scrollTo({ top, left, behavior: "instant" });
+        }
+    }, [loadedPages, pageNumber, navigationEpoch, zoom]);
+
+    function goToPage(number: number) {
+        pendingRegion.current = null;
+        setFocusedConflict(null);
+        const container = viewport.current;
+        const sheet = container?.querySelector(`[data-pdf-page="${number}"]`);
+        if (container && sheet) {
+            const offset =
+                sheet.getBoundingClientRect().top - container.getBoundingClientRect().top;
+            const top = Math.max(
+                0,
+                Math.min(
+                    container.scrollTop + offset,
+                    container.scrollHeight - container.clientHeight,
+                ),
+            );
+            if (top !== container.scrollTop) {
+                programmaticScroll.current = true;
+                container.scrollTo({ top, behavior: "instant" });
+            }
+        }
+        setPageNumber(number);
+        setDrawing(null);
+        setDraft(null);
+    }
+
+    function onScanScroll(event: React.UIEvent<HTMLDivElement>) {
+        const container = event.currentTarget;
+        scanPosition.current = { top: container.scrollTop, left: container.scrollLeft };
+        if (programmaticScroll.current) {
+            programmaticScroll.current = false;
+            return;
+        }
+        if (drawing || pendingRegion.current) return;
+        const bounds = container.getBoundingClientRect();
+        const midpoint = bounds.top + bounds.height / 2;
+        const current = Array.from(container.querySelectorAll<HTMLElement>("[data-pdf-page]")).find(
+            (sheet) => sheet.getBoundingClientRect().bottom >= midpoint,
+        );
+        if (current?.dataset.pdfPage) setPageNumber(Number(current.dataset.pdfPage));
+    }
 
     function update(items: PdfCandidate[]) {
+        setBulkBlocked(false);
         setFocusedConflict(null);
         setCandidates(items);
         setResult(null);
@@ -311,13 +409,13 @@ export function PdfWorkspace({
         setError(null);
     }
     function select(item: PdfCandidate, conflictIds?: readonly [string, string]) {
-        setPageNumber(item.page);
+        goToPage(item.page);
+        pendingRegion.current = { page: item.page, ids: conflictIds ?? [item.id] };
         setFocusedConflict(conflictIds ?? null);
         setSelected(item.id);
         setSelectedWarning(null);
         setNavigationEpoch((n) => n + 1);
         setDrawing(null);
-        setDraft(null);
     }
 
     function showNextConflict() {
@@ -333,6 +431,7 @@ export function PdfWorkspace({
     function showNextWarning() {
         setFocusedConflict(null);
         setSelected(null);
+        pendingRegion.current = { page: pageNumber, warning: nextWarning };
         setSelectedWarning({ page: pageNumber, index: nextWarning });
         setDrawing(null);
         setDraft(null);
@@ -347,6 +446,10 @@ export function PdfWorkspace({
         controller.current = request;
         setBusy(true);
         setReview(null);
+        setLoadedPages(new Set());
+        pendingRegion.current = null;
+        programmaticScroll.current = false;
+        scanPosition.current = { top: 0, left: 0 };
         update([]);
         setManualPages([]);
         setProgress(null);
@@ -371,6 +474,7 @@ export function PdfWorkspace({
                 return;
             }
             setJob(accepted);
+            setSessionJobIds((previous) => [...new Set([...previous, accepted.job_id])]);
             currentJob.current = accepted;
             await waitForJobCompletion(accepted, request.signal, (status) => setProgress(status));
             const data = await fetchPdfReview(accepted.job_id, request.signal);
@@ -407,6 +511,15 @@ export function PdfWorkspace({
         else setSelected(null);
         cardList.current?.scrollTo({ top: 0 });
     }
+    function acceptAll() {
+        const updated = acceptPendingPdfCandidates(candidates);
+        const firstPending = updated.find((item) => item.decision === "pending");
+        update(updated);
+        setBulkBlocked(firstPending !== undefined);
+        if (firstPending) select(firstPending);
+        else setSelected(null);
+        cardList.current?.scrollTo({ top: 0 });
+    }
     function resizeCandidate(item: PdfCandidate, box: Box) {
         const source = review?.pages.find((p) => p.page === item.page);
         update(
@@ -416,6 +529,55 @@ export function PdfWorkspace({
             }),
         );
     }
+    async function applyRotation() {
+        if (!rotationChoice || !review || !job || busy) return;
+        const { page: number, angle } = rotationChoice;
+        const request = new AbortController();
+        controller.current = request;
+        setRotationChoice(null);
+        setRotatingPage(number);
+        setBusy(true);
+        setProgress(null);
+        setError(null);
+        try {
+            const response = await checked(
+                await fetch(`/api/pdf-review/${job.job_id}/rotate`, {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    signal: request.signal,
+                    body: JSON.stringify({ page: number, angle, analysis_id: review.analysis_id }),
+                }),
+            );
+            const accepted = (await response.json()) as JobAccepted;
+            if (request.signal.aborted) {
+                void cancelJob(accepted);
+                return;
+            }
+            currentJob.current = accepted;
+            await waitForJobCompletion(accepted, request.signal, setProgress);
+            const data = await fetchPdfReview(accepted.job_id, request.signal);
+            if (request.signal.aborted) return;
+            const proposals = data.pages[number - 1].candidates;
+            goToPage(number);
+            setLoadedPages((loaded) => new Set([...loaded].filter((page) => page !== number)));
+            setJob(accepted);
+            setReview(data);
+            update([...candidates.filter((item) => item.page !== number), ...proposals]);
+            setManualPages((pages) => pages.filter((page) => page !== number));
+            setSelectedWarning(null);
+            if (proposals[0]) select(proposals[0]);
+            else setSelected(null);
+        } catch {
+            if (!request.signal.aborted)
+                setError("Не удалось повернуть и распознать страницу. Текущая рецензия сохранена.");
+        } finally {
+            if (!request.signal.aborted) {
+                setRotatingPage(null);
+                setBusy(false);
+            }
+        }
+    }
+
     async function generate() {
         if (!review || !job || !canExport) return;
         controller.current?.abort();
@@ -463,6 +625,7 @@ export function PdfWorkspace({
                 ).blob();
                 if (request.signal.aborted) return;
                 setResultJob(accepted);
+                setSessionJobIds((previous) => [...new Set([...previous, accepted.job_id])]);
             } else {
                 pdf = await response.blob();
                 setResultJob(null);
@@ -533,32 +696,36 @@ export function PdfWorkspace({
 
     return (
         <div className="flex min-h-0 min-w-0 flex-1 flex-col gap-3" data-testid="pdf-workspace">
-            {busy || review || error ? (
+            {busy || ((review || error) && step !== "2") ? (
                 <ProcessingProgress
                     stages={scanStages}
                     step={
-                        result
-                            ? 4
-                            : review
-                              ? busy || error
-                                  ? 3
-                                  : 2
-                              : progress?.phase === "detection" || progress?.phase === "archive"
-                                ? 1
-                                : 0
+                        rotatingPage !== null
+                            ? 1
+                            : result
+                              ? 4
+                              : review
+                                ? busy || error
+                                    ? 3
+                                    : 2
+                                : progress?.phase === "detection" || progress?.phase === "archive"
+                                  ? 1
+                                  : 0
                     }
                     label={
-                        result
-                            ? "Готово к скачиванию"
-                            : error && !busy
-                              ? "Обработка остановлена"
-                              : review
-                                ? busy
-                                    ? "Формируем PDF"
-                                    : `Осталось решений: ${pending} · Страниц на проверке: ${unreviewed}`
-                                : progress?.phase === "detection"
-                                  ? "Распознаём страницы"
-                                  : "Проверяем PDF"
+                        rotatingPage !== null
+                            ? `Поворачиваем и распознаём страницу ${rotatingPage}`
+                            : result
+                              ? "Готово к скачиванию"
+                              : error && !busy
+                                ? "Обработка остановлена"
+                                : review
+                                  ? busy
+                                      ? "Формируем PDF"
+                                      : `Осталось решений: ${pending} · Страниц на проверке: ${unreviewed}`
+                                  : progress?.phase === "detection"
+                                    ? "Распознаём страницы"
+                                    : "Проверяем PDF"
                     }
                     value={progress?.progress || undefined}
                     working={busy}
@@ -567,6 +734,38 @@ export function PdfWorkspace({
                     }
                 />
             ) : null}
+            <Modal
+                isOpen={rotationChoice !== null}
+                onOpenChange={(open) => {
+                    if (!open) setRotationChoice(null);
+                }}
+            >
+                <Modal.Backdrop>
+                    <Modal.Container>
+                        <Modal.Dialog>
+                            <Modal.Header>
+                                <Modal.Heading>
+                                    Повернуть страницу {rotationChoice?.page}?
+                                </Modal.Heading>
+                            </Modal.Header>
+                            <Modal.Body>
+                                <p>
+                                    Распознавание и отметки этой страницы обновятся. Решения по
+                                    остальным страницам сохранятся.
+                                </p>
+                            </Modal.Body>
+                            <Modal.Footer>
+                                <Button variant="tertiary" slot="close">
+                                    Отмена
+                                </Button>
+                                <Button onPress={() => void applyRotation()}>
+                                    Повернуть и распознать
+                                </Button>
+                            </Modal.Footer>
+                        </Modal.Dialog>
+                    </Modal.Container>
+                </Modal.Backdrop>
+            </Modal>
             {file && profilesEnabled ? (
                 <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 px-3">
                     <span className="text-muted text-sm">
@@ -713,22 +912,19 @@ export function PdfWorkspace({
                         ),
                     }}
                     officeEnabled={officeEnabled}
+                    batchEnabled={batchEnabled}
                     onBack={onChooseAnotherFile}
                     onReview={onOfficeReview ?? (() => {})}
                 />
             ) : page && review && job ? (
-                <div className="grid min-h-0 flex-1 gap-3 overflow-auto lg:grid-cols-[minmax(0,2fr)_minmax(20rem,1fr)] lg:overflow-hidden">
+                <div className="grid min-h-0 flex-1 gap-3 overflow-auto lg:grid-cols-[minmax(0,2fr)_minmax(20rem,1fr)] lg:grid-rows-[minmax(0,1fr)] lg:overflow-hidden">
                     <Card className="flex min-h-0 min-w-0 flex-col p-3">
                         <div className="flex flex-wrap items-center gap-2 pb-3">
                             <Button
                                 size="sm"
                                 variant="tertiary"
                                 isDisabled={pageNumber === 1}
-                                onPress={() => {
-                                    setPageNumber((n) => n - 1);
-                                    setFocusedConflict(null);
-                                    setDrawing(null);
-                                }}
+                                onPress={() => goToPage(pageNumber - 1)}
                             >
                                 Предыдущая
                             </Button>
@@ -739,11 +935,7 @@ export function PdfWorkspace({
                                 size="sm"
                                 variant="tertiary"
                                 isDisabled={pageNumber === review.pages.length}
-                                onPress={() => {
-                                    setPageNumber((n) => n + 1);
-                                    setFocusedConflict(null);
-                                    setDrawing(null);
-                                }}
+                                onPress={() => goToPage(pageNumber + 1)}
                             >
                                 Следующая
                             </Button>
@@ -764,6 +956,31 @@ export function PdfWorkspace({
                             >
                                 +
                             </Button>
+                            {review.rotationAvailable ? (
+                                <Dropdown>
+                                    <Button
+                                        size="sm"
+                                        variant="tertiary"
+                                        isDisabled={busy || !imageReady}
+                                    >
+                                        Повернуть страницу
+                                    </Button>
+                                    <Dropdown.Popover>
+                                        <Dropdown.Menu
+                                            aria-label="Поворот страницы PDF"
+                                            onAction={(key) => {
+                                                const angle = Number(key);
+                                                if (angle === -90 || angle === 90 || angle === 180)
+                                                    setRotationChoice({ page: pageNumber, angle });
+                                            }}
+                                        >
+                                            <Dropdown.Item id="-90">90° влево</Dropdown.Item>
+                                            <Dropdown.Item id="90">90° вправо</Dropdown.Item>
+                                            <Dropdown.Item id="180">180°</Dropdown.Item>
+                                        </Dropdown.Menu>
+                                    </Dropdown.Popover>
+                                </Dropdown>
+                            ) : null}
                         </div>
                         <div className="flex flex-wrap gap-2 pb-3">
                             <TypeMenu
@@ -830,206 +1047,307 @@ export function PdfWorkspace({
                                         Проверьте страницу вручную, добавьте нужные маски.
                                     </p>
                                 )}
-                                <Checkbox
-                                    isSelected={manualPages.includes(pageNumber)}
-                                    onChange={(value) => {
-                                        setManualPages((p) =>
-                                            value
-                                                ? [...p, pageNumber]
-                                                : p.filter((n) => n !== pageNumber),
-                                        );
-                                        setResult(null);
-                                    }}
-                                >
-                                    <Checkbox.Content>
-                                        <Checkbox.Control>
-                                            <Checkbox.Indicator />
-                                        </Checkbox.Control>
-                                        Ручная проверка страницы завершена
-                                    </Checkbox.Content>
-                                </Checkbox>
                             </div>
                         ) : null}
                         <div
-                            className="bg-default min-h-[50vh] flex-1 overflow-auto"
+                            className="bg-default min-h-[45vh] flex-1 overflow-auto max-lg:max-h-[65dvh] lg:min-h-0 lg:overscroll-contain"
+                            role="region"
+                            aria-label="Скан PDF"
+                            tabIndex={0}
                             data-testid="pdf-scroll"
-                            ref={viewport}
+                            ref={mountScan}
+                            onScroll={onScanScroll}
                         >
-                            <div
-                                className="relative"
-                                style={{
-                                    width: `${zoom}%`,
-                                    minWidth: "18rem",
-                                    aspectRatio: `${page.width}/${page.height}`,
-                                }}
-                            >
-                                {/* Canonical pixels are identical to the export source; CSS zoom never changes their coordinates. */}
-                                <img
-                                    src={`/api/pdf-review/${job.job_id}/pages/${pageNumber}`}
-                                    alt={`Скан страницы ${pageNumber}`}
-                                    className="absolute inset-0 h-full w-full"
-                                    onLoad={() => setImageReady(true)}
-                                    onError={() => {
-                                        setImageReady(false);
-                                        setError(
-                                            "Не удалось загрузить страницу. Повторите анализ.",
-                                        );
-                                    }}
-                                />
-                                <svg
-                                    role="group"
-                                    aria-label={`Области страницы ${pageNumber}`}
-                                    className="absolute inset-0 h-full w-full"
-                                    style={{
-                                        touchAction: drawing ? "none" : "auto",
-                                        cursor: drawing ? "crosshair" : "default",
-                                    }}
-                                    viewBox={`0 0 ${page.width} ${page.height}`}
-                                    onPointerDown={(event) => {
-                                        if (!drawing) return;
-                                        event.currentTarget.setPointerCapture(event.pointerId);
-                                        origin.current = pointInRaster(
-                                            event.clientX,
-                                            event.clientY,
-                                            event.currentTarget.getBoundingClientRect(),
-                                            page,
-                                        );
-                                    }}
-                                    onPointerMove={(event) => {
-                                        if (origin.current && drawing)
-                                            setDraft(
-                                                drawnBox(
-                                                    origin.current,
-                                                    pointInRaster(
-                                                        event.clientX,
-                                                        event.clientY,
-                                                        event.currentTarget.getBoundingClientRect(),
-                                                        page,
-                                                    ),
-                                                ),
-                                            );
-                                    }}
-                                    onPointerUp={finishDraw}
-                                    onPointerCancel={() => {
-                                        origin.current = null;
-                                        setDraft(null);
-                                    }}
-                                >
-                                    <g pointerEvents="none" aria-hidden="true">
-                                        {warningRegions.map(([x1, y1, x2, y2], index) => (
-                                            <rect
-                                                key={index}
-                                                ref={index === activeWarning ? warningRegion : null}
-                                                data-testid="pdf-ocr-warning-region"
-                                                data-active={index === activeWarning}
-                                                x={x1}
-                                                y={y1}
-                                                width={x2 - x1}
-                                                height={y2 - y1}
-                                                fill="var(--warning)"
-                                                fillOpacity={index === activeWarning ? 0.24 : 0.05}
-                                                stroke="var(--warning)"
-                                                strokeWidth={index === activeWarning ? 3 : 2}
-                                                strokeDasharray="6 4"
-                                                vectorEffect="non-scaling-stroke"
-                                            />
-                                        ))}
-                                    </g>
-                                    {activeCandidates
-                                        .filter((c) => c.page === pageNumber)
-                                        .map((c) => (
-                                            <g
-                                                key={c.id}
-                                                id={`pdf-region-${c.id}`}
-                                                className="pdf-review__region"
-                                                role="button"
-                                                tabIndex={0}
-                                                aria-label={`Область ${c.text}`}
-                                                aria-pressed={selected === c.id}
-                                                data-pdf-conflict={
-                                                    focusedConflict?.includes(c.id) || undefined
-                                                }
-                                                onClick={() => {
-                                                    if (!drawing) select(c);
-                                                }}
-                                                onKeyDown={(event) => {
-                                                    if (
-                                                        event.key === "Enter" ||
-                                                        event.key === " "
-                                                    ) {
-                                                        event.preventDefault();
-                                                        select(c);
+                            {review.pages.map((sheet) => {
+                                const nearby = Math.abs(sheet.page - pageNumber) <= 1;
+                                const drawHere = drawing && sheet.page === pageNumber;
+                                return (
+                                    <div
+                                        key={sheet.page}
+                                        data-pdf-page={sheet.page}
+                                        className="relative mb-3 last:mb-0"
+                                        style={{
+                                            width: `${zoom}%`,
+                                            minWidth: "18rem",
+                                            aspectRatio: `${sheet.width}/${sheet.height}`,
+                                        }}
+                                    >
+                                        {nearby ? (
+                                            <>
+                                                {/* Canonical pixels are identical to the export source; CSS zoom never changes their coordinates. */}
+                                                <img
+                                                    key={job.job_id}
+                                                    src={`/api/pdf-review/${job.job_id}/pages/${sheet.page}`}
+                                                    alt={`Скан страницы ${sheet.page}`}
+                                                    className={`absolute inset-0 h-full w-full ${loadedPages.has(sheet.page) ? "" : "invisible"}`}
+                                                    onLoad={() =>
+                                                        setLoadedPages((loaded) =>
+                                                            loaded.has(sheet.page)
+                                                                ? loaded
+                                                                : new Set([...loaded, sheet.page]),
+                                                        )
                                                     }
-                                                }}
-                                            >
-                                                {c.regions.map((b, i) => (
-                                                    <rect
-                                                        key={i}
-                                                        x={b[0]}
-                                                        y={b[1]}
-                                                        width={b[2] - b[0]}
-                                                        height={b[3] - b[1]}
-                                                        fill={
-                                                            focusedConflict?.includes(c.id)
-                                                                ? "var(--warning)"
-                                                                : selected === c.id
-                                                                  ? "var(--accent)"
-                                                                  : "transparent"
+                                                    onError={() => {
+                                                        if (
+                                                            pendingRegion.current?.page ===
+                                                            sheet.page
+                                                        ) {
+                                                            pendingRegion.current = null;
                                                         }
-                                                        fillOpacity={
-                                                            focusedConflict?.includes(c.id) ||
-                                                            selected === c.id
-                                                                ? 0.14
-                                                                : 0
-                                                        }
-                                                        stroke={
-                                                            focusedConflict?.includes(c.id)
-                                                                ? "var(--warning)"
-                                                                : c.decision === "accepted"
-                                                                  ? "var(--success)"
-                                                                  : c.decision === "rejected"
-                                                                    ? "var(--muted)"
-                                                                    : "var(--accent)"
-                                                        }
-                                                        strokeWidth={
-                                                            focusedConflict?.includes(c.id) ||
-                                                            selected === c.id
-                                                                ? 3
-                                                                : 1
-                                                        }
-                                                        strokeDasharray={
-                                                            focusedConflict?.[1] === c.id
-                                                                ? "6 4"
-                                                                : undefined
-                                                        }
-                                                        vectorEffect="non-scaling-stroke"
-                                                    />
-                                                ))}
-                                            </g>
-                                        ))}
-                                    {draft ? (
-                                        <rect
-                                            x={draft[0]}
-                                            y={draft[1]}
-                                            width={draft[2] - draft[0]}
-                                            height={draft[3] - draft[1]}
-                                            fill="none"
-                                            stroke="var(--accent)"
-                                            strokeWidth={3}
-                                            vectorEffect="non-scaling-stroke"
-                                        />
-                                    ) : null}
-                                </svg>
-                            </div>
+                                                        setLoadedPages(
+                                                            (loaded) =>
+                                                                new Set(
+                                                                    [...loaded].filter(
+                                                                        (n) => n !== sheet.page,
+                                                                    ),
+                                                                ),
+                                                        );
+                                                        setError(
+                                                            "Не удалось загрузить страницу. Откройте рецензию заново.",
+                                                        );
+                                                    }}
+                                                />
+                                                <svg
+                                                    role="group"
+                                                    aria-label={`Области страницы ${sheet.page}`}
+                                                    className={`absolute inset-0 h-full w-full ${loadedPages.has(sheet.page) ? "" : "invisible"}`}
+                                                    style={{
+                                                        touchAction: drawHere ? "none" : "auto",
+                                                        cursor: drawHere ? "crosshair" : "default",
+                                                    }}
+                                                    viewBox={`0 0 ${sheet.width} ${sheet.height}`}
+                                                    onPointerDown={(event) => {
+                                                        if (
+                                                            !drawHere ||
+                                                            !loadedPages.has(sheet.page)
+                                                        )
+                                                            return;
+                                                        event.currentTarget.setPointerCapture(
+                                                            event.pointerId,
+                                                        );
+                                                        origin.current = pointInRaster(
+                                                            event.clientX,
+                                                            event.clientY,
+                                                            event.currentTarget.getBoundingClientRect(),
+                                                            sheet,
+                                                        );
+                                                    }}
+                                                    onPointerMove={(event) => {
+                                                        if (origin.current && drawHere)
+                                                            setDraft(
+                                                                drawnBox(
+                                                                    origin.current,
+                                                                    pointInRaster(
+                                                                        event.clientX,
+                                                                        event.clientY,
+                                                                        event.currentTarget.getBoundingClientRect(),
+                                                                        sheet,
+                                                                    ),
+                                                                ),
+                                                            );
+                                                    }}
+                                                    onPointerUp={drawHere ? finishDraw : undefined}
+                                                    onPointerCancel={() => {
+                                                        origin.current = null;
+                                                        setDraft(null);
+                                                    }}
+                                                >
+                                                    <g pointerEvents="none" aria-hidden="true">
+                                                        {(sheet.ocr_warning_regions ?? []).map(
+                                                            ([x1, y1, x2, y2], index) => (
+                                                                <rect
+                                                                    key={index}
+                                                                    data-warning-index={index}
+                                                                    data-testid="pdf-ocr-warning-region"
+                                                                    data-active={
+                                                                        sheet.page === pageNumber &&
+                                                                        index === activeWarning
+                                                                    }
+                                                                    x={x1}
+                                                                    y={y1}
+                                                                    width={x2 - x1}
+                                                                    height={y2 - y1}
+                                                                    fill="var(--warning)"
+                                                                    fillOpacity={
+                                                                        sheet.page === pageNumber &&
+                                                                        index === activeWarning
+                                                                            ? 0.24
+                                                                            : 0.05
+                                                                    }
+                                                                    stroke="var(--warning)"
+                                                                    strokeWidth={
+                                                                        sheet.page === pageNumber &&
+                                                                        index === activeWarning
+                                                                            ? 3
+                                                                            : 2
+                                                                    }
+                                                                    strokeDasharray="6 4"
+                                                                    vectorEffect="non-scaling-stroke"
+                                                                />
+                                                            ),
+                                                        )}
+                                                    </g>
+                                                    {activeCandidates
+                                                        .filter((c) => c.page === sheet.page)
+                                                        .map((c) => (
+                                                            <g
+                                                                key={c.id}
+                                                                id={`pdf-region-${c.id}`}
+                                                                className="pdf-review__region"
+                                                                role="button"
+                                                                tabIndex={0}
+                                                                aria-label={`Область ${c.text}`}
+                                                                aria-pressed={selected === c.id}
+                                                                data-pdf-conflict={
+                                                                    focusedConflict?.includes(
+                                                                        c.id,
+                                                                    ) || undefined
+                                                                }
+                                                                onClick={() => {
+                                                                    if (!drawHere) select(c);
+                                                                }}
+                                                                onKeyDown={(event) => {
+                                                                    if (
+                                                                        event.key === "Enter" ||
+                                                                        event.key === " "
+                                                                    ) {
+                                                                        event.preventDefault();
+                                                                        select(c);
+                                                                    }
+                                                                }}
+                                                            >
+                                                                {c.regions.map((b, i) => (
+                                                                    <rect
+                                                                        key={i}
+                                                                        x={b[0]}
+                                                                        y={b[1]}
+                                                                        width={b[2] - b[0]}
+                                                                        height={b[3] - b[1]}
+                                                                        fill={
+                                                                            focusedConflict?.includes(
+                                                                                c.id,
+                                                                            )
+                                                                                ? "var(--warning)"
+                                                                                : selected === c.id
+                                                                                  ? "var(--accent)"
+                                                                                  : "transparent"
+                                                                        }
+                                                                        fillOpacity={
+                                                                            focusedConflict?.includes(
+                                                                                c.id,
+                                                                            ) || selected === c.id
+                                                                                ? 0.14
+                                                                                : 0
+                                                                        }
+                                                                        stroke={
+                                                                            focusedConflict?.includes(
+                                                                                c.id,
+                                                                            )
+                                                                                ? "var(--warning)"
+                                                                                : c.decision ===
+                                                                                    "accepted"
+                                                                                  ? "var(--success)"
+                                                                                  : c.decision ===
+                                                                                      "rejected"
+                                                                                    ? "var(--muted)"
+                                                                                    : "var(--accent)"
+                                                                        }
+                                                                        strokeWidth={
+                                                                            focusedConflict?.includes(
+                                                                                c.id,
+                                                                            ) || selected === c.id
+                                                                                ? 3
+                                                                                : 1
+                                                                        }
+                                                                        strokeDasharray={
+                                                                            focusedConflict?.[1] ===
+                                                                            c.id
+                                                                                ? "6 4"
+                                                                                : undefined
+                                                                        }
+                                                                        vectorEffect="non-scaling-stroke"
+                                                                    />
+                                                                ))}
+                                                            </g>
+                                                        ))}
+                                                    {draft && drawHere ? (
+                                                        <rect
+                                                            x={draft[0]}
+                                                            y={draft[1]}
+                                                            width={draft[2] - draft[0]}
+                                                            height={draft[3] - draft[1]}
+                                                            fill="none"
+                                                            stroke="var(--accent)"
+                                                            strokeWidth={3}
+                                                            vectorEffect="non-scaling-stroke"
+                                                        />
+                                                    ) : null}
+                                                </svg>
+                                            </>
+                                        ) : null}
+                                    </div>
+                                );
+                            })}
                         </div>
                         {!imageReady ? <p role="status">Готовим предпросмотр…</p> : null}
                     </Card>
-                    <Card className="flex min-h-0 min-w-0 flex-col">
-                        <Card.Header>
-                            <Card.Title>Проверка данных PDF</Card.Title>
-                            <Card.Description>
-                                Областей: {activeCandidates.length} · На проверке: {pending}. OCR —
-                                предложение, решение принимаете вы.
+                    <Card className="flex min-h-0 min-w-0 flex-col gap-2 p-2 max-lg:h-[min(42rem,85dvh)]">
+                        <Card.Header className="shrink-0 gap-1 px-1 py-0">
+                            <div className="flex flex-wrap items-center justify-between gap-1">
+                                <Card.Title>Проверка данных PDF</Card.Title>
+                                <Dropdown>
+                                    <Button
+                                        size="sm"
+                                        variant="tertiary"
+                                        isDisabled={busy}
+                                        aria-label="Способ сохранения PDF"
+                                    >
+                                        {outputMode === "irreversible" ? "Без ключей" : "С ключами"}
+                                    </Button>
+                                    <Dropdown.Popover>
+                                        <Dropdown.Menu
+                                            aria-label="Способ сохранения PDF"
+                                            selectionMode="single"
+                                            selectedKeys={selectedOutputMode}
+                                            disallowEmptySelection
+                                            onSelectionChange={(keys) => {
+                                                if (keys === "all") return;
+                                                const next = [...keys][0];
+                                                if (
+                                                    next !== "irreversible" &&
+                                                    next !== "reversible"
+                                                )
+                                                    return;
+                                                if (next === outputMode) return;
+                                                setOutputMode(next);
+                                                setResult(null);
+                                                setResultJob(null);
+                                            }}
+                                        >
+                                            <Dropdown.Item
+                                                id="irreversible"
+                                                textValue="Необратимый PDF"
+                                            >
+                                                Необратимый PDF
+                                                <Dropdown.ItemIndicator />
+                                            </Dropdown.Item>
+                                            <Dropdown.Item
+                                                id="reversible"
+                                                textValue="PDF с ключами восстановления"
+                                                aria-label="PDF с ключами восстановления"
+                                            >
+                                                <span>PDF с ключами восстановления</span>
+                                                <span className="text-muted block text-xs">
+                                                    YAML содержит скрытые изображения.
+                                                </span>
+                                                <Dropdown.ItemIndicator />
+                                            </Dropdown.Item>
+                                        </Dropdown.Menu>
+                                    </Dropdown.Popover>
+                                </Dropdown>
+                            </div>
+                            <Card.Description className={acceptedCount > 0 ? "sr-only" : undefined}>
+                                Областей: {activeCandidates.length}
                             </Card.Description>
                             <span className="sr-only">Принято: {acceptedCount}</span>
                             {acceptedCount > 0 ? (
@@ -1039,9 +1357,18 @@ export function PdfWorkspace({
                                     onToggle={() => setAcceptedExpanded((value) => !value)}
                                 />
                             ) : null}
+                        </Card.Header>
+                        <Card.Content
+                            ref={cardList}
+                            className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto lg:overscroll-contain"
+                            role="region"
+                            aria-label="Список предложений PDF"
+                            tabIndex={0}
+                            data-testid="pdf-cards"
+                        >
                             {acceptedExpanded ? (
                                 <div
-                                    className="flex max-h-32 flex-col overflow-auto"
+                                    className="flex shrink-0 flex-col"
                                     aria-label="Принятые области PDF"
                                 >
                                     {activeCandidates
@@ -1058,91 +1385,6 @@ export function PdfWorkspace({
                                         ))}
                                 </div>
                             ) : null}
-                        </Card.Header>
-                        <section className="flex shrink-0 flex-col gap-2 px-4 pb-3">
-                            <fieldset
-                                className="flex w-full flex-col gap-2 text-sm"
-                                disabled={busy}
-                            >
-                                <legend className="font-medium">Способ сохранения PDF</legend>
-                                {(
-                                    [
-                                        ["irreversible", "Необратимый PDF"],
-                                        ["reversible", "PDF с ключами восстановления"],
-                                    ] as const
-                                ).map(([mode, label]) => (
-                                    <label key={mode} className="flex items-start gap-2">
-                                        <input
-                                            type="radio"
-                                            name="pdf-output-mode"
-                                            value={mode}
-                                            checked={outputMode === mode}
-                                            onChange={() => {
-                                                setOutputMode(mode);
-                                                setResult(null);
-                                                setResultJob(null);
-                                            }}
-                                        />
-                                        {label}
-                                    </label>
-                                ))}
-                                {outputMode === "reversible" ? (
-                                    <p className="text-warning">
-                                        YAML содержит изображения скрытых областей. Храните ключи
-                                        отдельно: с ними можно восстановить пиксели подготовленных
-                                        страниц. SHA-256 связывает пару файлов, но не шифрует и не
-                                        подтверждает автора.
-                                    </p>
-                                ) : (
-                                    <p className="text-muted">
-                                        Без YAML и возможности восстановления.
-                                    </p>
-                                )}
-                            </fieldset>
-                            <p id="pdf-export-status" role="status" className="text-muted text-sm">
-                                Осталось решений: {pending} · Непроверенных страниц: {unreviewed}
-                            </p>
-                            {nextUnchecked && nextUnchecked.page !== pageNumber ? (
-                                <Button
-                                    size="sm"
-                                    variant="tertiary"
-                                    className="self-start"
-                                    isDisabled={busy}
-                                    onPress={() => {
-                                        setPageNumber(nextUnchecked.page);
-                                        setFocusedConflict(null);
-                                        setDrawing(null);
-                                        setDraft(null);
-                                    }}
-                                >
-                                    Проверить страницу {nextUnchecked.page}
-                                </Button>
-                            ) : null}
-                            {conflict && (
-                                <Button
-                                    size="sm"
-                                    variant="tertiary"
-                                    className="self-start"
-                                    isDisabled={busy}
-                                    onPress={showNextConflict}
-                                >
-                                    К следующему пересечению
-                                </Button>
-                            )}
-                            <Button
-                                className="w-full"
-                                aria-describedby="pdf-export-status"
-                                isDisabled={!canExport}
-                                onPress={() => void generate()}
-                            >
-                                {busy ? "Формируем PDF…" : "Сформировать PDF"}
-                            </Button>
-                        </section>
-                        <Card.Content
-                            ref={cardList}
-                            className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto"
-                            data-testid="pdf-cards"
-                        >
                             {visibleCards.map((c) => {
                                 const overlaps = overlappingCandidates(c, candidates);
                                 const canMerge =
@@ -1333,6 +1575,93 @@ export function PdfWorkspace({
                                 </p>
                             ) : null}
                         </Card.Content>
+                        <Card.Footer className="border-default flex shrink-0 flex-col items-stretch gap-1 border-t px-1 pt-2 pb-0">
+                            <p id="pdf-export-status" role="status" className="text-muted text-xs">
+                                {pending > 0
+                                    ? `Осталось предложений: ${pending}`
+                                    : unreviewed > 0
+                                      ? `Для выгрузки завершите ручную проверку. Страниц осталось: ${unreviewed}`
+                                      : "Рецензия завершена"}
+                            </p>
+                            {page.ocr_status !== "ready" || page.manual_review_required ? (
+                                <Checkbox
+                                    isSelected={manualPages.includes(pageNumber)}
+                                    isDisabled={!imageReady || busy}
+                                    onChange={(value) => {
+                                        setManualPages((previous) =>
+                                            value
+                                                ? [...new Set([...previous, pageNumber])]
+                                                : previous.filter(
+                                                      (number) => number !== pageNumber,
+                                                  ),
+                                        );
+                                        setResult(null);
+                                        setResultJob(null);
+                                        if (value) {
+                                            const next =
+                                                unreviewedPages.find((p) => p.page > pageNumber) ??
+                                                unreviewedPages.find((p) => p.page !== pageNumber);
+                                            if (next) goToPage(next.page);
+                                        }
+                                    }}
+                                >
+                                    <Checkbox.Content>
+                                        <Checkbox.Control>
+                                            <Checkbox.Indicator />
+                                        </Checkbox.Control>
+                                        Ручная проверка страницы завершена
+                                    </Checkbox.Content>
+                                </Checkbox>
+                            ) : null}
+                            {nextUnchecked && nextUnchecked.page !== pageNumber ? (
+                                <Button
+                                    size="sm"
+                                    variant="tertiary"
+                                    className="self-start"
+                                    isDisabled={busy}
+                                    onPress={() => goToPage(nextUnchecked.page)}
+                                >
+                                    Проверить страницу {nextUnchecked.page}
+                                </Button>
+                            ) : null}
+                            {conflict && (
+                                <Button
+                                    size="sm"
+                                    variant="tertiary"
+                                    className="self-start"
+                                    isDisabled={busy}
+                                    onPress={showNextConflict}
+                                >
+                                    К следующему пересечению
+                                </Button>
+                            )}
+                            {bulkBlocked ? (
+                                <p role="status" className="text-warning text-sm">
+                                    Пересекающиеся области нужно проверить отдельно.
+                                </p>
+                            ) : null}
+                            <div className="flex flex-wrap gap-1">
+                                <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    className="flex-1 px-2"
+                                    aria-label="Принять все предложения"
+                                    isDisabled={!imageReady || busy || pending === 0 || bulkBlocked}
+                                    onPress={acceptAll}
+                                >
+                                    Принять все
+                                </Button>
+                                <Button
+                                    size="sm"
+                                    className="flex-1 px-2"
+                                    aria-describedby="pdf-export-status"
+                                    isDisabled={!canExport}
+                                    onPress={() => void generate()}
+                                >
+                                    {busy ? "Формируем PDF…" : "Сформировать PDF"}
+                                </Button>
+                            </div>
+                        </Card.Footer>
                     </Card>
                 </div>
             ) : null}

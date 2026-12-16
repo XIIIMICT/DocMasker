@@ -12,5 +12,22 @@ export async function GET(request: Request, context: { params: Promise<{ path: s
         "review-file",
         request.signal,
     );
+    return passThrough(response, ["Cache-Control", "X-PDF-Page-Rotation"]);
+}
+
+export async function POST(request: Request, context: { params: Promise<{ path: string[] }> }) {
+    const { path } = await context.params;
+    if (path.length !== 2 || path[1] !== "rotate") return new Response(null, { status: 404 });
+    const response = await postToBackend(
+        `/api/pdf-review/${encodeURIComponent(path[0])}/rotate`,
+        {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: request.body,
+            duplex: "half",
+        } as RequestInit,
+        "review-file",
+        request.signal,
+    );
     return passThrough(response, ["Cache-Control"]);
 }

@@ -26,6 +26,7 @@ from pypdf.generic import (
 )
 
 from .entities import filter_table_spanning_words, find_entities
+from .fonts import configure_linux_fonts
 from .geometry import bounds, intersect
 from .limits import (
     DPI,
@@ -63,6 +64,7 @@ def analyze(
     labels = selected_types if selected_types is not None else (("amount",) if include_amounts else ())
     source_digest = _digest(source)
     analysis_id = hashlib.sha256(f"{source_digest}:{PIPELINE_VERSION}:{labels}:{runtime_digest}".encode()).hexdigest()
+    configure_linux_fonts()
     document = pdfium.PdfDocument(source)
     try:
         if not 1 <= len(document) <= MAX_PAGES:
@@ -88,64 +90,16 @@ def analyze(
                 raise PdfReviewError(msg)
             name = page_name(index + 1)
             image.save(output / name)
-            raster_hash = _digest(output / name)
             total_bytes += (output / name).stat().st_size
             if total_bytes > MAX_ARTIFACT_BYTES:
                 msg = "pdf_artifact_limit"
                 raise PdfReviewError(msg)
-            candidates = []
-            words = []
-            ambiguous = []
-            ocr_status = "not_requested"
-            if labels:
-                try:
-                    words = recognize(image, output / name)
-                    words, ambiguous = filter_table_spanning_words(words, image)
-                    # No text on a visibly nonblank raster is not a clean scan.
-                    ink = float((np.asarray(image.convert("L")) < 180).mean())
-                    if not words and not ambiguous and ink > 0.0005:
-                        msg = "pdf_unreadable_page"
-                        raise PdfReviewError(msg)  # noqa: TRY301 - page-local native failure becomes manual review
-                    candidates = find_entities(words, image, labels)
-                    ocr_status = "partial" if ambiguous else "ready"
-                except Exception:  # noqa: BLE001 - native failures become explicit manual-review pages
-                    ocr_status = "error"
-            warning_regions = {
-                tuple(_clamp(bounds([word], padding=0), image.width, image.height)) for word in ambiguous
-            }
-            for number, candidate in enumerate(candidates):
-                candidate.update(id=f"p{index + 1}-c{number + 1}", page=index + 1, raster_sha256=raster_hash)
-                candidate["regions"] = [_clamp(b, image.width, image.height) for b in candidate["regions"]]
-                candidate["box"] = _clamp(candidate["box"], image.width, image.height)
-            total_candidates += len(candidates)
+            scanned = _describe_page(image, output / name, index + 1, labels, transform)
+            total_candidates += len(scanned["candidates"])
             if total_candidates > MAX_CANDIDATES:
                 msg = "pdf_candidate_limit"
                 raise PdfReviewError(msg)
-            pages.append(
-                {
-                    "page": index + 1,
-                    "width": image.width,
-                    "height": image.height,
-                    "raster_sha256": raster_hash,
-                    "ocr_status": ocr_status,
-                    "ocr_warning_regions": sorted(
-                        (box for box in warning_regions if box[0] < box[2] and box[1] < box[3]),
-                        key=lambda box: (box[1], box[0], box[3], box[2]),
-                    ),
-                    "transform": transform,
-                    "candidates": candidates,
-                    "words": [
-                        {
-                            "id": f"p{index + 1}-l{line}-w{number}",
-                            "text": word.text,
-                            "line": line,
-                            "box": [word.x, word.y, word.x + word.width, word.y + word.height],
-                        }
-                        for line, row in enumerate(rows(words))
-                        for number, word in enumerate(row)
-                    ],
-                }
-            )
+            pages.append(scanned)
             image.close()
             raw.close()
             bitmap.close()
@@ -163,6 +117,113 @@ def analyze(
         (output / "review.json").write_text(json.dumps(payload, ensure_ascii=False), encoding="utf-8")
     finally:
         document.close()
+
+
+def _describe_page(
+    image: Image.Image, path: Path, number: int, labels: tuple[str, ...], transform: dict
+) -> dict[str, Any]:
+    raster_hash = _digest(path)
+    candidates = []
+    words = []
+    ambiguous = []
+    ocr_status = "not_requested"
+    if labels:
+        try:
+            words = recognize(image, path)
+            words, ambiguous = filter_table_spanning_words(words, image)
+            # No text on a visibly nonblank raster is not a clean scan.
+            ink = float((np.asarray(image.convert("L")) < 180).mean())
+            if not words and not ambiguous and ink > 0.0005:
+                msg = "pdf_unreadable_page"
+                raise PdfReviewError(msg)  # noqa: TRY301 - page-local native failure becomes manual review
+            candidates = find_entities(words, image, labels)
+            ocr_status = "partial" if ambiguous else "ready"
+        except Exception:  # noqa: BLE001 - native failures become explicit manual-review pages
+            ocr_status = "error"
+    warning_regions = {tuple(_clamp(bounds([word], padding=0), image.width, image.height)) for word in ambiguous}
+    for candidate_number, candidate in enumerate(candidates, 1):
+        candidate.update(id=f"p{number}-c{candidate_number}", page=number, raster_sha256=raster_hash)
+        candidate["regions"] = [_clamp(b, image.width, image.height) for b in candidate["regions"]]
+        candidate["box"] = _clamp(candidate["box"], image.width, image.height)
+    return {
+        "page": number,
+        "width": image.width,
+        "height": image.height,
+        "raster_sha256": raster_hash,
+        "ocr_status": ocr_status,
+        "ocr_warning_regions": sorted(
+            (box for box in warning_regions if box[0] < box[2] and box[1] < box[3]),
+            key=lambda box: (box[1], box[0], box[3], box[2]),
+        ),
+        "transform": transform,
+        "candidates": candidates,
+        "words": [
+            {
+                "id": f"p{number}-l{line}-w{word_number}",
+                "text": word.text,
+                "line": line,
+                "box": [word.x, word.y, word.x + word.width, word.y + word.height],
+            }
+            for line, row in enumerate(rows(words))
+            for word_number, word in enumerate(row)
+        ],
+    }
+
+
+def rotate_review_page(source: Path, folder: Path, options: dict, progress: Callable[[int], None]) -> None:
+    """Derive a review from a private archive and re-read only the selected raster."""
+    from .recovery import bounded  # noqa: PLC0415 - existing child-only bounded archive input
+    from .recovery_jobs import unpack  # noqa: PLC0415 - avoids a module cycle
+
+    unwrap = options["rotation"]
+    number, angle = unwrap["page"], unwrap["angle"]
+    transpose = {90: Image.Transpose.ROTATE_270, -90: Image.Transpose.ROTATE_90, 180: Image.Transpose.ROTATE_180}
+    if type(number) is not int or type(angle) is not int or angle not in transpose:
+        msg = "pdf_invalid_rotation"
+        raise PdfReviewError(msg)
+    unpack(bounded(source), folder, review=True)
+    metadata = folder / "review.json"
+    review = json.loads(metadata.read_bytes())
+    pages = review["pages"]
+    if review["analysis_id"] != unwrap["analysis_id"] or not 1 <= number <= len(pages) <= MAX_PAGES:
+        msg = "pdf_stale_review"
+        raise PdfReviewError(msg)
+    target = pages[number - 1]
+    path = folder / page_name(number)
+    if target["page"] != number or _digest(path) != target["raster_sha256"]:
+        msg = "pdf_stale_review"
+        raise PdfReviewError(msg)
+    progress(20)
+    transform = dict(target["transform"])
+    transform["manual_rotation_degrees"] = (transform.get("manual_rotation_degrees", 0) + angle) % 360
+    with Image.open(path) as original:
+        if original.mode != "RGB" or original.size != (target["width"], target["height"]):
+            msg = "pdf_stale_review"
+            raise PdfReviewError(msg)
+        if original.width * original.height > MAX_PAGE_PIXELS:
+            msg = "pdf_pixel_limit"
+            raise PdfReviewError(msg)
+        image = original.transpose(transpose[angle])
+    with image:
+        image.save(path)
+        scanned = _describe_page(image, path, number, tuple(review["selected_types"]), transform)
+    if scanned["ocr_status"] == "error":
+        msg = "pdf_rotation_ocr_failed"
+        raise PdfReviewError(msg)
+    scanned["manual_review_required"] = True
+    pages[number - 1] = scanned
+    if sum(len(page["candidates"]) for page in pages) > MAX_CANDIDATES:
+        msg = "pdf_candidate_limit"
+        raise PdfReviewError(msg)
+    review["analysis_id"] = hashlib.sha256(
+        f"{review['analysis_id']}:rotate:{number}:{angle}:{scanned['raster_sha256']}:{options['runtime_digest']}".encode()
+    ).hexdigest()
+    updated_metadata = json.dumps(review, ensure_ascii=False).encode()
+    if len(updated_metadata) + sum((folder / page_name(p["page"])).stat().st_size for p in pages) > MAX_ARTIFACT_BYTES:
+        msg = "pdf_artifact_limit"
+        raise PdfReviewError(msg)
+    metadata.write_bytes(updated_metadata)
+    progress(90)
 
 
 def _clamp(box: list[float], width: int, height: int) -> list[int]:
@@ -197,7 +258,7 @@ def validate_decisions(review: dict[str, Any], request: dict[str, Any]) -> dict[
         msg = "pdf_invalid_decisions"
         raise PdfReviewError(msg)
     for page in review["pages"]:
-        if page["ocr_status"] != "ready" and page["page"] not in manual_pages:
+        if (page["ocr_status"] != "ready" or page.get("manual_review_required")) and page["page"] not in manual_pages:
             msg = "pdf_page_unreviewed"
             raise PdfReviewError(msg)
     accepted: dict[int, list[list[float]]] = {}

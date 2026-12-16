@@ -1,0 +1,35 @@
+.artwork {
+    display: contents;
+}
+
+.roskhim {
+    display: none;
+    min-width: 0;
+    pointer-events: none;
+}
+
+.roskhim img {
+    display: block;
+    width: 100%;
+    height: auto;
+}
+
+/* A remembered poster preference is inactive in the corporate palette. */
+:global(html:not([data-secret="on"]):not([data-poster="on"]:not([data-theme="corporate"])))
+    .artwork {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr);
+    align-items: center;
+    gap: clamp(0.5rem, 3vw, 1rem);
+
+    .roskhim {
+        display: block;
+    }
+
+    > :global(.login-mascot),
+    :global(.auth-card__dog) {
+        width: 100%;
+        min-width: 0;
+    }
+}

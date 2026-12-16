@@ -16,6 +16,7 @@ from src.masking.mapping import KeysValidationError, validate_keys_yaml
 from src.uploads import UploadTooLargeError, cleanup, stage_upload
 
 from .dependencies import artifact_store, job_repository
+from .documents import router as documents_router
 from .repository import JobNotFoundError, JobQueueFullError
 from .routing import enqueue, enqueue_from_path, job_urls
 from .schemas import JobAccepted, JobStatusResponse
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
     from .models import Job, JobKind
 
 router = APIRouter(prefix="/jobs", tags=["jobs"])
+router.include_router(documents_router)
 
 _ZIP_MIME = "application/zip"
 

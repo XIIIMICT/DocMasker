@@ -101,3 +101,16 @@ read before touching private files. Review sources and metadata are owner scoped
 Leased temporary workspaces and orphan GC contracts: `docs/SECURITY.md`.
 
 The Office deadline starts at upload and also bounds batch children. PostgreSQL determines expiry. The worker removes files after cancellation acknowledgement. Keep shorter job TTLs and cap both job and cache settings at two hours.
+
+## Owner queue removal boundary
+
+Queue removal and PDF admission share `admission.owner_serialized` on the existing
+shared artifact spool. It does not open a database transaction during file IO.
+Never unlink an admission lock while it may be held. PDF derivatives revalidate
+the live parent inside admission before creating a staging row. Keep this owner
+boundary when changing queue deletion or resumable rotations.
+
+Office launch/batch paths already hold document file locks. Their queue
+publication must not wait for the owner PDF-admission lock: queue-wide removal
+holds that owner lock before acquiring Office file locks. Preserve this order;
+`pdf_admission` therefore serializes only review_pdf/apply_pdf publication.

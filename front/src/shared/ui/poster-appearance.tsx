@@ -8,11 +8,8 @@ import { usePalette } from "./palette-provider";
 import { POSTER_STORAGE_KEY } from "./poster-state";
 import { useSecret } from "./secret-provider";
 
-export function PosterAppearance({ compact = false }: { compact?: boolean }) {
+export function usePosterAppearance() {
     const [enabled, setEnabled] = useState(false);
-    const { palette } = usePalette();
-    const { active: secret } = useSecret();
-
     useEffect(() => setEnabled(document.documentElement.dataset.poster === "on"), []);
 
     function change(next: boolean) {
@@ -25,6 +22,13 @@ export function PosterAppearance({ compact = false }: { compact?: boolean }) {
         }
     }
 
+    return { enabled, change };
+}
+
+export function PosterAppearance({ compact = false }: { compact?: boolean }) {
+    const { palette } = usePalette();
+    const { active: secret } = useSecret();
+    const { enabled, change } = usePosterAppearance();
     if (secret || palette === "corporate") return null;
 
     return (

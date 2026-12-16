@@ -1570,6 +1570,95 @@ export function DocxReviewWorkspace({
                                                                                     − слово справа
                                                                                 </Button>
                                                                             </div>
+                                                                            <div className="review-card__adjust-row">
+                                                                                {(
+                                                                                    [
+                                                                                        [
+                                                                                            "+ символ слева",
+                                                                                            {
+                                                                                                ...range,
+                                                                                                start:
+                                                                                                    range.start -
+                                                                                                    1,
+                                                                                            },
+                                                                                        ],
+                                                                                        [
+                                                                                            "− символ слева",
+                                                                                            {
+                                                                                                ...range,
+                                                                                                start:
+                                                                                                    range.start +
+                                                                                                    1,
+                                                                                            },
+                                                                                        ],
+                                                                                        [
+                                                                                            "+ символ справа",
+                                                                                            {
+                                                                                                ...range,
+                                                                                                end:
+                                                                                                    range.end +
+                                                                                                    1,
+                                                                                            },
+                                                                                        ],
+                                                                                        [
+                                                                                            "− символ справа",
+                                                                                            {
+                                                                                                ...range,
+                                                                                                end:
+                                                                                                    range.end -
+                                                                                                    1,
+                                                                                            },
+                                                                                        ],
+                                                                                    ] as const
+                                                                                ).map(
+                                                                                    ([
+                                                                                        label,
+                                                                                        bounds,
+                                                                                    ]) => {
+                                                                                        const value =
+                                                                                            Array.from(
+                                                                                                item.container_text,
+                                                                                            );
+                                                                                        return (
+                                                                                            <Button
+                                                                                                key={
+                                                                                                    label
+                                                                                                }
+                                                                                                size="sm"
+                                                                                                variant="tertiary"
+                                                                                                isDisabled={
+                                                                                                    reviewBusy ||
+                                                                                                    bounds.start <
+                                                                                                        0 ||
+                                                                                                    bounds.end >
+                                                                                                        value.length ||
+                                                                                                    !value
+                                                                                                        .slice(
+                                                                                                            bounds.start,
+                                                                                                            bounds.end,
+                                                                                                        )
+                                                                                                        .join(
+                                                                                                            "",
+                                                                                                        )
+                                                                                                        .trim() ||
+                                                                                                    bounds.start >=
+                                                                                                        bounds.end
+                                                                                                }
+                                                                                                onPress={() =>
+                                                                                                    adjust(
+                                                                                                        item,
+                                                                                                        bounds,
+                                                                                                    )
+                                                                                                }
+                                                                                            >
+                                                                                                {
+                                                                                                    label
+                                                                                                }
+                                                                                            </Button>
+                                                                                        );
+                                                                                    },
+                                                                                )}
+                                                                            </div>
                                                                             {adjacent ? (
                                                                                 <Button
                                                                                     size="sm"

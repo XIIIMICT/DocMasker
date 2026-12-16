@@ -166,3 +166,16 @@ The `profiles` CI job uses `infra/profile-ci/compose.yaml` on native Linux
 x86_64. It builds the application and parser images, generates fixtures, checks
 all three profile routes with real containers, and runs the operator queue
 scenarios in Chromium against the same isolated stand. See `docs/PROCESSING_PROFILES.ru.md` for the acceptance scope.
+
+## Database application roles
+
+The runtime and migration-role scripts require an explicit dedicated database.
+Provision passwords privately, snapshot existing ACLs/owners and effective
+application configuration, test on isolated PostgreSQL, then replace only
+application connections. Do not remove bootstrap administration or modify other
+databases/roles. Apply explicit runtime grants after migrations; new tables are
+not implicitly granted. Never place migration credentials in runtime images.
+
+Native Office source/config COPY steps must set the unprivileged 100:101 owner;
+source snapshots may contain mode-0600 files. Verify imports as the runtime user
+before native acceptance. API/PDF COPY ownership follows the same invariant.

@@ -9,7 +9,12 @@ from src.processing_profiles import ProcessingPolicy
 
 from .limits import MAX_ARTIFACT_BYTES, MAX_PAGES, PdfReviewError
 
-_OUTPUT = {"export": {"masked.pdf"}, "apply_pdf": {"masked.pdf", "keys.yaml"}, "restore_pdf": {"restored.pdf"}}
+_OUTPUT = {
+    "export": {"masked.pdf"},
+    "export_archive": {"masked.pdf"},
+    "apply_pdf": {"masked.pdf", "keys.yaml"},
+    "restore_pdf": {"restored.pdf"},
+}
 _PAGE = re.compile(r"page-[0-9]{4}\.png")
 
 
@@ -65,6 +70,8 @@ def process(
             "pdf_unresolved",
             "pdf_page_unreviewed",
             "pdf_invalid_region",
+            "pdf_invalid_rotation",
+            "pdf_rotation_ocr_failed",
             "pdf_runtime_mismatch",
             "pdf_processing_failed",
             "pdf_time_limit",

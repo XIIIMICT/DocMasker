@@ -15,7 +15,7 @@ from contextlib import contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
-from sqlalchemy import create_engine, func, select, text, update
+from sqlalchemy import create_engine, func, select, update
 from sqlalchemy.engine import CursorResult, Engine
 from sqlalchemy.orm import Session
 
@@ -203,6 +203,7 @@ class JobRepository:
         input_artifact: str,
         keys_artifact: str | None,
         ttl_seconds: float,
+        expires_by: float | None = None,
     ) -> Job:
         """Attach verified artifacts and move `staging -> queued` in one transaction."""
         with self._session() as session, session.begin():
@@ -213,11 +214,18 @@ class JobRepository:
                 raise JobNotFoundError(job_id)
             self._transition(current.status, "queued")
             now = self._db_now(session)
+            expiry = now + timedelta(seconds=ttl_seconds)
+            if expires_by is not None:
+                expiry = min(expiry, datetime.fromtimestamp(expires_by, UTC))
+                if expiry <= now:
+                    raise JobNotFoundError(job_id)
             deadline = (
                 now + timedelta(seconds=min(ttl_seconds, self._settings.enhanced_queue_wait_seconds))
                 if current.processing_lane == "enhanced"
                 else None
             )
+            if expires_by is not None:
+                deadline = min(deadline, expiry) if deadline is not None else expiry
             result = session.execute(
                 update(jobs)
                 .where(jobs.c.id == uuid.UUID(job_id), jobs.c.status == "staging")
@@ -227,8 +235,8 @@ class JobRepository:
                     input_artifact=input_artifact,
                     keys_artifact=keys_artifact,
                     queue_expires_at=deadline,
-                    result_expires_at=now + timedelta(seconds=ttl_seconds),
-                    expires_at=now + timedelta(seconds=ttl_seconds),
+                    result_expires_at=expiry,
+                    expires_at=expiry,
                     updated_at=now,
                 )
             )
@@ -285,6 +293,50 @@ class JobRepository:
         if row is None:
             raise JobNotFoundError(job_id)
         return _row_to_job(row)
+
+    def retained_documents(self, owner: str, kinds: tuple[JobKind, ...]) -> list[Job]:
+        """List the owner's live document jobs without reading their artifacts."""
+        with self._session() as session:
+            rows = session.execute(
+                select(jobs)
+                .where(
+                    jobs.c.owner_id == owner,
+                    jobs.c.kind.in_(kinds),
+                    jobs.c.status.in_(("queued", "running", "cancelling"))
+                    | (
+                        jobs.c.status.in_(("succeeded", "failed")) & (jobs.c.result_expires_at > func.clock_timestamp())
+                    ),
+                )
+                .order_by(jobs.c.created_at.desc())
+            ).all()
+        return [_row_to_job(row) for row in rows]
+
+    def expire_document(self, job_id: str, owner: str, kinds: tuple[JobKind, ...]) -> bool:
+        """Revoke artifacts or request worker cancellation. Return true while active."""
+        with self._session() as session, session.begin():
+            query = (
+                (jobs.c.id == uuid.UUID(job_id))
+                & (jobs.c.owner_id == owner)
+                & jobs.c.kind.in_(kinds)
+                & (jobs.c.status != "staging")
+            )
+            state = session.execute(select(jobs.c.status).where(query).with_for_update()).scalar_one_or_none()
+            if state is None:
+                raise JobNotFoundError(job_id)
+            now = self._db_now(session)
+            if state in ("running", "cancelling"):
+                session.execute(
+                    update(jobs)
+                    .where(query)
+                    .values(status="cancelling", cancel_requested_at=now, result_expires_at=now, updated_at=now)
+                )
+                return True
+            session.execute(
+                update(jobs)
+                .where(query)
+                .values(status="expired", result_artifact=None, result_expires_at=now, expires_at=now, updated_at=now)
+            )
+        return False
 
     def pdf_reviews(self, *, limit: int = 100) -> list[Job]:
         """Return live raster review rows for the current operator only."""
@@ -579,7 +631,15 @@ class JobRepository:
                 )
             )
 
-    def succeed(self, job_id: str, result_key: str, *, ttl_seconds: float, claim: Claim | None = None) -> None:
+    def succeed(
+        self,
+        job_id: str,
+        result_key: str,
+        *,
+        ttl_seconds: float,
+        claim: Claim | None = None,
+        expires_by: float | None = None,
+    ) -> None:
         """
         Attach an immutable result and transition to `succeeded`.
 
@@ -588,6 +648,9 @@ class JobRepository:
         """
         with self._session() as session, session.begin():
             now = self._db_now(session)
+            expiry = now + timedelta(seconds=ttl_seconds)
+            if expires_by is not None:
+                expiry = min(expiry, datetime.fromtimestamp(expires_by, UTC))
             conditions = [jobs.c.id == uuid.UUID(job_id), jobs.c.status == "running"]
             if claim is not None:
                 conditions += [
@@ -607,8 +670,8 @@ class JobRepository:
                     lease_token=None,
                     lease_until=None,
                     finished_at=now,
-                    result_expires_at=now + timedelta(seconds=ttl_seconds),
-                    expires_at=now + timedelta(seconds=ttl_seconds),
+                    result_expires_at=expiry,
+                    expires_at=expiry,
                     updated_at=now,
                 )
             )
@@ -638,6 +701,21 @@ class JobRepository:
             row = session.execute(select(jobs.c.attempt, jobs.c.status).where(*conditions).with_for_update()).first()
             if row is None:
                 return "failed"
+            if row.status == "cancelling":
+                session.execute(
+                    update(jobs)
+                    .where(*conditions)
+                    .values(
+                        status="cancelled",
+                        phase="cancelled",
+                        lease_token=None,
+                        lease_until=None,
+                        worker_id=None,
+                        finished_at=now,
+                        updated_at=now,
+                    )
+                )
+                return "cancelled"
             if retryable and row.attempt < max_attempts:
                 session.execute(
                     update(jobs)
@@ -747,4 +825,4 @@ class JobRepository:
     def ping(self) -> None:
         """Fail fast when PostgreSQL is unreachable (readiness, §2.3)."""
         with self._engine.connect() as connection:
-            connection.execute(text("SELECT 1"))
+            connection.execute(select(jobs.c.id).limit(0))

@@ -27,6 +27,7 @@ export interface PdfPage {
     raster_sha256: string;
     ocr_status: "ready" | "partial" | "error" | "not_requested";
     ocr_warning_regions?: Box[];
+    manual_review_required?: boolean;
     candidates: PdfCandidate[];
     words?: { id: string; text: string; line: number; box: Box }[];
 }
@@ -35,6 +36,7 @@ export interface PdfReview {
     analysis_id: string;
     source_sha256: string;
     pages: PdfPage[];
+    rotationAvailable?: boolean;
 }
 export function pointInRaster(
     x: number,
@@ -151,6 +153,17 @@ export function applyPdfDecision(
             : covered.has(c.id) || (c.merged_into && covered.has(c.merged_into))
               ? { ...c, decision: "accepted", merged_into: id }
               : c,
+    );
+}
+
+/** Preserve explicit decisions and leave intersecting regions for individual review. */
+export function acceptPendingPdfCandidates(items: PdfCandidate[]): PdfCandidate[] {
+    return items.map((item) =>
+        item.decision === "pending" &&
+        !item.merged_into &&
+        !overlappingCandidates(item, items).length
+            ? { ...item, decision: "accepted" }
+            : item,
     );
 }
 

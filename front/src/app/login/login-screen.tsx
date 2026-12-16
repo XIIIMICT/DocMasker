@@ -7,12 +7,14 @@ import { temporaryAccessEnabled } from "@/shared/auth/access-mode";
 import { sessionCookieName, verifySessionToken } from "@/shared/auth/telegram";
 import { Button } from "@/shared/ui/button";
 import { PaletteChooser } from "@/shared/ui/palette-provider";
-import { PosterAppearance } from "@/shared/ui/poster-appearance";
 import { LoginMascot } from "@/shared/ui/secret-provider";
 import { SecretSnow } from "@/shared/ui/secret-snow";
 
 import { AuthScreen } from "./auth-screen";
+import { LoginAppearance } from "./login-appearance";
 import { TelegramWidget } from "./telegram-widget";
+
+import styles from "./login-artwork.module.css";
 
 const botUsername = process.env.TELEGRAM_BOT_USERNAME ?? "okashtanka_bot";
 const dataHandlingNotice = (
@@ -110,10 +112,18 @@ export async function LoginScreen({
             <div className="poster-login-layout">
                 <Card className="auth-card poster-login-card" aria-labelledby="auth-title">
                     <div className="login-appearance">
-                        <PaletteChooser />
-                        <PosterAppearance />
+                        <LoginAppearance />
                     </div>
-                    <LoginMascot />
+                    <div className={styles.artwork}>
+                        <picture className={styles.roskhim}>
+                            <source
+                                media="(prefers-reduced-motion: reduce)"
+                                srcSet="/roskhim-login-still.png"
+                            />
+                            <img src="/roskhim-login.gif" width={404} height={282} alt="РОСХИМ" />
+                        </picture>
+                        <LoginMascot />
+                    </div>
                     <p className="auth-card__eyebrow">Маскировка документов</p>
                     <h1 id="auth-title">«Каштанка»</h1>
                     <p className="auth-card__description">

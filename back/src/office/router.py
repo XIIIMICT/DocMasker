@@ -17,13 +17,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from src.config import get_settings
 from src.errors import ApiError
-from src.jobs.repository import JobQueueFullError
+from src.jobs.repository import JobNotFoundError, JobQueueFullError
 from src.jobs.routing import enqueue
 from src.masking.docx_validation import upload_limits
 from src.masking.executor import run_blocking, run_cpu
 from src.masking.review_types import ReviewTypesError, parse_types, policy
 from src.masking.schemas import MaskResponse, UnmaskRequest, UnmaskResponse
-from src.office import batches, service
+from src.office import batches, queue, service
 from src.office.dependencies import office_repository
 from src.office.isolated import OfficeNativeError, run
 from src.office.jobs import keyring
@@ -291,7 +291,14 @@ async def restore(
         for item, limit in ((file, MAX_ORIGINAL), (keys, MAX_KEYS)):
             staged.append(await stage_upload(item, limits=replace(upload_limits(), max_upload_bytes=limit)))
         source, capsule = [await run_blocking(read_staged, item) for item in staged]
-        return await guarded(enqueue, "restore_original", input_bytes=source, keys_bytes=capsule, policy=policy)
+        return await guarded(
+            enqueue,
+            "restore_original",
+            input_bytes=source,
+            keys_bytes=capsule,
+            filename=file.filename or "",
+            policy=policy,
+        )
     except UploadTooLargeError:
         msg = "file_too_large"
         raise ApiError(msg, "Документ или ключ превышает допустимый размер.", 413) from None
@@ -494,3 +501,20 @@ async def batch_package(batch_id: str, request: BatchStart) -> Response:
 @router.delete("/batches/{batch_id}")
 async def delete_batch(batch_id: str) -> dict:
     return await guarded(batches.delete, batch_id)
+
+
+@router.delete("/queue")
+async def clear_queue(response: Response) -> dict[str, int]:
+    """Remove all owner queue entries, not only the currently visible page."""
+    response.headers["Cache-Control"] = "no-store"
+    return await guarded(queue.clear)
+
+
+@router.delete("/queue/pdf/{document_id}")
+async def delete_queue_pdf(document_id: str, response: Response) -> dict[str, bool]:
+    response.headers["Cache-Control"] = "no-store"
+    try:
+        return await guarded(queue.delete_pdf, document_id)
+    except JobNotFoundError:
+        code = "job_not_found"
+        raise ApiError(code, "Документ недоступен.", 404) from None

@@ -383,3 +383,28 @@ UID, volume permissions and resource limits on the intended host before
 enablement. The local Docker acceptance is not evidence about a production
 kernel or its backup policy. Canonical flags, key recovery and support matrix:
 [Office stages](OFFICE_STAGES.md).
+
+### Unified release source and runtime roles
+
+The unified working branch is based on the verified c6ad France source snapshots,
+with native Office DOCX pagination/customXML fixes reconciled into shared source.
+Archived parser-runner and frozen RTF Stage 4 prototypes are excluded. PDF page
+rotation is specified in `PDF_PAGE_ROTATION.ru.md`. Preserve the previous images
+and container configuration before an atomic application-only switch; test the
+three profiles on separate PostgreSQL/spool/network with loopback ingress first.
+
+For database hardening, retain a private ownership/ACL dump and bootstrap access.
+Provision runtime/migrator logins without administrative flags, run the two SQL
+scripts as described in SECURITY.md, and verify normal sessions/jobs/deletion
+under runtime credentials. Record effective role capability booleans without
+logging connection strings. Runtime config must contain only runtime credentials.
+Rollback restores the application container configuration and the captured ACLs;
+it must not replace the database volume or alter neighboring services.
+
+The application Compose anchor requires `POSTGRES_RUNTIME_PASSWORD` for the fixed
+`docmasker_runtime` login. PostgreSQL bootstrap still uses `POSTGRES_PASSWORD`.
+The application containers override bootstrap/migrator password variables with
+empty values; frontend also clears DATABASE_URL and the runtime password.
+Provision the two roles and grants before starting a fresh application stack.
+The host migration command receives the migrator DATABASE_URL only for that
+operator invocation. Never point application services at the bootstrap URL.

@@ -79,8 +79,9 @@ async def test_pair_and_zip_staging_delegate_exact_bytes_then_clean(staged_api, 
     calls = []
     job = accepted(str(uuid.uuid4()))
 
-    def enqueue(kind: str, *, input_path: Path, input_digest: str, keys_bytes: bytes, policy=None) -> JobAccepted:
+    def enqueue(kind: str, *, input_path: Path, input_digest: str, keys_bytes: bytes, policy=None, filename: str = "") -> JobAccepted:
         assert policy is None
+        assert filename == ("renamed.zip" if packed else "one.pdf")
         data = input_path.read_bytes()
         assert input_digest == hashlib.sha256(data).hexdigest()
         calls.append((kind, data, keys_bytes))

@@ -2007,6 +2007,24 @@ export function useMaskerWorkflow() {
         );
     }
 
+    function tabDocumentResult(workflow: AppMode): { blob: Blob; name: string } | null {
+        const draft = stateByMode[workflow];
+        if (draft.error !== null) return null;
+        if (workflow === "unmask" && draft.restoredFile) return draft.restoredFile;
+        const value =
+            workflow === "mask"
+                ? draft.textReviewConfirmed && draft.stats?.total !== 0
+                    ? draft.result
+                    : ""
+                : draft.restored;
+        if (!draft.textBaseName || !value) return null;
+        const suffix = workflow === "mask" ? "замаскированный" : "демаскированный";
+        return {
+            blob: new Blob([value], { type: "text/plain;charset=utf-8" }),
+            name: `${draft.textBaseName} (${suffix}).txt`,
+        };
+    }
+
     /** Download the masked artifact, whichever mode produced it. */
     function downloadResult() {
         if (textBaseName !== null && !state.textReviewConfirmed) return;
@@ -2119,6 +2137,7 @@ export function useMaskerWorkflow() {
         mode,
         loadTextMaskingFile,
         textFileName: stateByMode.mask.textBaseName,
+        tabDocumentResult,
         textReviewConfirmed: state.textReviewConfirmed,
         textReviewDecisions: state.textReviewDecisions,
         decideTextOccurrences,

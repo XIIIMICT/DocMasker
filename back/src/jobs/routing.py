@@ -17,8 +17,10 @@ from typing import TYPE_CHECKING
 
 from src.config import Settings, get_settings
 
+from .admission import pdf_admission
 from .dependencies import artifact_store, job_repository, should_use_job
 from .models import JobKind
+from .repository import JobNotFoundError
 from .schemas import JobAccepted
 
 if TYPE_CHECKING:
@@ -55,6 +57,7 @@ def _digest_of_path(path: Path) -> str:
     return digest.hexdigest()
 
 
+@pdf_admission
 def _enqueue(
     kind: JobKind,
     *,
@@ -63,6 +66,7 @@ def _enqueue(
     filename: str,
     write_input: Callable[[ArtifactStore, str], None],
     policy: ProcessingPolicy | None = None,
+    expires_by: float | None = None,
 ) -> JobAccepted:
     """
     Staged, atomic enqueue (brief §3.3), shared by the bytes and path paths.
@@ -78,6 +82,13 @@ def _enqueue(
     settings: Settings = get_settings()
     store = artifact_store()
     repo = job_repository()
+    if keys_bytes is not None and kind in ("review_pdf", "apply_pdf"):
+        options = json.loads(keys_bytes)
+        parent_id = options.get("rotation_root") if kind == "review_pdf" else options.get("job_id")
+        if parent_id is not None:
+            parent = repo.get(parent_id)
+            if parent.kind != "review_pdf" or not parent.has_result:
+                raise JobNotFoundError(parent_id)
     if policy:
         policy_key = json.dumps(policy.serialize(), sort_keys=True)
         fingerprint = replace(fingerprint, keys_hash=_digest_of(f"{fingerprint.keys_hash}:{policy_key}".encode()))
@@ -110,6 +121,7 @@ def _enqueue(
             input_artifact="input",
             keys_artifact="keys" if keys_bytes is not None else None,
             ttl_seconds=settings.jobs_ttl_seconds,
+            **({"expires_by": expires_by} if expires_by is not None else {}),
         )
     except Exception:
         repo.abort_staging(staged.id, "staging_failed")
@@ -153,6 +165,7 @@ def enqueue_from_path(
     keys_bytes: bytes | None = None,
     filename: str = "",
     policy: ProcessingPolicy | None = None,
+    expires_by: float | None = None,
 ) -> JobAccepted:
     """
     Enqueue a large staged upload without ever loading it into one `bytes`.
@@ -176,6 +189,7 @@ def enqueue_from_path(
         filename=filename,
         write_input=lambda store, job_id: store.copy_from(job_id, "input", input_path),
         policy=policy,
+        expires_by=expires_by,
     )
 
 

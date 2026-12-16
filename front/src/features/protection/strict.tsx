@@ -74,6 +74,7 @@ export function StrictOffice({
                 file={file}
                 onChooseAnotherFile={() => changeFile(null)}
                 officeEnabled={Boolean(onOfficeReview)}
+                batchEnabled={batch}
                 onOfficeReview={onOfficeReview}
                 onSessionPdf={onSessionPdf}
             />

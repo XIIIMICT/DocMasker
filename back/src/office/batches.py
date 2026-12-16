@@ -183,6 +183,7 @@ def state(identifier: str) -> dict:
         "id": identifier,
         "state": payload["state"],
         "filename": metadata["filename"],
+        "bytes": metadata.get("bytes"),
         "processing_policy": metadata.get("processing_policy"),
         "entries": entries,
         "expires_at": row["expires_at"].isoformat(),
@@ -190,7 +191,7 @@ def state(identifier: str) -> dict:
     }
 
 
-def recent() -> dict:
+def recent(*, limit: int | None = 30) -> dict:
     enabled()
     owner = service.actor()
     with office_repository().engine.connect() as conn:
@@ -203,7 +204,7 @@ def recent() -> dict:
                     batches.c.expires_at > func.clock_timestamp(),
                 )
                 .order_by(batches.c.created_at.desc())
-                .limit(30)
+                .limit(limit)
             )
             .scalars()
             .all()

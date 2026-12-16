@@ -608,6 +608,23 @@ html {
     object-fit: contain;
 }
 
+@media (prefers-reduced-motion: no-preference) {
+    .brand__icon {
+        animation: brand-icon-pulse 2.8s ease-in-out infinite;
+    }
+
+    @keyframes brand-icon-pulse {
+        0%,
+        100% {
+            transform: scale(1);
+        }
+
+        50% {
+            transform: scale(1.09);
+        }
+    }
+}
+
 .brand__name {
     display: flex;
     flex-direction: column;

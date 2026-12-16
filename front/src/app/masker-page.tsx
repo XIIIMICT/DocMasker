@@ -98,7 +98,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
         setQueueOpened(true);
         setDocuments({ queue: true });
     }
-    const documentsShown = documents !== null && w.inMaskMode;
+    const documentsShown = documents !== null;
     const openDocuments = (id?: string) => setDocuments({ id });
     const openOfficeReview = (review: string) => setDocuments({ id: review, review });
     const [documentFormat, setDocumentFormat] = useState<"office" | "pdf" | "batch">("office");
@@ -147,9 +147,15 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
     const pdfActive = w.inMaskMode && shownFormat === "pdf" && pdfFile !== null;
     const pdfShown = w.inMaskMode && shownFormat === "pdf";
     const batchShown = w.inMaskMode && shownFormat === "batch";
+    const batchAvailable = officeFeatures.batch || OFFICE_BATCH_PREVIEW;
     const inReview = reviewActive || xlsxActive || pdfActive || confirmedActive;
     const textFileActive = w.inMaskMode && shownFormat === "office" && w.textFileName !== null;
     const textReview = textFileActive && w.correctionBaseline !== null;
+    const draftFile = confirmedFile ? null : w.maskingFile;
+    const draftName = w.textFileName === null ? draftFile?.name : `${w.textFileName}.txt`;
+    const draftKind = draftName?.split(".").at(-1)?.toLowerCase() ?? "";
+
+    const recoverySource = w.recoveryDraft.recoveryArchive ?? w.recoveryDraft.selectedFile;
 
     const pendingText =
         w.corrections?.filter((item) => !(item.id in w.textReviewDecisions)).length ?? 0;
@@ -182,7 +188,11 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                         textFileActive ||
                         w.busy ||
                         w.activeJob !== null ||
-                        (!isolated && (inReview || !!w.maskingFile || !!pdfFile || batchShown))
+                        (!isolated &&
+                            (inReview ||
+                                !!w.maskingFile ||
+                                !!pdfFile ||
+                                (batchShown && batchAvailable)))
                     }
                 />
                 {!isolated && !inReview && !documentsShown ? (
@@ -191,11 +201,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                         orientation={secret.active ? "vertical" : "horizontal"}
                         selectedKey={shownFormat}
                         onSelectionChange={(key) => {
-                            if (
-                                key === "office" ||
-                                key === "pdf" ||
-                                (key === "batch" && (OFFICE_BATCH_PREVIEW || officeFeatures.batch))
-                            )
+                            if (key === "office" || key === "pdf" || key === "batch")
                                 chooseDocumentFormat(key);
                         }}
                     >
@@ -219,6 +225,15 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                 </Tabs.Tab>
                                 {w.inMaskMode ? (
                                     <Tabs.Tab
+                                        id="batch"
+                                        className="gap-2 whitespace-nowrap max-[40rem]:px-2.5 max-[22rem]:px-1.5"
+                                    >
+                                        ZIP · Пакет
+                                        <Tabs.Indicator />
+                                    </Tabs.Tab>
+                                ) : null}
+                                {w.inMaskMode ? (
+                                    <Tabs.Tab
                                         id="pdf"
                                         className="gap-2 whitespace-nowrap max-[40rem]:px-2.5 max-[22rem]:px-1.5"
                                     >
@@ -226,15 +241,6 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                         <span>
                                             PDF<span className="max-[40rem]:sr-only"> · скан</span>
                                         </span>
-                                        <Tabs.Indicator />
-                                    </Tabs.Tab>
-                                ) : null}
-                                {w.inMaskMode && (OFFICE_BATCH_PREVIEW || officeFeatures.batch) ? (
-                                    <Tabs.Tab
-                                        id="batch"
-                                        className="gap-2 whitespace-nowrap max-[40rem]:px-2.5 max-[22rem]:px-1.5"
-                                    >
-                                        ZIP · Пакет
                                         <Tabs.Indicator />
                                     </Tabs.Tab>
                                 ) : null}
@@ -284,16 +290,14 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                     </div>
                 ) : null}
                 <div className="app-header__end">
-                    {w.inMaskMode && officeEnabled && (
-                        <Button
-                            variant="secondary"
-                            size="sm"
-                            aria-pressed={documentsShown}
-                            onPress={() => (documentsShown ? setDocuments(null) : openDocuments())}
-                        >
-                            Документы
-                        </Button>
-                    )}
+                    <Button
+                        variant="secondary"
+                        size="sm"
+                        aria-pressed={documentsShown}
+                        onPress={() => (documentsShown ? setDocuments(null) : openDocuments())}
+                    >
+                        Документы
+                    </Button>
                     {!inReview ? (
                         <SupportButton supportMail={supportMail} variant="tertiary" />
                     ) : null}
@@ -351,18 +355,59 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                         <SessionDocuments
                             onQueue={officeEnabled && !profileRequired ? openQueue : undefined}
                             initialId={documents.id}
+                            officeEnabled={officeEnabled}
                             onBack={() => setDocuments(null)}
+                            batchEnabled={officeFeatures.batch}
+                            drafts={[
+                                ...(draftName
+                                    ? [
+                                          {
+                                              id: "mask-draft",
+                                              filename: draftName,
+                                              kind: draftKind,
+                                              open: () => {
+                                                  w.onModeChange("mask");
+                                                  setDocumentFormat("office");
+                                                  setDocuments(null);
+                                              },
+                                              remove: chooseAnotherFile,
+                                              result: w.tabDocumentResult("mask"),
+                                          },
+                                      ]
+                                    : []),
+                                ...(recoverySource
+                                    ? [
+                                          {
+                                              id: "recovery-draft",
+                                              filename: recoverySource.name,
+                                              kind:
+                                                  recoverySource.name
+                                                      .split(".")
+                                                      .at(-1)
+                                                      ?.toLowerCase() ?? "",
+                                              open: () => {
+                                                  w.onModeChange("unmask");
+                                                  setDocuments(null);
+                                              },
+                                              remove: w.onRecoveryReset,
+                                              result: w.tabDocumentResult("unmask"),
+                                          },
+                                      ]
+                                    : []),
+                            ]}
                             pdf={
                                 currentPdf
                                     ? {
                                           ...currentPdf,
                                           open: () => {
+                                              w.onModeChange("mask");
                                               currentPdf.open();
                                               setDocumentFormat("pdf");
                                               setDocuments(null);
                                           },
                                           edit: currentPdf.edit
                                               ? () => {
+                                                    w.onModeChange("mask");
                                                     currentPdf.edit?.();
                                                     setDocumentFormat("pdf");
                                                     setDocuments(null);
@@ -372,6 +417,15 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                     : null
                             }
                             onReview={openOfficeReview}
+                            onBatch={
+                                !isolated
+                                    ? () => {
+                                          w.onModeChange("mask");
+                                          setDocumentFormat("batch");
+                                          setDocuments(null);
+                                      }
+                                    : undefined
+                            }
                         />
                     )}
                 </main>
@@ -486,6 +540,7 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                                     }
                                     onChooseAnotherFile={chooseAnotherPdfFile}
                                     officeEnabled={officeEnabled}
+                                    batchEnabled={officeFeatures.batch}
                                     onOfficeReview={openOfficeReview}
                                     onSessionPdf={setCurrentPdf}
                                 />
@@ -583,8 +638,20 @@ export function MaskerPage({ supportMail }: { supportMail: string }) {
                     {batchShown ? (
                         officeFeatures.batch ? (
                             <BatchWorkspace />
-                        ) : (
+                        ) : OFFICE_BATCH_PREVIEW ? (
                             <BatchPreview />
+                        ) : (
+                            <section
+                                aria-label="Пакетная обработка Office"
+                                className="bg-surface mx-auto w-full max-w-2xl space-y-2 rounded-xl p-4"
+                            >
+                                <h1 className="text-lg font-semibold">Пакет документов</h1>
+                                <p className="text-muted" role="status">
+                                    {officeFeatures.loading
+                                        ? "Проверяем доступность пакетной обработки…"
+                                        : "На этом стенде пакетная обработка отключена. Загрузка ZIP недоступна."}
+                                </p>
+                            </section>
                         )
                     ) : null}
                     <div

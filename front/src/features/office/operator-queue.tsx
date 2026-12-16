@@ -1,6 +1,6 @@
 "use client";
 
-import { Card } from "@heroui/react";
+import { AlertDialog, Card } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
 
 import type { DocumentFormat, ProfileChoice } from "@/features/masking-profiles/model";
@@ -17,6 +17,7 @@ import { OfficeProgress } from "./office-progress";
 
 type PdfTask = {
     id: string;
+    review_job_id?: string;
     filename: string;
     status: JobStatus["status"];
     phase: string;
@@ -116,6 +117,10 @@ export function OperatorQueue({
     const [loadError, setLoadError] = useState(false);
     const [uploadError, setUploadError] = useState("");
     const [cancellingPdf, setCancellingPdf] = useState<string | null>(null);
+    const [deleting, setDeleting] = useState(false);
+    const [deleteStatus, setDeleteStatus] = useState("");
+    const submitting = useRef(false);
+    const [submissionPending, setSubmissionPending] = useState(false);
     const input = useRef<HTMLInputElement>(null);
     const pdfEnabled =
         (profile === "strict"
@@ -174,27 +179,61 @@ export function OperatorQueue({
     const upload = uploads[0];
     async function submit(choice: ProfileChoice) {
         const next = uploads[0];
-        if (!next) return;
-        const body = new FormData();
-        body.set("file", next.file);
-        body.set("selected_types", JSON.stringify(choice.attributes));
-        body.set("processing_profile", next.profile);
-        if (next.kind === "pdf") {
-            body.set("operator_queue", "true");
-            if (choice.snapshot) body.set("profile_snapshot", JSON.stringify(choice.snapshot));
-            const response = await fetch("/api/review-pdf", { method: "POST", body });
-            if (!response.ok) {
-                const error = await response.json().catch(() => null);
-                throw new Error(error?.detail ?? "Не удалось поставить PDF в очередь.");
+        if (!next || deleting || submitting.current) return;
+        submitting.current = true;
+        setSubmissionPending(true);
+        try {
+            const body = new FormData();
+            body.set("file", next.file);
+            body.set("selected_types", JSON.stringify(choice.attributes));
+            body.set("processing_profile", next.profile);
+            if (next.kind === "pdf") {
+                body.set("operator_queue", "true");
+                if (choice.snapshot) body.set("profile_snapshot", JSON.stringify(choice.snapshot));
+                const response = await fetch("/api/review-pdf", { method: "POST", body });
+                if (!response.ok) {
+                    const error = await response.json().catch(() => null);
+                    throw new Error(error?.detail ?? "Не удалось поставить PDF в очередь.");
+                }
+            } else {
+                await officeRequest(next.kind === "zip" ? "batches" : "documents", {
+                    method: "POST",
+                    body,
+                });
             }
-        } else {
-            await officeRequest(next.kind === "zip" ? "batches" : "documents", {
-                method: "POST",
-                body,
-            });
+            setUploads((files) => files.slice(1));
+            setRefresh((value) => value + 1);
+        } finally {
+            submitting.current = false;
+            setSubmissionPending(false);
         }
-        setUploads((files) => files.slice(1));
-        setRefresh((value) => value + 1);
+    }
+
+    async function removeQueue(path: string) {
+        if (deleting || submitting.current) return;
+        setDeleting(true);
+        setDeleteStatus("");
+        try {
+            const response = await fetch(path, { method: "DELETE" });
+            if (!response.ok && response.status !== 404) throw new Error();
+            const result = await response.json().catch(() => ({}));
+            if (path === "/api/office/queue") {
+                setUploads([]);
+                setVisitedPdfs([]);
+            }
+            setDeleteStatus(
+                result.failed
+                    ? "Часть заданий не удалена. Повторите удаление."
+                    : result.pending || result.deletion_pending
+                      ? "Удаление запрошено. Ожидаем завершения отмены обработки."
+                      : "Документы удалены.",
+            );
+        } catch {
+            setDeleteStatus("Не удалось удалить задания. Повторите удаление.");
+        } finally {
+            setDeleting(false);
+            setRefresh((value) => value + 1);
+        }
     }
 
     async function cancelPdf(id: string) {
@@ -235,7 +274,11 @@ export function OperatorQueue({
                             {task.filename} · ИБ {PROFILE_NAMES[task.profile]}
                         </p>
                         <PdfWorkspace
-                            reviewJob={{ job_id: id, filename: task.filename }}
+                            reviewJob={{
+                                job_id: id,
+                                current_job_id: task.review_job_id,
+                                filename: task.filename,
+                            }}
                             processingProfile={task.profile}
                             onChooseAnotherFile={() => setOpenPdf(null)}
                         />
@@ -263,10 +306,16 @@ export function OperatorQueue({
                 <section className="session-documents" aria-label="Очередь обработки">
                     <header className="session-documents__header">
                         <h1>Очередь обработки</h1>
+                        <QueueDelete
+                            disabled={deleting || submissionPending}
+                            all
+                            onConfirm={() => void removeQueue("/api/office/queue")}
+                        />
                         <Button variant="tertiary" onPress={onBack}>
                             К документам
                         </Button>
                     </header>
+                    {deleteStatus && <p role="status">{deleteStatus}</p>}
                     {upload ? (
                         <>
                             <p className="text-muted text-sm">
@@ -286,7 +335,10 @@ export function OperatorQueue({
                     ) : (
                         <>
                             <div className="flex flex-wrap items-center gap-3">
-                                <Button onPress={() => input.current?.click()}>
+                                <Button
+                                    isDisabled={deleting || submissionPending}
+                                    onPress={() => input.current?.click()}
+                                >
                                     Добавить задания
                                 </Button>
                                 <input
@@ -336,6 +388,14 @@ export function OperatorQueue({
                                             name={task.filename}
                                             detail={expiry(Date.parse(task.expires_at), now)}
                                         >
+                                            <QueueDelete
+                                                disabled={deleting || submissionPending}
+                                                onConfirm={() =>
+                                                    void removeQueue(
+                                                        `/api/office/documents/${task.id}`,
+                                                    )
+                                                }
+                                            />
                                             <OfficeProgress
                                                 status={task.state}
                                                 processing={task.processing}
@@ -359,6 +419,14 @@ export function OperatorQueue({
                                             name={task.filename}
                                             detail={`ИБ ${PROFILE_NAMES[task.profile]} · ${expiry(task.expires_at * 1000, now)}`}
                                         >
+                                            <QueueDelete
+                                                disabled={deleting || submissionPending}
+                                                onConfirm={() =>
+                                                    void removeQueue(
+                                                        `/api/office/queue/pdf/${task.id}`,
+                                                    )
+                                                }
+                                            />
                                             <PdfProgress task={task} />
                                             {task.status === "succeeded" && (
                                                 <Button
@@ -409,6 +477,14 @@ export function OperatorQueue({
                                                 name={task.filename}
                                                 detail={expiry(Date.parse(task.expires_at), now)}
                                             >
+                                                <QueueDelete
+                                                    disabled={deleting || submissionPending}
+                                                    onConfirm={() =>
+                                                        void removeQueue(
+                                                            `/api/office/batches/${task.id}`,
+                                                        )
+                                                    }
+                                                />
                                                 {task.state === "ready" ? (
                                                     <p>
                                                         К рецензии или выгрузке: {ready} из{" "}
@@ -483,5 +559,47 @@ function QueueCard({
             </Card.Header>
             <Card.Content className="flex flex-col items-start gap-2">{children}</Card.Content>
         </Card>
+    );
+}
+
+function QueueDelete({
+    disabled,
+    all = false,
+    onConfirm,
+}: {
+    disabled: boolean;
+    all?: boolean;
+    onConfirm: () => void;
+}) {
+    return (
+        <AlertDialog>
+            <Button size="sm" variant="danger-soft" isDisabled={disabled}>
+                {all ? "Очистить очередь" : "Удалить"}
+            </Button>
+            <AlertDialog.Backdrop>
+                <AlertDialog.Container>
+                    <AlertDialog.Dialog>
+                        <AlertDialog.Header>
+                            <AlertDialog.Heading>
+                                {all ? "Очистить всю очередь?" : "Удалить документ?"}
+                            </AlertDialog.Heading>
+                        </AlertDialog.Header>
+                        <AlertDialog.Body>
+                            Серверные копии будут удалены, активная обработка отменена.{" "}
+                            {all &&
+                                "Будут удалены задания всех профилей этой сессии, включая не показанные в списке."}
+                        </AlertDialog.Body>
+                        <AlertDialog.Footer>
+                            <Button slot="close" variant="tertiary">
+                                Отмена
+                            </Button>
+                            <Button slot="close" variant="danger" onPress={onConfirm}>
+                                Удалить
+                            </Button>
+                        </AlertDialog.Footer>
+                    </AlertDialog.Dialog>
+                </AlertDialog.Container>
+            </AlertDialog.Backdrop>
+        </AlertDialog>
     );
 }

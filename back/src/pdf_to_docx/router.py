@@ -83,7 +83,7 @@ def _entry(job_id: str, name: str) -> bytes:
         raise ApiError(msg, "Предпросмотр недоступен. Загрузите файл заново.", 404) from error
 
 
-def _submit(path: Path, source_digest: str) -> JobAccepted:
+def _submit(path: Path, source_digest: str, *, filename: str = "") -> JobAccepted:
     with path.open("rb") as stream:
         if stream.read(5) != b"%PDF-":
             msg = "pdf_invalid_file"
@@ -93,6 +93,7 @@ def _submit(path: Path, source_digest: str) -> JobAccepted:
             "review_pdf_docx",
             input_path=path,
             input_digest=source_digest,
+            filename=filename,
             keys_bytes=json.dumps({"pipeline_version": VERSION, "runtime_digest": runtime_digest()}).encode(),
         )
     except JobQueueFullError as error:
@@ -111,7 +112,7 @@ async def submit(file: Annotated[UploadFile, File()]) -> JobAccepted:
         msg = "pdf_upload_limit"
         raise ApiError(msg, "PDF больше 25 МиБ.", 413) from error
     try:
-        return await run_blocking(_submit, staged.path, staged.sha256)
+        return await run_blocking(_submit, staged.path, staged.sha256, filename=file.filename)
     finally:
         await run_blocking(cleanup, staged)
 

@@ -10,6 +10,7 @@ SIGTERM stops new claims but keeps heartbeating in-flight jobs while they
 drain; forced termination is recovered by lease expiry with bounded attempts.
 """
 
+import json
 import logging
 import signal
 import threading
@@ -192,6 +193,13 @@ class Worker:
             self._checkpoint(job_id, claim, heartbeat)
             cache = dependencies.result_cache()
             job = self._repo.get(job_id)
+            deadline = {}
+            if job.kind == "review_pdf":
+                expires_by = json.loads(self._store.read(job_id, "keys")).get("expires_by")
+                if expires_by is not None:
+                    if time.time() >= expires_by:
+                        raise JobExecutionError("pdf_stale_review")  # noqa: TRY301 - expired derivative never enters the runner
+                    deadline = {"expires_by": float(expires_by)}
             cache_key = job.cache_key if job.owner_id is None else None
             cached = cache.get(cache_key) if cache_key else None
             if cached is not None:
@@ -223,6 +231,7 @@ class Worker:
                 "result",
                 ttl_seconds=self._settings.jobs_ttl_seconds,
                 claim=claim,
+                **deadline,
             )
             if job.kind in {"office_review", "office_confirm", "office_batch"}:
                 try:
@@ -260,8 +269,8 @@ class Worker:
             claim=claim,
             backoff_seconds=backoff,
         )
-        if status == "failed":
-            # Failed rows keep metadata for diagnostics, but never input/keys.
+        if status in ("failed", "cancelled"):
+            # Keep terminal metadata for diagnostics, but never input or keys.
             self._store.delete(job_id)
 
     def sweep(self) -> None:

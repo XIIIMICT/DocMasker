@@ -1,6 +1,7 @@
 """PDF recovery adapters; parsing runs only in the existing monitored child."""
 
 import io
+import json
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
@@ -71,15 +72,23 @@ def execute(
         if len(options) > 16 * 1024**2:
             msg = "pdf_recovery_limit"
             raise JobExecutionError(msg)
+        action = kind
+        if kind == "apply_pdf" and json.loads(options).get("output_mode") == "irreversible":
+            action = "export_archive"
         (folder / "request.json").write_bytes(options)
         progress("validation", 10)
         try:
-            run(kind, folder, source=source, checkpoint=checkpoint, policy=policy)
+            run(action, folder, source=source, checkpoint=checkpoint, policy=policy)
         except PdfReviewError as error:
             raise JobExecutionError(error.code, retryable=error.code == "pdf_busy") from error
         checkpoint()
         progress("archive", 95)
-        names = ("masked.pdf", "keys.yaml") if kind == "apply_pdf" else ("restored.pdf",)
+        if action == "export_archive":
+            names = ("masked.pdf",)
+        elif action == "apply_pdf":
+            names = ("masked.pdf", "keys.yaml")
+        else:
+            names = ("restored.pdf",)
         if sum((folder / name).stat().st_size for name in names) > MAX_ARTIFACT_BYTES:
             msg = "pdf_recovery_limit"
             raise JobExecutionError(msg)

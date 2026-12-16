@@ -39,7 +39,7 @@ def run(
         # Restoration has only the original YAML/ZIP, never a trusted profile.
         # With the optional overlay all PDF restores use the single-use worker.
         single_use = action == "restore_pdf" and bool(get_settings().strict_pdf_socket)
-        if action in {"analyze", "export", "apply_pdf"}:
+        if action in {"analyze", "export", "export_archive", "apply_pdf"}:
             options = folder / ("options.json" if action == "analyze" else "request.json")
             single_use = json.loads(options.read_bytes()).get("strict") is True
         if single_use or policy is not None:
@@ -90,7 +90,7 @@ def run(
 
 def _main() -> None:
     from .runtime import digest as runtime_digest  # noqa: PLC0415 - verify the actual processing environment
-    from .service import analyze, export  # noqa: PLC0415 - PDFium loads only in the bounded child
+    from .service import analyze, export, rotate_review_page  # noqa: PLC0415 - PDFium loads only in the bounded child
 
     os.umask(0o077)
     signal.alarm(MAX_JOB_SECONDS)
@@ -106,6 +106,9 @@ def _main() -> None:
             if options.get("runtime_digest") and options["runtime_digest"] != runtime_digest():
                 msg = "pdf_runtime_mismatch"
                 raise PdfReviewError(msg)  # noqa: TRY301 - classified child exit boundary
+            if "rotation" in options:
+                rotate_review_page(Path(source_arg), folder, options, report_progress)
+                return
             analyze(
                 Path(source_arg),
                 folder,
@@ -116,6 +119,12 @@ def _main() -> None:
                 profile_snapshot=options.get("profile_snapshot"),
             )
         elif action == "export":
+            export(folder, json.loads((folder / "request.json").read_bytes()), folder / "masked.pdf")
+        elif action == "export_archive":
+            from .recovery import bounded  # noqa: PLC0415 - child-only archive parsing
+            from .recovery_jobs import unpack  # noqa: PLC0415
+
+            unpack(bounded(Path(source_arg)), folder, review=True)
             export(folder, json.loads((folder / "request.json").read_bytes()), folder / "masked.pdf")
         elif action in ("apply_pdf", "restore_pdf"):
             from .recovery import bounded, create, restore  # noqa: PLC0415 - load parsers only inside monitored child

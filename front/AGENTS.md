@@ -841,3 +841,11 @@ The operator queue belongs to the existing «Документы» overview. Reus
 ZIP and PDF review entry points. Opening or leaving a queued PDF review never
 resubmits OCR or cancels that analysis. The profile belongs to the admitted
 file. See `docs/OFFICE_STAGES.md`.
+
+## Operator queue removal
+
+OperatorQueue confirms individual/all removal and reports pending or partial
+cleanup. Bulk removal uses the server queue endpoint, including non-visible
+entries and all profiles; never enumerate only the current list in the browser.
+Do not clear pending uploads while submission is in progress. Preserve PDF
+resume, the retained-document list, drafts and batch callbacks when changing it.

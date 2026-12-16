@@ -9,7 +9,7 @@ from src.masking.config import get_config
 
 from .limits import DPI, PIPELINE_VERSION
 
-OCR_POLICY_VERSION = "tesseract-crop-batch-v1"
+OCR_POLICY_VERSION = "tesseract-crop-batch-v1-pdf-fonts-v1"
 
 
 def digest() -> str:

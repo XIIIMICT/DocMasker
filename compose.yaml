@@ -11,7 +11,12 @@ include:
 # override it with POSTGRES_HOST_DOCKER (the compose service name). Same pattern
 # as ReportCollector. Shared by back and both worker variants.
 x-db-env: &db-env
-  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@${POSTGRES_HOST_DOCKER:-postgres}:5432/${POSTGRES_DB:?}
+  DATABASE_URL: postgresql+psycopg://docmasker_runtime:${POSTGRES_RUNTIME_PASSWORD:?}@${POSTGRES_HOST_DOCKER:-postgres}:5432/${POSTGRES_DB:?}
+  # The root env file also provisions PostgreSQL; never pass its administrator secret.
+  POSTGRES_PASSWORD: ""
+  POSTGRES_MIGRATOR_PASSWORD: ""
+  MIGRATION_DATABASE_URL: ""
+  MIGRATOR_DATABASE_URL: ""
   VALKEY_URL: redis://:${VALKEY_PASSWORD:?}@valkey:6379/0
 
 # Порты задаются один раз в корневом .env (BACKEND_PORT / FRONT_PORT)
@@ -154,6 +159,8 @@ services:
       target: prod
       args:
         PORT: ${FRONT_PORT:?}
+        NEXT_PUBLIC_RTF_IMPORT: "${NEXT_PUBLIC_RTF_IMPORT:-false}"
+        NEXT_PUBLIC_XLSM_IMPORT: "${NEXT_PUBLIC_XLSM_IMPORT:-false}"
     restart: unless-stopped
     env_file:
       - path: ./.env
@@ -161,6 +168,12 @@ services:
     environment:
       # Адрес бэкенда для server-side прокси /api/mask (имя сервиса в compose-сети).
       BACKEND_INTERNAL_URL: http://back:${BACKEND_PORT:?}
+      DATABASE_URL: ""
+      POSTGRES_PASSWORD: ""
+      POSTGRES_RUNTIME_PASSWORD: ""
+      POSTGRES_MIGRATOR_PASSWORD: ""
+      MIGRATION_DATABASE_URL: ""
+      MIGRATOR_DATABASE_URL: ""
     ports:
       - "${FRONT_PORT:?}:${FRONT_PORT:?}"
     depends_on:
@@ -189,6 +202,8 @@ services:
       target: dev
       args:
         PORT: ${FRONT_PORT:?}
+        NEXT_PUBLIC_RTF_IMPORT: "${NEXT_PUBLIC_RTF_IMPORT:-false}"
+        NEXT_PUBLIC_XLSM_IMPORT: "${NEXT_PUBLIC_XLSM_IMPORT:-false}"
     depends_on: !override
       back-dev:
         condition: service_started

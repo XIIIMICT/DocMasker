@@ -40,6 +40,9 @@ function invalidPath() {
 
 export async function GET(request: Request, { params }: { params: Promise<{ path: string[] }> }) {
     const { path } = await params;
+    if (path.length === 1 && path[0] === "documents") {
+        return forward(request, "/api/jobs/documents", "job-status");
+    }
     if (
         !JOB_ID.test(path[0] ?? "") ||
         (path.length !== 1 && !(path.length === 2 && path[1] === "result"))
@@ -55,6 +58,9 @@ export async function DELETE(
     { params }: { params: Promise<{ path: string[] }> },
 ) {
     const { path } = await params;
-    if (path.length !== 1 || !JOB_ID.test(path[0])) return invalidPath();
-    return forward(request, `/api/jobs/${path[0]}`, "job-cancel");
+    if (!JOB_ID.test(path[0] ?? "")) return invalidPath();
+    if (path.length !== 1 && !(path.length === 2 && path[1] === "artifacts")) {
+        return invalidPath();
+    }
+    return forward(request, `/api/jobs/${path.join("/")}`, "job-cancel");
 }

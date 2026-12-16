@@ -857,3 +857,16 @@ for the canonical retention, crypto, error/refusal and format contract.
 `/api/pdf-review/{id}` и `/api/pdf-review/{id}/pages/{page}`.
 `DELETE /api/jobs/{id}` отменяет ожидающий или выполняющийся анализ. Владелец
 задаётся сервером, а очередь использует действующую ёмкость на профильную линию.
+
+### Operator queue removal
+
+`DELETE /api/office/queue` removes the authenticated owner's complete queue
+snapshot across profiles, independently of list pagination. It returns counts
+`deleted`, `pending`, and `failed`; pending means cancellation/cleanup is still
+finishing, and failed entries remain retryable. Office batches and their children
+use the existing revocation and cancellation contracts. Other owners are excluded.
+`DELETE /api/office/queue/pdf/{id}` also revokes retained rotations and exports of
+that review. PDF admission and queue deletion serialize per owner on the shared spool;
+a derivative cannot be admitted from a revoked review. Local pending uploads are
+cleared only after the bulk request succeeds. New uploads after the snapshot form
+new queue entries.

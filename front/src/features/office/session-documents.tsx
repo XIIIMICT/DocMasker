@@ -4,11 +4,19 @@ import { AlertDialog, Card, Checkbox, Chip, Spinner, Table } from "@heroui/react
 import { useEffect, useRef, useState, type ReactNode } from "react";
 
 import { openReviewEmail } from "@/features/masking/review-email";
+import { downloadArtifact, downloadUrl } from "@/features/protection/download";
 import { Button } from "@/shared/ui/button";
 import { DocxViewer } from "@/shared/ui/docx-viewer";
 import { Download, MailOut, Page, Printer } from "@/shared/ui/icons";
 
-import { downloadOffice, officeRequest, statusLabel, type OfficeDocument } from "./api";
+import {
+    downloadOffice,
+    jsonRequest,
+    officeRequest,
+    statusLabel,
+    type OfficeDocument,
+} from "./api";
+import type { Batch } from "./batch-workspace";
 import { printOfficeResult } from "./print-result";
 import { ResultWorkbook } from "./result-workbook";
 
@@ -17,12 +25,69 @@ export type CurrentPdf = {
     previewUrl?: string;
     status: "ready" | "processing" | "confirmed" | "error";
     open: () => void;
+    remove: () => void;
+    jobIds: readonly string[];
     edit?: () => void;
     details?: ReactNode;
     download?: () => void;
     downloadKeys?: () => Promise<void>;
     downloadArchive?: (encryptZip?: boolean) => Promise<void>;
 };
+
+type CurrentDraft = {
+    result?: { blob: Blob; name: string } | null;
+    id: string;
+    filename: string;
+    kind: string;
+    open: () => void;
+    remove: () => void;
+};
+
+type SessionJob = {
+    id: string;
+    filename: string;
+    kind: string;
+    status: string;
+    expires_at: number | null;
+    bytes: number;
+};
+
+type SessionRow = {
+    id: string;
+    filename: string;
+    kind: string;
+    state?: string;
+    status?: string;
+    deadline: string;
+    bytes?: number;
+    remove: () => Promise<boolean>;
+};
+
+const analysisKinds = new Set(["review_pdf", "review_pdf_docx", "review_docx", "review_xlsx"]);
+
+function jobLabel(job: SessionJob) {
+    if (job.kind === "restore_pdf") return "Восстановление PDF";
+    if (job.kind === "restore_original" || job.kind === "unmask_file") return "Демаскировка";
+    if (job.kind.startsWith("review_")) return "Анализ документа";
+    return "Маскировка";
+}
+
+async function removeRetained(path: string) {
+    const response = await fetch(path, { method: "DELETE", cache: "no-store" });
+    const payload = (await response.json()) as { deletion_pending?: boolean; code?: string };
+    if (
+        response.status === 404 &&
+        ["job_not_found", "office_not_found"].includes(payload.code ?? "")
+    ) {
+        return false;
+    }
+    if (!response.ok || typeof payload.deletion_pending !== "boolean") {
+        throw new Error("Не удалось удалить документ.");
+    }
+    return payload.deletion_pending;
+}
+
+const removeJob = (id: string) => removeRetained(`/api/jobs/${id}/artifacts`);
 
 function remaining(expires: string, now: number) {
     const minutes = Math.ceil(Math.max(0, Date.parse(expires) - now) / 60000);
@@ -89,23 +154,33 @@ function SelectionBox({
 export function SessionDocuments({
     initialId,
     officeEnabled = true,
+    drafts = [],
     pdf,
+    batchEnabled = false,
     onBack,
     onReview,
+    onBatch,
     onQueue,
 }: {
     initialId?: string;
     officeEnabled?: boolean;
+    drafts?: CurrentDraft[];
+    batchEnabled?: boolean;
     pdf?: CurrentPdf | null;
     onBack: () => void;
     onReview: (id: string) => void;
+    onBatch?: () => void;
     onQueue?: () => void;
 }) {
     const [rows, setRows] = useState<OfficeDocument[]>([]);
+    const [jobs, setJobs] = useState<SessionJob[]>([]);
+    const [batches, setBatches] = useState<Batch[]>([]);
+    const [jobsError, setJobsError] = useState(false);
+    const [batchError, setBatchError] = useState(false);
     const [active, setActive] = useState(initialId ?? (pdf ? "current-pdf" : null));
     const [checked, setChecked] = useState<Set<string>>(new Set());
     const [busy, setBusy] = useState(false);
-    const [loading, setLoading] = useState(officeEnabled);
+    const [loading, setLoading] = useState(true);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
     const [now, setNow] = useState(Date.now);
@@ -145,23 +220,159 @@ export function SessionDocuments({
         };
     }, [officeEnabled, refresh]);
 
-    const available = rows.filter((row) => Date.parse(row.expires_at) > now);
-    const selected =
-        active === "current-pdf" && pdf
-            ? null
-            : (available.find((row) => row.id === active) ??
-              available.find((row) => row.state === "confirmed") ??
-              available[0]);
-    const pdfSelected = Boolean(pdf && (active === "current-pdf" || !selected));
-    const selectedCount = available.filter((row) => checked.has(row.id)).length;
-    const ready =
-        available.filter((row) => row.state === "confirmed").length +
-        Number(pdf?.status === "confirmed");
-    const total = available.length + Number(Boolean(pdf));
-    const stored = available.reduce((sum, row) => sum + (row.stored_bytes ?? row.bytes), 0);
+    const pdfJobKey = pdf?.jobIds.join(",") ?? "";
+    useEffect(() => {
+        const controller = new AbortController();
+        const load = async () => {
+            try {
+                const response = await fetch("/api/jobs/documents", {
+                    cache: "no-store",
+                    signal: controller.signal,
+                });
+                if (!response.ok) throw new Error();
+                const items = (await response.json()) as SessionJob[];
+                if (controller.signal.aborted) return;
+                setJobs(items);
+                setJobsError(false);
+            } catch {
+                if (!controller.signal.aborted) setJobsError(true);
+            } finally {
+                if (!controller.signal.aborted) setNow(Date.now());
+            }
+        };
+        void load();
+        const timer = setInterval(() => void load(), 5000);
+        return () => {
+            controller.abort();
+            clearInterval(timer);
+        };
+    }, [pdfJobKey, refresh]);
+
+    useEffect(() => {
+        if (!batchEnabled) return;
+        const controller = new AbortController();
+        const load = async () => {
+            try {
+                const result = await officeRequest<{ batches: Batch[] }>("batches", {
+                    signal: controller.signal,
+                });
+                if (controller.signal.aborted) return;
+                setBatches(result.batches);
+                setBatchError(false);
+            } catch {
+                if (!controller.signal.aborted) setBatchError(true);
+            }
+        };
+        void load();
+        const timer = setInterval(() => void load(), 5000);
+        return () => {
+            controller.abort();
+            clearInterval(timer);
+        };
+    }, [batchEnabled, refresh]);
+
+    const available = officeEnabled ? rows.filter((row) => Date.parse(row.expires_at) > now) : [];
+    const retained = jobs.filter((job) => job.expires_at === null || job.expires_at * 1000 > now);
+    const pdfJobs = retained.filter((job) => pdf?.jobIds.includes(job.id));
+    const pdfExpiry = Math.min(...pdfJobs.flatMap((job) => job.expires_at ?? []));
+    const otherJobs = retained.filter((job) => !pdf?.jobIds.includes(job.id));
+    const availableBatches = batchEnabled
+        ? batches.filter((batch) => Date.parse(batch.expires_at) > now)
+        : [];
+    const entries: SessionRow[] = [
+        ...(pdf
+            ? [
+                  {
+                      id: "current-pdf",
+                      filename: pdf.filename,
+                      kind: "pdf",
+                      state: pdf.status,
+                      bytes: pdfJobs.reduce((total, job) => total + job.bytes, 0),
+                      deadline: Number.isFinite(pdfExpiry)
+                          ? remaining(new Date(pdfExpiry * 1000).toISOString(), now)
+                          : pdfJobs.length
+                            ? "После обработки"
+                            : "Во вкладке",
+                      remove: async () => {
+                          const pending = await Promise.all(pdf.jobIds.map(removeJob));
+                          pdf.remove();
+                          return pending.some(Boolean);
+                      },
+                  },
+              ]
+            : []),
+        ...drafts.map((draft) => ({
+            id: draft.id,
+            filename: draft.filename,
+            kind: draft.kind,
+            status: draft.result ? "Готов к скачиванию" : "Открыт во вкладке",
+            state: draft.result ? "confirmed" : undefined,
+            bytes: draft.result?.blob.size,
+            deadline: "Во вкладке",
+            remove: async () => {
+                draft.remove();
+                return false;
+            },
+        })),
+        ...available.map((row) => ({
+            id: row.id,
+            filename: row.filename,
+            kind: row.kind,
+            state: row.state,
+            bytes: row.stored_bytes ?? row.bytes,
+            deadline: remaining(row.expires_at, now),
+            remove: () => removeRetained(`/api/office/documents/${row.id}`),
+        })),
+        ...availableBatches.map((batch) => ({
+            id: batch.id,
+            filename: batch.filename,
+            kind: "zip",
+            state: batch.state,
+            bytes: batch.bytes,
+            deadline: remaining(batch.expires_at, now),
+            remove: () => removeRetained(`/api/office/batches/${batch.id}`),
+        })),
+        ...otherJobs.map((job) => ({
+            id: job.id,
+            bytes: job.bytes,
+            filename: job.filename || jobLabel(job),
+            kind: job.filename.split(".").at(-1)?.toLowerCase() || "",
+            state:
+                job.status === "succeeded"
+                    ? analysisKinds.has(job.kind)
+                        ? "ready"
+                        : "confirmed"
+                    : job.status === "failed"
+                      ? "error"
+                      : "processing",
+            status: job.status === "cancelling" ? "Удаляется" : undefined,
+            deadline:
+                job.expires_at === null
+                    ? "После обработки"
+                    : remaining(new Date(job.expires_at * 1000).toISOString(), now),
+            remove: () => removeJob(job.id),
+        })),
+    ];
+    const selection =
+        entries.find((entry) => entry.id === active) ??
+        entries.find((entry) => entry.state === "confirmed") ??
+        entries[0];
+    const draft = drafts.find((entry) => entry.id === selection?.id);
+    const selected = available.find((entry) => entry.id === selection?.id);
+    const selectedBatch = availableBatches.find((entry) => entry.id === selection?.id);
+    const selectedJob = otherJobs.find((entry) => entry.id === selection?.id);
+    const pdfSelected = selection?.id === "current-pdf";
+    const loadingOffice = officeEnabled && loading;
+    const listError = (officeEnabled && error) || jobsError || (batchEnabled && batchError);
+    const selectedCount = entries.filter((row) => checked.has(row.id)).length;
+    const ready = entries.filter((entry) => entry.state === "confirmed").length;
+    const total = entries.length;
+    const stored =
+        available.reduce((sum, row) => sum + (row.stored_bytes ?? row.bytes), 0) +
+        retained.reduce((sum, job) => sum + job.bytes, 0);
 
     async function remove(all: boolean) {
-        const targets = available.filter((row) => all || checked.has(row.id));
+        const targets = entries.filter((row) => all || checked.has(row.id));
         if (!targets.length || busy) return;
         setBusy(true);
         setNotice("");
@@ -169,22 +380,26 @@ export function SessionDocuments({
         let pending = 0;
         for (const row of targets) {
             try {
-                const result = await officeRequest<{ deletion_pending: boolean }>(
-                    `documents/${row.id}`,
-                    { method: "DELETE" },
-                );
+                if (await row.remove()) pending += 1;
                 removed.add(row.id);
-                if (result.deletion_pending) pending += 1;
             } catch {
                 // Successful deletions still apply if a different file failed.
             }
         }
         setRows((previous) => previous.filter((row) => !removed.has(row.id)));
+        setBatches((previous) => previous.filter((row) => !removed.has(row.id)));
+        setJobs((previous) =>
+            previous.filter(
+                (row) =>
+                    !removed.has(row.id) &&
+                    !(removed.has("current-pdf") && pdf?.jobIds.includes(row.id)),
+            ),
+        );
         setChecked((previous) => new Set([...previous].filter((id) => !removed.has(id))));
         setNotice(
             [
                 `Удалено: ${removed.size - pending}.`,
-                pending ? `Доступ закрыт, очистка продолжается: ${pending}.` : "",
+                pending ? `Очистка продолжается: ${pending}.` : "",
                 removed.size < targets.length
                     ? `Не удалось удалить: ${targets.length - removed.size}.`
                     : "",
@@ -201,7 +416,7 @@ export function SessionDocuments({
             <header className="session-documents__header">
                 <div>
                     <h1>Готовые документы</h1>
-                    {!loading && total > 0 && (
+                    {!loadingOffice && total > 0 && (
                         <p>
                             {ready} из {total} готовы к выгрузке
                         </p>
@@ -222,24 +437,24 @@ export function SessionDocuments({
                 <Card className="session-documents__card">
                     <Card.Header className="session-documents__list-header">
                         <Card.Title>Документы сессии</Card.Title>
-                        {officeEnabled && !loading && available.length > 0 && (
+                        {stored > 0 && (
                             <span
                                 className="text-muted text-sm"
-                                title="Файлы и артефакты Office в активных проверках"
+                                title="Размер учтённых временных файлов на сервере"
                             >
-                                Занято в Office: {formatBytes(stored)}
+                                На сервере: {formatBytes(stored)}
                             </span>
                         )}
                     </Card.Header>
                     <Card.Content className="session-documents__list">
-                        {loading && (
+                        {loadingOffice && (
                             <div className="session-documents__empty" role="status">
                                 <Spinner size="sm" /> Загружаем документы
                             </div>
                         )}
-                        {error && (
+                        {listError && (
                             <div role="alert" className="session-documents__empty">
-                                {error}
+                                Часть списка недоступна.
                                 <Button
                                     size="sm"
                                     variant="tertiary"
@@ -249,7 +464,7 @@ export function SessionDocuments({
                                 </Button>
                             </div>
                         )}
-                        {!loading && !error && total === 0 && (
+                        {!loadingOffice && !listError && total === 0 && (
                             <p className="session-documents__empty">
                                 В этой сессии пока нет документов.
                             </p>
@@ -263,29 +478,22 @@ export function SessionDocuments({
                                     >
                                         <Table.Header>
                                             <Table.Column aria-label="Выбрать">
-                                                {available.length > 0 && (
-                                                    <SelectionBox
-                                                        label="Выбрать все документы Office"
-                                                        selected={
-                                                            selectedCount === available.length
-                                                        }
-                                                        partial={
-                                                            selectedCount > 0 &&
-                                                            selectedCount < available.length
-                                                        }
-                                                        onChange={(value) =>
-                                                            setChecked(
-                                                                new Set(
-                                                                    value
-                                                                        ? available.map(
-                                                                              (row) => row.id,
-                                                                          )
-                                                                        : [],
-                                                                ),
-                                                            )
-                                                        }
-                                                    />
-                                                )}
+                                                <SelectionBox
+                                                    label="Выбрать все документы"
+                                                    selected={selectedCount === total}
+                                                    partial={
+                                                        selectedCount > 0 && selectedCount < total
+                                                    }
+                                                    onChange={(value) =>
+                                                        setChecked(
+                                                            new Set(
+                                                                value
+                                                                    ? entries.map((row) => row.id)
+                                                                    : [],
+                                                            ),
+                                                        )
+                                                    }
+                                                />
                                             </Table.Column>
                                             <Table.Column isRowHeader>Имя файла</Table.Column>
                                             <Table.Column>Статус</Table.Column>
@@ -294,43 +502,13 @@ export function SessionDocuments({
                                             </Table.Column>
                                         </Table.Header>
                                         <Table.Body>
-                                            {pdf && (
-                                                <Table.Row
-                                                    id="current-pdf"
-                                                    onAction={() => setActive("current-pdf")}
-                                                    className={
-                                                        pdfSelected
-                                                            ? "session-documents__active"
-                                                            : ""
-                                                    }
-                                                >
-                                                    <Table.Cell />
-                                                    <Table.Cell>
-                                                        <DocumentName
-                                                            filename={pdf.filename}
-                                                            kind="pdf"
-                                                        />
-                                                    </Table.Cell>
-                                                    <Table.Cell>
-                                                        <ResultStatus state={pdf.status} />
-                                                        <small className="session-documents__compact-deadline">
-                                                            Текущий PDF
-                                                        </small>
-                                                    </Table.Cell>
-                                                    <Table.Cell className="session-documents__deadline">
-                                                        <span className="text-muted">
-                                                            Текущий PDF
-                                                        </span>
-                                                    </Table.Cell>
-                                                </Table.Row>
-                                            )}
-                                            {available.map((row) => (
+                                            {entries.map((row) => (
                                                 <Table.Row
                                                     key={row.id}
                                                     id={row.id}
                                                     onAction={() => setActive(row.id)}
                                                     className={
-                                                        selected?.id === row.id && !pdfSelected
+                                                        selection?.id === row.id
                                                             ? "session-documents__active"
                                                             : ""
                                                     }
@@ -354,16 +532,22 @@ export function SessionDocuments({
                                                             filename={row.filename}
                                                             kind={row.kind}
                                                         />
+                                                        {row.bytes ? (
+                                                            <small className="text-muted whitespace-nowrap">
+                                                                {formatBytes(row.bytes)}
+                                                            </small>
+                                                        ) : null}
                                                     </Table.Cell>
                                                     <Table.Cell>
-                                                        <ResultStatus state={row.state} />
+                                                        {row.status ?? (
+                                                            <ResultStatus state={row.state ?? ""} />
+                                                        )}
                                                         <small className="session-documents__compact-deadline">
-                                                            До удаления:{" "}
-                                                            {remaining(row.expires_at, now)}
+                                                            {row.deadline}
                                                         </small>
                                                     </Table.Cell>
                                                     <Table.Cell className="session-documents__deadline whitespace-nowrap">
-                                                        {remaining(row.expires_at, now)}
+                                                        {row.deadline}
                                                     </Table.Cell>
                                                 </Table.Row>
                                             ))}
@@ -373,7 +557,7 @@ export function SessionDocuments({
                             </Table>
                         )}
                     </Card.Content>
-                    {available.length > 0 && (
+                    {total > 0 && (
                         <Card.Footer className="session-documents__footer">
                             <DeleteDialog
                                 count={selectedCount}
@@ -381,7 +565,7 @@ export function SessionDocuments({
                                 onConfirm={() => void remove(false)}
                             />
                             <DeleteDialog
-                                count={available.length}
+                                count={total}
                                 disabled={busy}
                                 all
                                 onConfirm={() => void remove(true)}
@@ -394,7 +578,34 @@ export function SessionDocuments({
                         </p>
                     )}
                 </Card>
-                {pdf && pdfSelected ? (
+                {draft ? (
+                    <Card className="session-documents__card">
+                        <Card.Header>
+                            <Card.Title>{draft.filename}</Card.Title>
+                        </Card.Header>
+                        <Card.Content className="flex flex-col items-start gap-3">
+                            <p className="text-muted">
+                                Файл открыт в этой вкладке. Срок удаления временной копии здесь не
+                                отображается.
+                            </p>
+                            {draft.result ? (
+                                <Button
+                                    size="sm"
+                                    onPress={() => {
+                                        if (draft.result)
+                                            downloadArtifact(draft.result.blob, draft.result.name);
+                                    }}
+                                >
+                                    <Download aria-hidden className="size-4" />
+                                    Скачать результат
+                                </Button>
+                            ) : null}
+                            <Button size="sm" onPress={draft.open}>
+                                Вернуться к файлу
+                            </Button>
+                        </Card.Content>
+                    </Card>
+                ) : pdf && pdfSelected ? (
                     <PdfResult pdf={pdf} />
                 ) : selected ? (
                     <OfficeResult
@@ -402,6 +613,37 @@ export function SessionDocuments({
                         row={selected}
                         onReview={() => onReview(selected.id)}
                     />
+                ) : selectedBatch || selectedJob ? (
+                    <Card className="session-documents__card">
+                        <Card.Header>
+                            <Card.Title>{selection?.filename}</Card.Title>
+                            <Card.Description>
+                                {selectedBatch
+                                    ? "Пакет документов"
+                                    : selectedJob && jobLabel(selectedJob)}
+                            </Card.Description>
+                        </Card.Header>
+                        {selectedJob?.status === "succeeded" &&
+                        ["apply_pdf", "restore_pdf", "restore_original", "unmask_file"].includes(
+                            selectedJob.kind,
+                        ) ? (
+                            <RetainedResultDownload job={selectedJob} />
+                        ) : null}
+                        {selectedBatch &&
+                        selectedBatch.entries.length > 0 &&
+                        selectedBatch.entries.every(
+                            (entry) => entry.document_id && entry.state === "confirmed",
+                        ) ? (
+                            <RetainedBatchDownload batch={selectedBatch} />
+                        ) : null}
+                        {selectedBatch && onBatch && (
+                            <Card.Content>
+                                <Button size="sm" onPress={onBatch}>
+                                    Открыть пакетную обработку
+                                </Button>
+                            </Card.Content>
+                        )}
+                    </Card>
                 ) : (
                     <Card className="session-documents__card">
                         <Card.Header>
@@ -416,6 +658,56 @@ export function SessionDocuments({
                 )}
             </div>
         </section>
+    );
+}
+
+function RetainedBatchDownload({ batch }: { batch: Batch }) {
+    const [error, setError] = useState(false);
+    return (
+        <Card.Content className="flex flex-col items-start gap-2">
+            <Button
+                size="sm"
+                onPress={() => {
+                    setError(false);
+                    void downloadOffice(
+                        `batches/${batch.id}/package`,
+                        "office-batch.zip",
+                        jsonRequest({ documents: batch.entries.map((entry) => entry.document_id) }),
+                        batch.processing_policy?.profile,
+                    ).catch(() => setError(true));
+                }}
+            >
+                <Download aria-hidden className="size-4" />
+                Скачать пакет с ключами
+            </Button>
+            {error ? <p role="alert">Пакет недоступен. Обновите список документов.</p> : null}
+        </Card.Content>
+    );
+}
+
+function RetainedResultDownload({ job }: { job: SessionJob }) {
+    const [error, setError] = useState(false);
+    const pdf = job.kind === "apply_pdf" || job.kind === "restore_pdf";
+    const url = pdf ? `/api/pdf-results/${job.id}/pdf` : `/api/jobs/${job.id}/result`;
+    const filename = pdf
+        ? job.kind === "apply_pdf"
+            ? "masked.pdf"
+            : "restored.pdf"
+        : "originals.zip";
+    return (
+        <Card.Content className="flex flex-col items-start gap-2">
+            <Button
+                size="sm"
+                onPress={() => {
+                    setError(false);
+                    void downloadUrl(url, filename).catch(() => setError(true));
+                }}
+            >
+                <Download aria-hidden className="size-4" />
+                {pdf ? "Скачать PDF" : "Скачать результат"}
+            </Button>
+            {error ? <p role="alert">Результат недоступен. Обновите список документов.</p> : null}
+        </Card.Content>
     );
 }
 
@@ -449,7 +741,7 @@ function DeleteDialog({
                 size="sm"
                 isDisabled={disabled || !count}
             >
-                {all ? "Очистить сессию Office" : "Удалить выбранные"}
+                {all ? "Очистить сессию" : "Удалить выбранные"}
             </Button>
             <AlertDialog.Backdrop>
                 <AlertDialog.Container>
@@ -460,8 +752,8 @@ function DeleteDialog({
                         </AlertDialog.Header>
                         <AlertDialog.Body>
                             <p>
-                                Документов к удалению: {count}. Доступ к результатам и ключам
-                                закроется. Активная обработка будет отменена.
+                                Документов к удалению: {count}. Серверные копии будут удалены,
+                                активная обработка будет отменена. Файлы во вкладке будут закрыты.
                             </p>
                         </AlertDialog.Body>
                         <AlertDialog.Footer>

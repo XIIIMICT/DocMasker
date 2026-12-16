@@ -1,5 +1,8 @@
 """Acceptance checks for the authenticated durable PDF queue."""
 
+import io
+import json
+import zipfile
 from pathlib import Path
 
 import pytest
@@ -80,5 +83,57 @@ async def test_named_scans_are_visible_only_to_owner_and_cancelled_independently
             assert (await client.delete(f"/api/jobs/{a}")).status_code == 204
             assert not dependencies.artifact_store().exists(a, "input")
             assert [item["id"] for item in (await client.get("/api/review-pdf")).json()["documents"]] == [c, b]
+        finally:
+            principal.reset(token)
+
+
+async def test_rotation_is_owner_scoped_and_inherits_review_policy_and_expiry(queue_settings: Settings):
+    repo = dependencies.job_repository()
+    store = dependencies.artifact_store()
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        token = principal.set(Principal("operator-a", "session-a", "operator"))
+        try:
+            source = await client.post(
+                "/api/review-pdf",
+                data={"processing_profile": "basic", "operator_queue": "true"},
+                files={"file": ("rotate.pdf", b"%PDF-queue-fixture", "application/pdf")},
+            )
+            parent_id = source.json()["job_id"]
+            parent = repo.claim_with_owner(lease_seconds=30, concurrency=2)
+            assert parent is not None
+            assert parent[0].id == parent_id
+            package = io.BytesIO()
+            with zipfile.ZipFile(package, "w") as archive:
+                archive.writestr("review.json", json.dumps({"analysis_id": "a" * 64, "pages": [{}]}))
+            store.write(parent_id, "result", package.getvalue())
+            repo.succeed(parent_id, "result", ttl_seconds=55, claim=parent[1])
+            parent_review = repo.get(parent_id)
+            path = f"/api/pdf-review/{parent_id}/rotate"
+            body = {"page": 1, "angle": 90, "analysis_id": "a" * 64}
+
+            other = principal.set(Principal("operator-b", "session-b", "operator"))
+            try:
+                assert (await client.post(path, json=body)).status_code == 404
+            finally:
+                principal.reset(other)
+            assert (await client.post(path, json={**body, "angle": 45})).status_code == 422
+            assert (await client.post(path, json={**body, "processing_profile": "strict"})).status_code == 422
+            stale = await client.post(path, json={**body, "analysis_id": "b" * 64})
+            assert stale.status_code == 422
+            assert stale.json()["code"] == "pdf_stale_review"
+            accepted = await client.post(path, json=body)
+            assert accepted.status_code == 202
+            derived_id = accepted.json()["job_id"]
+            derivative = repo.get(derived_id)
+            assert derivative.processing_policy == parent_review.processing_policy
+            assert derivative.expires_at == parent_review.expires_at
+            derived = repo.claim_with_owner(lease_seconds=30, concurrency=2)
+            assert derived is not None
+            assert derived[0].id == derived_id
+            store.write(derived_id, "result", b"private rotated fixture archive")
+            repo.succeed(derived_id, "result", ttl_seconds=9999, claim=derived[1], expires_by=derivative.expires_at)
+            assert repo.get(derived_id).expires_at == parent_review.expires_at
+            rows = (await client.get("/api/review-pdf")).json()["documents"]
+            assert [(item["id"], item["review_job_id"]) for item in rows] == [(parent_id, derived_id)]
         finally:
             principal.reset(token)

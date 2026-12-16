@@ -26,6 +26,7 @@ export type OfficeBatch = {
     filename: string;
     state: string;
     expires_at: string;
+    bytes?: number;
     processing?: ProcessingSnapshot | null;
     processing_policy?: { profile: Profile } | null;
     entries: {
@@ -51,6 +52,7 @@ async function loadWorkspace(batchId?: string) {
     return { batches: batchList.batches, documents: documentList.documents };
 }
 
+export type Batch = OfficeBatch;
 export function BatchWorkspace({
     profile = "basic",
     initialFile,

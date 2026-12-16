@@ -10,6 +10,7 @@ import numpy as np
 import pypdfium2 as pdfium
 from docx import Document
 
+from src.pdf_ocr.fonts import configure_linux_fonts
 from src.pdf_ocr.limits import DPI, MAX_ARTIFACT_BYTES, MAX_PAGE_PIXELS, MAX_PAGES, PdfReviewError
 from src.pdf_ocr.raster import prepare
 from src.pdf_ocr.runtime import digest
@@ -39,6 +40,7 @@ def analyze(folder: Path) -> None:
         raise PdfReviewError(msg)
     identity = hashlib.sha256(f"{source_hash}:{VERSION}:{runtime}".encode()).hexdigest()
     pages = []
+    configure_linux_fonts()
     with pdfium.PdfDocument(source) as document:
         if not 1 <= len(document) <= MAX_PAGES:
             msg = "pdf_page_limit"

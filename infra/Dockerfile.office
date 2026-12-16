@@ -27,8 +27,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0t64
 
 FROM office-converter AS office-base
 RUN apt-get update && apt-get install -y --no-install-recommends tesseract-ocr tesseract-ocr-rus tesseract-ocr-eng && rm -rf /var/lib/apt/lists/*
-COPY back/src/ ./src/
-COPY back/config/masking/ ./config/masking/
+COPY --chown=100:101 back/src/ ./src/
+COPY --chown=100:101 back/config/masking/ ./config/masking/
 RUN mkdir -p /office-work /app/jobs /office-keys /office-backup && chown 100:101 /office-work /app/jobs /office-keys /office-backup
 USER 100:101
 ENV OFFICE_WORK_ROOT=/office-work
