@@ -27,6 +27,7 @@ import {
     canCoverCandidates,
     changePdfCandidate,
     editCandidate,
+    nextPdfConflict,
     overlappingCandidates,
     pointInRaster,
     retypeCandidate,
@@ -123,6 +124,7 @@ export function PdfWorkspace({
     const [step, setStep] = useState("1");
     const [pageNumber, setPageNumber] = useState(1);
     const [selected, setSelected] = useState<string | null>(null);
+    const [focusedConflict, setFocusedConflict] = useState<readonly [string, string] | null>(null);
     const [selectedWarning, setSelectedWarning] = useState<{ page: number; index: number } | null>(
         null,
     );
@@ -189,6 +191,10 @@ export function PdfWorkspace({
     const canExport = !!review && !busy && !pending && !unreviewed;
     const selectedCandidate = candidates.find((c) => c.id === selected);
     const activeCandidates = candidates.filter((c) => !c.merged_into);
+    const conflict = useMemo(
+        () => nextPdfConflict(candidates, focusedConflict),
+        [candidates, focusedConflict],
+    );
     const acceptedCount = activeCandidates.filter((c) => c.decision === "accepted").length;
     const visibleCards = activeCandidates
         .filter((c) => c.decision !== "accepted" || c.id === selected)
@@ -210,6 +216,7 @@ export function PdfWorkspace({
         setBusy(false);
         setReview(null);
         setCandidates([]);
+        setFocusedConflict(null);
         setManualPages([]);
         setSelectedWarning(null);
         setResult(null);
@@ -236,6 +243,7 @@ export function PdfWorkspace({
                 setReview(data);
                 const proposals = data.pages.flatMap((page) => page.candidates);
                 setCandidates(proposals);
+                setFocusedConflict(null);
                 setSelected(proposals[0]?.id ?? null);
                 setPageNumber(proposals[0]?.page ?? 1);
                 setStep("2");
@@ -263,53 +271,67 @@ export function PdfWorkspace({
     }, [job?.job_id, pageNumber]);
     useEffect(() => {
         const container = viewport.current;
-        const region =
+        if (!imageReady || !container) return;
+        const ids = focusedConflict ?? (selected ? [selected] : []);
+        const markers =
             activeWarning !== null
-                ? warningRegion.current
-                : selected
-                  ? document.getElementById(`pdf-region-${selected}`)
-                  : null;
-        if (imageReady && container && region) {
-            if (activeWarning !== null && window.matchMedia("(width < 64rem)").matches) {
-                container.scrollIntoView({
-                    block: "nearest",
-                    inline: "nearest",
-                    behavior: "instant",
-                });
-            }
-            const surface = container.getBoundingClientRect();
-            const target = region.getBoundingClientRect();
-            container.scrollTo({
-                top:
-                    container.scrollTop +
-                    target.top -
-                    surface.top -
-                    (surface.height - target.height) / 2,
-                left:
-                    container.scrollLeft +
-                    target.left -
-                    surface.left -
-                    (surface.width - target.width) / 2,
-                behavior: "instant",
-            });
+                ? [warningRegion.current]
+                : ids.map((id) => container.querySelector(`#${CSS.escape(`pdf-region-${id}`)}`));
+        if (markers.length === 0 || markers.some((marker) => !marker)) return;
+        if (
+            (activeWarning !== null || focusedConflict) &&
+            window.matchMedia("(width < 64rem)").matches
+        ) {
+            container.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
         }
-    }, [activeWarning, imageReady, selected, pageNumber, navigationEpoch, zoom]);
+        const surface = container.getBoundingClientRect();
+        const bounds = markers.flatMap((marker) =>
+            marker ? [marker.getBoundingClientRect()] : [],
+        );
+        const centerY =
+            (Math.min(...bounds.map((rect) => rect.top)) +
+                Math.max(...bounds.map((rect) => rect.bottom))) /
+            2;
+        const centerX =
+            (Math.min(...bounds.map((rect) => rect.left)) +
+                Math.max(...bounds.map((rect) => rect.right))) /
+            2;
+        container.scrollTo({
+            top: container.scrollTop + centerY - surface.top - surface.height / 2,
+            left: container.scrollLeft + centerX - surface.left - surface.width / 2,
+            behavior: "instant",
+        });
+    }, [activeWarning, focusedConflict, imageReady, selected, pageNumber, navigationEpoch, zoom]);
 
     function update(items: PdfCandidate[]) {
+        setFocusedConflict(null);
         setCandidates(items);
         setResult(null);
         setResultJob(null);
         setError(null);
     }
-    function select(item: PdfCandidate) {
+    function select(item: PdfCandidate, conflictIds?: readonly [string, string]) {
         setPageNumber(item.page);
+        setFocusedConflict(conflictIds ?? null);
         setSelected(item.id);
         setSelectedWarning(null);
         setNavigationEpoch((n) => n + 1);
         setDrawing(null);
+        setDraft(null);
+    }
+
+    function showNextConflict() {
+        if (!conflict) return;
+        const [first, second] = conflict;
+        select(first.decision === "pending" || second.decision !== "pending" ? first : second, [
+            first.id,
+            second.id,
+        ]);
+        cardList.current?.scrollTo({ top: 0 });
     }
 
     function showNextWarning() {
+        setFocusedConflict(null);
         setSelected(null);
         setSelectedWarning({ page: pageNumber, index: nextWarning });
         setDrawing(null);
@@ -704,6 +726,7 @@ export function PdfWorkspace({
                                 isDisabled={pageNumber === 1}
                                 onPress={() => {
                                     setPageNumber((n) => n - 1);
+                                    setFocusedConflict(null);
                                     setDrawing(null);
                                 }}
                             >
@@ -718,6 +741,7 @@ export function PdfWorkspace({
                                 isDisabled={pageNumber === review.pages.length}
                                 onPress={() => {
                                     setPageNumber((n) => n + 1);
+                                    setFocusedConflict(null);
                                     setDrawing(null);
                                 }}
                             >
@@ -922,6 +946,9 @@ export function PdfWorkspace({
                                                 tabIndex={0}
                                                 aria-label={`Область ${c.text}`}
                                                 aria-pressed={selected === c.id}
+                                                data-pdf-conflict={
+                                                    focusedConflict?.includes(c.id) || undefined
+                                                }
                                                 onClick={() => {
                                                     if (!drawing) select(c);
                                                 }}
@@ -943,19 +970,38 @@ export function PdfWorkspace({
                                                         width={b[2] - b[0]}
                                                         height={b[3] - b[1]}
                                                         fill={
+                                                            focusedConflict?.includes(c.id)
+                                                                ? "var(--warning)"
+                                                                : selected === c.id
+                                                                  ? "var(--accent)"
+                                                                  : "transparent"
+                                                        }
+                                                        fillOpacity={
+                                                            focusedConflict?.includes(c.id) ||
                                                             selected === c.id
-                                                                ? "var(--accent)"
-                                                                : "transparent"
+                                                                ? 0.14
+                                                                : 0
                                                         }
-                                                        fillOpacity={selected === c.id ? 0.14 : 0}
                                                         stroke={
-                                                            c.decision === "accepted"
-                                                                ? "var(--success)"
-                                                                : c.decision === "rejected"
-                                                                  ? "var(--muted)"
-                                                                  : "var(--accent)"
+                                                            focusedConflict?.includes(c.id)
+                                                                ? "var(--warning)"
+                                                                : c.decision === "accepted"
+                                                                  ? "var(--success)"
+                                                                  : c.decision === "rejected"
+                                                                    ? "var(--muted)"
+                                                                    : "var(--accent)"
                                                         }
-                                                        strokeWidth={selected === c.id ? 3 : 1}
+                                                        strokeWidth={
+                                                            focusedConflict?.includes(c.id) ||
+                                                            selected === c.id
+                                                                ? 3
+                                                                : 1
+                                                        }
+                                                        strokeDasharray={
+                                                            focusedConflict?.[1] === c.id
+                                                                ? "6 4"
+                                                                : undefined
+                                                        }
                                                         vectorEffect="non-scaling-stroke"
                                                     />
                                                 ))}
@@ -1064,6 +1110,7 @@ export function PdfWorkspace({
                                     isDisabled={busy}
                                     onPress={() => {
                                         setPageNumber(nextUnchecked.page);
+                                        setFocusedConflict(null);
                                         setDrawing(null);
                                         setDraft(null);
                                     }}
@@ -1071,6 +1118,17 @@ export function PdfWorkspace({
                                     Проверить страницу {nextUnchecked.page}
                                 </Button>
                             ) : null}
+                            {conflict && (
+                                <Button
+                                    size="sm"
+                                    variant="tertiary"
+                                    className="self-start"
+                                    isDisabled={busy}
+                                    onPress={showNextConflict}
+                                >
+                                    К следующему пересечению
+                                </Button>
+                            )}
                             <Button
                                 className="w-full"
                                 aria-describedby="pdf-export-status"

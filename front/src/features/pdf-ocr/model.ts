@@ -60,20 +60,53 @@ export function editCandidate(item: PdfCandidate, box: Box): PdfCandidate {
     return { ...item, box, regions: [box], review_kind: "manual", decision: "pending" };
 }
 
+function regionsOverlap(a: PdfCandidate, b: PdfCandidate): boolean {
+    return a.regions.some((left) =>
+        b.regions.some(
+            (right) =>
+                Math.min(left[2], right[2]) > Math.max(left[0], right[0]) &&
+                Math.min(left[3], right[3]) > Math.max(left[1], right[1]),
+        ),
+    );
+}
+
 export function overlappingCandidates(item: PdfCandidate, items: PdfCandidate[]) {
     return items.filter(
         (other) =>
             other.id !== item.id &&
             !other.merged_into &&
             other.page === item.page &&
-            item.regions.some((a) =>
-                other.regions.some(
-                    (b) =>
-                        Math.min(a[2], b[2]) > Math.max(a[0], b[0]) &&
-                        Math.min(a[3], b[3]) > Math.max(a[1], b[1]),
-                ),
-            ),
+            regionsOverlap(item, other),
     );
+}
+
+export function nextPdfConflict(
+    items: PdfCandidate[],
+    current: readonly [string, string] | null,
+): readonly [PdfCandidate, PdfCandidate] | null {
+    const pages = new Map<number, PdfCandidate[]>();
+    for (const item of items) {
+        if (item.merged_into) continue;
+        const page = pages.get(item.page);
+        if (page) page.push(item);
+        else pages.set(item.page, [item]);
+    }
+    let first: readonly [PdfCandidate, PdfCandidate] | null = null;
+    let passedCurrent = current === null;
+    for (const page of pages.values()) {
+        for (const [index, a] of page.entries()) {
+            for (let other = index + 1; other < page.length; other++) {
+                const b = page[other];
+                if (a.decision === "rejected" && b.decision === "rejected") continue;
+                if (!regionsOverlap(a, b)) continue;
+                const pair = [a, b] as const;
+                if (passedCurrent) return pair;
+                first ??= pair;
+                if (current?.[0] === a.id && current[1] === b.id) passedCurrent = true;
+            }
+        }
+    }
+    return first;
 }
 
 export function canCoverCandidates(item: PdfCandidate, others: PdfCandidate[]) {

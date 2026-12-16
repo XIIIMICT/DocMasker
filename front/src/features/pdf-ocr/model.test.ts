@@ -5,6 +5,7 @@ import {
     applyPdfDecision,
     changePdfCandidate,
     editCandidate,
+    nextPdfConflict,
     pointInRaster,
     regionText,
     retypeCandidate,
@@ -104,6 +105,20 @@ describe("PDF explicit covering mask", () => {
         expect(() =>
             applyPdfDecision([a, region("auto", [0, 0, 100, 50])], "auto", "accepted", true),
         ).toThrow();
+    });
+    test("next conflict visits distinct pairs on their own pages and wraps", () => {
+        const first = region("first", [10, 10, 60, 30]);
+        const second = region("second", [40, 10, 90, 30]);
+        const third = { ...region("third", [10, 10, 60, 30], "accepted"), page: 2 };
+        const fourth = { ...region("fourth", [50, 20, 95, 30], "rejected"), page: 2 };
+        const merged = { ...region("merged", [10, 10, 90, 30], "accepted"), merged_into: first.id };
+        const items = [first, second, merged, third, fourth];
+        expect(nextPdfConflict(items, null)).toEqual([first, second]);
+        expect(nextPdfConflict(items, ["first", "second"])).toEqual([third, fourth]);
+        expect(nextPdfConflict(items, ["third", "fourth"])).toEqual([first, second]);
+        expect(nextPdfConflict(items, ["removed", "second"])).toEqual([first, second]);
+        expect(nextPdfConflict([first, merged, third], null)).toBeNull();
+        expect(nextPdfConflict([{ ...third, decision: "rejected" }, fourth], null)).toBeNull();
     });
     test("full address text comes from all OCR words in the area, ordered by scan lines", () => {
         const page = {

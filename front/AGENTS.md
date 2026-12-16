@@ -681,6 +681,8 @@ restoration to pending after edits, and complete area text from immutable OCR
 words. Hide absorbed child cards/overlays, retain them in server decisions, and
 count the covering region once. See `docs/PDF_OCR_MVP.md`; do not weaken the
 separate Word/Excel overlap rules.
+Conflict navigation highlights both regions and centers their combined bounds.
+See `docs/PDF_OCR_MVP.md`.
 
 PDF conversion uses `OcrPageEditor` for cell correction, not masking decisions.
 Keep its address layout aligned with the XLSX builder. The scan/editor separator

@@ -110,7 +110,10 @@ for `front/e2e/pdf-row-boundaries.smoke.spec.ts`
 Changing a type or region returns that occurrence to pending and clears stale
 detector metadata. Only active types can be accepted or exported. The server
 binds selection to analysis identity and rejects stale sets and overlapping
-accepted occurrences. Equal values remain independent.
+accepted occurrences. Equal values remain independent. «К следующему
+пересечению» cycles through the remaining intersecting pairs, highlights both
+regions and centers their combined bounds on the scan, including on another
+page. Navigating a conflict does not change either decision.
 
 Manual covering regions can explicitly absorb smaller findings at the same
 location. Before acceptance the UI lists every overlapping finding, including
