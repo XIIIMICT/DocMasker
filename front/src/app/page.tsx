@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 
 import { preferencesScope } from "@/features/masking-profiles/storage-scope";
+import { temporaryAccessEnabled } from "@/shared/auth/access-mode";
 import { sessionCookieName } from "@/shared/auth/telegram";
 
 import { MaskerPage } from "./masker-page";
@@ -19,5 +20,8 @@ export const dynamic = "force-dynamic";
 export default async function Home() {
     const supportMail = (process.env.SUPPORT_MAIL ?? "").trim();
     const scope = await preferencesScope((await cookies()).get(sessionCookieName())?.value ?? "");
-    return <MaskerPage supportMail={supportMail} preferenceScope={scope} />;
+    // Temporary sign-in creates a new subject each time. The guide preference
+    // belongs to this browser in temporary mode and to the account in Telegram mode.
+    const welcomeScope = scope && temporaryAccessEnabled() ? "temporary-browser" : scope;
+    return <MaskerPage supportMail={supportMail} preferenceScope={welcomeScope} />;
 }

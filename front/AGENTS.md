@@ -622,6 +622,10 @@ mock the transport; do not send synthetic requests to a real administrator.
 ## Help and authored release history
 
 Keep the quick-start modal/header trigger in `welcome-guide.tsx`. Its details
+use a browser-scoped auto-open preference for temporary access and an
+account-scoped preference for Telegram access. Temporary subjects rotate at
+every sign-in.
+The details
 switch inside that same modal via `help-center.tsx`, never a nested modal or
 workflow reset. Canonical operator content and release data are separate JSON
 files under `shared/help/`; maintenance/schema/audit live in `docs/HELP_CONTENT.md`.
