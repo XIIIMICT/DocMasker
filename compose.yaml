@@ -106,6 +106,7 @@ services:
       <<: *db-env
       AUTH_APP_ORIGIN: ${AUTH_APP_ORIGIN:?}
       AUTH_SECRET: ${AUTH_SECRET:?}
+      WORKER_METRICS_HOST: worker-dev
     volumes:
       - jobs-data:/app/jobs
       # Private runtime exceptions: mounted read-only, never baked into the image.

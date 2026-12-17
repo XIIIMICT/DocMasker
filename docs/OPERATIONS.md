@@ -581,7 +581,9 @@ this same compose set `BACKEND_METRICS_HOST=back` and
 `WORKER_METRICS_HOST=worker` (prod `back` is published on loopback only, so
 `host.docker.internal` cannot see it). For an external app/server set both to
 `host.docker.internal` or the central host; `WORKER_METRICS_PORT=8002` by
-default. There is no Pushgateway — the worker is scraped.
+default. The development worker binds to its service name `worker-dev` on
+`dm-net-dev`. Its metrics port stays private to that network. There is no
+Pushgateway — the worker is scraped.
 
 ### Retention and volumes
 

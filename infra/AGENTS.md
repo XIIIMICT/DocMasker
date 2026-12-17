@@ -38,7 +38,8 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   Alertmanager entrypoints across all three projects and the DWH stack.
 - `infra/compose.ci.yaml` is the isolated CI stack: back **18001**, front
   **15001** (loopback-only), with a synthetic `SUPPORT_MAIL` fixture so e2e
-  sees the real header support link; Keycloak is loopback-only on **18080** with
+  sees the real header support link; CI Keycloak is loopback-only on **18081**
+  (the development stand uses **18080**) with
   a synthetic realm/client; postgres/valkey are **private** (no published
   ports), never load the developer's `.env`, and the `jobs-data` volume is
   mounted into `back` and `worker`. CI boots `back worker front` with
@@ -110,6 +111,10 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   verifies signed identity headers; workers use the owner context already
   persisted on each job. Do not pass this HMAC secret to isolated Office/PDF
   handlers.
+- The dev worker binds metrics to `worker-dev` on its own Docker network.
+  Keep the production Prometheus target independent of this service name.
+- Keep browser session files, traces, and test reports outside the frontend
+  build context. Playwright writes a signed session to `front/.auth/`.
 - Masking config: `MASKING_CONFIG_DIR=/app/config/masking` (default in the
   image), `MASKING_CONFIG_DIGEST=auto` (computed from the loaded snapshot).
   `back/config/masking/` is copied into the image **except** the private
