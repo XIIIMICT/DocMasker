@@ -55,13 +55,14 @@ monitoring and deployment layout.
   quotas, token revocation or public-facing deployment readiness.
 - Migration history stays linear from `0002_staging_recovery`. Users and owner
   columns are added in `0003_users_identity` and `0004_job_ownership`; the
-  current `0005_document_workflows` adds owner-scoped review/batch metadata and
-  processing lanes. No data or migration chain is copied from the source branch.
+  `0005_document_workflows` adds owner-scoped review/batch metadata and
+  processing lanes. `3248fa2b6afd` adds the account theme preference.
 
 ## Verification
 
 Unit and PostgreSQL integration tests cover signed identity validation,
 owner-scoped reads/cancellation, owner-isolated dedupe/cache keys, migration
 shape and no PII in logs. The CI browser suite uses the real local Keycloak
-realm. Two-user verification and external Keycloak setup remain release gates
-in `docs/PRODUCTION_READINESS.md`.
+realm and compares foreign and missing job ids for two independent users.
+Verification with the target issuer and database remains a release gate in
+`docs/PRODUCTION_READINESS.md`.

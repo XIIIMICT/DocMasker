@@ -14,7 +14,8 @@ procedures (backup, probes, runbooks) live in `docs/OPERATIONS.md`.
   There is no anonymous or local-password mode. The configuration and local
   stand are documented in `docs/KEYCLOAK.md`.
 - **The Next server proxy is the backend trust boundary.** It verifies the
-  session and signs the `X-DocMasker-*` identity headers with HMAC-SHA256.
+  session, rejects missing or mismatched browser origins on writes before
+  reading the body and signs the `X-DocMasker-*` identity headers with HMAC-SHA256.
   FastAPI verifies their signature and age on every `/api/*` data request and
   checks the canonical Origin on writes. Direct backend requests without a
   valid signed identity receive 401. The browser calls only the front origin.

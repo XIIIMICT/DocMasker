@@ -1,13 +1,11 @@
-import { randomUUID } from "node:crypto";
-
 import { NextResponse } from "next/server";
 
-import { postToBackend, requireProxySession } from "@/shared/api/proxy";
+import { postToBackend, proxyError, requireProxySession } from "@/shared/api/proxy";
+import { allowAuthRequest } from "@/shared/auth/rate-limit";
 import {
     getSessionConfig,
     sessionCookieOptions,
     sessionFromRequest,
-    sessionMaxAgeSeconds,
     SESSION_COOKIE,
     encodeSession,
 } from "@/shared/auth/session";
@@ -20,16 +18,19 @@ export async function PATCH(request: Request): Promise<Response> {
     if (unauthorized) return unauthorized;
 
     const session = sessionFromRequest(request);
-    if (!session) return failure(401, "unauthorized", "Войдите в систему, чтобы продолжить.");
+    if (!session) return proxyError(401, "unauthorized", "Войдите в систему, чтобы продолжить.");
+    if (!allowAuthRequest(request, session.sub))
+        return proxyError(429, "too_many_requests", "Слишком много запросов. Попробуйте позже.");
 
     const payload: unknown = await request.json().catch(() => null);
     if (
         !payload ||
         typeof payload !== "object" ||
+        Object.keys(payload).length !== 1 ||
         !("theme" in payload) ||
         !isThemePreference(payload.theme)
     ) {
-        return failure(422, "validation_error", "Выберите допустимую тему оформления.");
+        return proxyError(422, "validation_error", "Выберите допустимую тему оформления.");
     }
 
     let upstream: Response;
@@ -46,7 +47,7 @@ export async function PATCH(request: Request): Promise<Response> {
             request,
         );
     } catch {
-        return failure(503, "profile_unavailable", "Не удалось сохранить настройки профиля.");
+        return proxyError(503, "profile_unavailable", "Не удалось сохранить настройки профиля.");
     }
 
     const headers = new Headers({
@@ -68,7 +69,7 @@ export async function PATCH(request: Request): Promise<Response> {
         !("theme" in profile) ||
         !isThemePreference(profile.theme)
     ) {
-        return failure(502, "profile_unavailable", "Не удалось сохранить настройки профиля.");
+        return proxyError(502, "profile_unavailable", "Не удалось сохранить настройки профиля.");
     }
 
     const response = NextResponse.json(
@@ -78,22 +79,10 @@ export async function PATCH(request: Request): Promise<Response> {
     response.cookies.set(
         SESSION_COOKIE,
         encodeSession({ ...session, theme: profile.theme }),
-        sessionCookieOptions(getSessionConfig(), sessionMaxAgeSeconds()),
+        sessionCookieOptions(
+            getSessionConfig(),
+            Math.max(0, Math.floor((session.expiresAt - Date.now()) / 1000)),
+        ),
     );
     return response;
-}
-
-function failure(status: number, code: string, detail: string): Response {
-    const requestId = randomUUID();
-    return Response.json(
-        { code, detail, request_id: requestId },
-        {
-            status,
-            headers: {
-                "Cache-Control": "no-store",
-                Pragma: "no-cache",
-                "X-Request-ID": requestId,
-            },
-        },
-    );
 }

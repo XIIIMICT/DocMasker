@@ -100,9 +100,9 @@ trees above. Tests: `back/tests/` (see `docs/TESTING.md`).
     and freshness in `auth/identity.py`. Write requests must have the canonical
     `AUTH_APP_ORIGIN`. Durable job routes pass the OIDC `sub` into owner-scoped
     repository calls; keep the same context when adding endpoints or work in
-    executor pools. The auth profile endpoint stores only the theme preference
-    on that user's row, and login refreshes identity claims without resetting
-    it. See `docs/KEYCLOAK.md` and `docs/API.md`.
+    executor pools. Only login may upsert identity claims. Update the theme
+    by subject so an old tab cannot restore earlier claims. See
+    `docs/KEYCLOAK.md` and `docs/API.md`.
 14. Alembic autogenerate is restricted to DocMasker tables because local
     Keycloak can share the PostgreSQL database. Review every generated revision;
     the filter and procedure are in `migrations/env.py` and `docs/OPERATIONS.md`.

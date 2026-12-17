@@ -10,7 +10,9 @@ same Authorization Code + PKCE S256 flow.
 1. `/api/auth/login` creates single-use `state`, `nonce` and PKCE verifier
    cookies (10 minutes), then redirects to the public issuer with the
    `openid profile email` scope. The callback URI is always
-   `${AUTH_APP_ORIGIN}/api/auth/callback`.
+   `${AUTH_APP_ORIGIN}/api/auth/callback`. The working page preserves query
+   parameters, including repeated values, in the local return path. The
+   callback rechecks the normalized path before redirecting.
 2. `/api/auth/callback` checks `state`, exchanges the code at the internal
    issuer using `client_secret_basic` by default, verifies the ID token against
    the issuer JWKS and configured signing algorithms, then checks `nonce` and
@@ -22,7 +24,8 @@ same Authorization Code + PKCE S256 flow.
    HMAC-SHA256 signature uses `AUTH_SECRET`; the configured session lifetime is
    independent of the short ID-token lifetime and Keycloak SSO session. Logging
    out clears the DocMasker cookie; it does not end the Keycloak SSO session.
-4. The Next server proxy signs the user identity headers for FastAPI. The
+4. The Next server proxy rejects writes unless the browser supplied the exact
+   `AUTH_APP_ORIGIN`, then signs the user identity headers for FastAPI. The
    backend rejects missing, stale or invalid signatures with 401 and rejects
    writes with an unexpected Origin with 403. Job reads, downloads and
    cancellation are scoped to the stable OIDC `sub`; another user's or an old
@@ -32,7 +35,9 @@ The `users` table uses lowercase email as its primary key and has a unique
 `oidc_sub`. Successful logins upsert by `oidc_sub`, refreshing the email,
 username, name and verification flag while preserving the stored theme
 preference. Profile theme changes are stored in `users.theme` and copied into
-the signed session for rendering; `system`, `light` and `dark` are supported.
+the signed session for rendering. Saving a theme never extends the session
+deadline or writes the login claims again. The profile dialog offers
+`system`, `light`, `dark` and confirmed logout. The header opens this dialog.
 Jobs are owned by `oidc_sub`, so an email change does not transfer or orphan a
 user's queue. The `user` role is assigned by default. The `admin` value is
 reserved in the schema and has no active UI or privileges.
@@ -56,8 +61,8 @@ Do not use the test values below outside the isolated CI stack.
 | `AUTH_KEYCLOAK_TOKEN_ENDPOINT_AUTH_METHOD` | `client_secret_basic` by default; `client_secret_post` is available for providers that require it. |
 | `AUTH_SESSION_MAX_AGE_SECONDS` | Application cookie lifetime; default 30 days. It does not extend or validate the Keycloak token. |
 | `AUTH_IDENTITY_TTL_SECONDS` | Maximum age of a signed front-to-back identity header set; default 60 seconds. |
-| `AUTH_RATE_LIMIT_MAX` | Maximum requests per auth route and rate-limit window; default 20 per minute. |
-| `AUTH_TRUSTED_PROXY_COUNT` | Number of trusted reverse proxies used to select the client address from forwarding headers. Keep at 0 unless the proxy chain is configured and trusted. |
+| `AUTH_RATE_LIMIT_MAX` | Maximum requests per route in each front process, default 20 per minute. Login, callback and logout have separate counters. Profile writes are counted per authenticated subject. |
+| `AUTH_TRUSTED_PROXY_COUNT` | Number of trusted proxies appending to `X-Forwarded-For`. At zero, ignore all forwarding headers and share a counter per public auth route. With N trusted hops, use the Nth address from the right. Missing or invalid addresses share one counter. |
 
 For host-run `bun dev`, `AUTH_KEYCLOAK_INTERNAL_ISSUER` must be reachable from
 the host. The Compose `.env.example` value uses the `keycloak` service name and
@@ -67,6 +72,10 @@ the ID token's `iss` must match `AUTH_KEYCLOAK_TOKEN_ISSUER` exactly, including
 scheme and any path prefix.
 
 ## Local Keycloak stand
+
+The isolated CI stack uses `127.0.0.1:18081` for its own issuer and
+`127.0.0.1:15001` for the application. It can run alongside development
+without taking over the local realm or database.
 
 1. Set the required auth values in the root `.env`. The default host port is
    `18080` to keep the ReportCollector Keycloak stand on `8080` separate. If

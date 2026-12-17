@@ -1,7 +1,5 @@
-import { randomUUID } from "node:crypto";
-
 import { proxyUnmaskRequest } from "@/shared/api/mask-proxy";
-import { requireProxySession } from "@/shared/api/proxy";
+import { proxyError, requireProxySession } from "@/shared/api/proxy";
 
 export const dynamic = "force-dynamic";
 
@@ -18,14 +16,7 @@ export async function POST(request: Request) {
         keys?: unknown;
     } | null;
     if (!payload || typeof payload.text !== "string" || typeof payload.keys !== "string") {
-        return Response.json(
-            {
-                code: "validation_error",
-                detail: "Нужны поля «text» и «keys».",
-                request_id: randomUUID(),
-            },
-            { status: 422 },
-        );
+        return proxyError(422, "validation_error", "Нужны поля «text» и «keys».");
     }
 
     return proxyUnmaskRequest(payload.text, payload.keys, request.signal, request);

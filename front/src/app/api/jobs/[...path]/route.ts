@@ -1,49 +1,29 @@
-import { passThrough, postToBackend, requireProxySession } from "@/shared/api/proxy";
-import type { ProxyRoute } from "@/shared/api/timeouts";
+import { passThrough, postToBackend, proxyError, requireProxySession } from "@/shared/api/proxy";
 
 export const dynamic = "force-dynamic";
 
-/**
- * Proxy the durable-job API (ADR-0002) to the backend. Short JSON requests use
- * the 15 s timeout; result downloads are streamed through unchanged (including
- * Cache-Control: no-store) with the finite result timeout. The opaque job id is
- * the only path parameter.
- */
-async function forward(request: Request, path: string, route: ProxyRoute): Promise<Response> {
-    const unauthorized = requireProxySession(request);
-    if (unauthorized) return unauthorized;
-    const contentType = request.headers.get("Content-Type");
-    const init: RequestInit = { method: request.method };
-    if (request.method !== "GET" && request.method !== "HEAD") {
-        // Stream the body instead of buffering it into an ArrayBuffer (§8.5).
-        init.body = request.body;
-        if (contentType) init.headers = { "Content-Type": contentType };
+const jobId = /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i;
+type JobContext = { params: Promise<{ path: string[] }> };
+
+async function forward(request: Request, { params }: JobContext) {
+    const denied = requireProxySession(request);
+    if (denied) return denied;
+    const { path } = await params;
+    const [id, action] = path;
+    const cancel = request.method === "DELETE";
+    const result = !cancel && path.length === 2 && action === "result";
+    // Next supplies decoded segments. Never forward arbitrary path components.
+    if (!id || !jobId.test(id) || (path.length !== 1 && !result)) {
+        return proxyError(404, "job_not_found", "Задание не найдено.");
     }
-    const response = await postToBackend(path, init, route, request.signal, request);
-    return passThrough(response, [
-        "Content-Type",
-        "Content-Disposition",
-        "Cache-Control",
-        "X-Request-ID",
-        "Retry-After",
-    ]);
+    const response = await postToBackend(
+        `/api/jobs/${id}${result ? "/result" : ""}`,
+        { method: request.method },
+        cancel ? "job-cancel" : result ? "job-result" : "job-status",
+        request.signal,
+        request,
+    );
+    return passThrough(response, ["Content-Disposition", "Retry-After"]);
 }
 
-export async function POST(request: Request) {
-    return forward(request, "/api/jobs", "job-submit");
-}
-
-export async function GET(request: Request, { params }: { params: Promise<{ path: string[] }> }) {
-    const { path } = await params;
-    const joined = path.join("/");
-    const route: ProxyRoute = joined.endsWith("/result") ? "job-result" : "job-status";
-    return forward(request, `/api/jobs/${joined}`, route);
-}
-
-export async function DELETE(
-    request: Request,
-    { params }: { params: Promise<{ path: string[] }> },
-) {
-    const { path } = await params;
-    return forward(request, `/api/jobs/${path.join("/")}`, "job-cancel");
-}
+export { forward as GET, forward as DELETE };

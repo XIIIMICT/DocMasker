@@ -1,28 +1,26 @@
-import { randomUUID } from "node:crypto";
-
 import { proxyMaskRequest } from "@/shared/api/mask-proxy";
-import { requireProxySession } from "@/shared/api/proxy";
+import { proxyError, requireProxySession } from "@/shared/api/proxy";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
     const unauthorized = requireProxySession(request);
     if (unauthorized) return unauthorized;
-    let body: { text?: unknown };
+    let body: unknown;
     try {
-        body = (await request.json()) as { text?: unknown };
+        body = await request.json();
     } catch {
-        return Response.json(
-            { code: "bad_json", detail: "Некорректный JSON.", request_id: randomUUID() },
-            { status: 400 },
-        );
+        return proxyError(400, "bad_json", "Некорректный JSON.");
     }
 
-    if (typeof body.text !== "string" || body.text.trim().length === 0) {
-        return Response.json(
-            { code: "empty_text", detail: "Текст пуст.", request_id: randomUUID() },
-            { status: 422 },
-        );
+    if (
+        !body ||
+        typeof body !== "object" ||
+        !("text" in body) ||
+        typeof body.text !== "string" ||
+        body.text.trim().length === 0
+    ) {
+        return proxyError(422, "empty_text", "Текст пуст.");
     }
 
     return proxyMaskRequest(body.text, request.signal, request);

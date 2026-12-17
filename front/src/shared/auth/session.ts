@@ -175,7 +175,7 @@ export function safeReturnTo(value: string | null | undefined): string | undefin
     }
     try {
         const parsed = new URL(value, "https://docmasker.invalid");
-        return parsed.origin === "https://docmasker.invalid"
+        return parsed.origin === "https://docmasker.invalid" && !parsed.pathname.startsWith("//")
             ? `${parsed.pathname}${parsed.search}${parsed.hash}`
             : undefined;
     } catch {

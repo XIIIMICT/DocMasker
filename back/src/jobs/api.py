@@ -206,7 +206,7 @@ async def job_status(
         cancel_requested=job.cancel_requested,
         created_at=job.created_at,
         finished_at=job.finished_at,
-        result_url=result_url if job.has_result else None,
+        result_url=result_url if job.has_result and job.kind in ALLOWED_JOB_KINDS else None,
     )
 
 
@@ -231,6 +231,9 @@ async def job_result(
         job = await run_blocking(get_job)
     except JobNotFoundError as error:
         raise ApiError("job_not_found", "Задание не найдено.", status.HTTP_404_NOT_FOUND) from error
+    # Workflow archives contain private intermediate data and need a dedicated export.
+    if job.kind not in ALLOWED_JOB_KINDS:
+        raise ApiError("job_not_found", "Задание не найдено.", status.HTTP_404_NOT_FOUND)
     if job.status != "succeeded" or job.result_key is None:
         raise ApiError("result_not_ready", "Результат ещё не готов.", status.HTTP_409_CONFLICT)
     store = artifact_store()

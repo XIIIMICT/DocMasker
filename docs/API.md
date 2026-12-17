@@ -484,8 +484,10 @@ One **flat ZIP** (200, `application/zip`, `Cache-Control: no-store`):
 | `mask_file` | masked `.docx` + keys `.yaml` + `manifest.json` (same as sync) |
 | `unmask_file` | restored `.docx` + `manifest.json` (same as sync) |
 
-409 while the job is not `succeeded`; 404 for an unknown id or when the result
-artifact expired (TTL `JOBS_TTL_SECONDS`). The front unpacks `result.json` via
+Only the four kinds above can expose a generic result. Internal workflow jobs
+have a null `result_url` and return 404 here, including for the owner. Public
+jobs return 409 before success and 404 for an unknown id, another user's id
+or an expired artifact (TTL `JOBS_TTL_SECONDS`). The front unpacks `result.json` via
 `jobToMaskResponse`/`jobToUnmaskResponse` and the file ZIPs via
 `jobBundle`/`jobRestoreBundle` (`front/src/shared/api/mask-helpers.ts`).
 

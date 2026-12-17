@@ -33,6 +33,7 @@ The browser only calls its own origin; Next proxies `/api/*` server-side.
 | What | Command |
 |---|---|
 | Data stand, once | `just db-stand` (PostgreSQL + Valkey from `infra/compose.db.yaml`) |
+| Local Keycloak | `just auth-stand` after the data stand (see `docs/KEYCLOAK.md`) |
 | Schema / migration | `just seed` · `just migrate` (legacy host) · `just migrate-docker` / `just migrate-docker-current` (deployments) · `just revision "msg"` — procedure in `docs/OPERATIONS.md` §2.2 |
 | Gated Docker seed | `just seed-docker` (additive/idempotent) · `just seed-docker-current` (read-only: revision + `jobs.staging_until`) · `just seed-docker-reset` (destructive, maintainer approval only) — `docs/OPERATIONS.md` §2.3 |
 | Dev / prod app stack | `just dev` / `just prod` (after the stand is seeded) |
@@ -46,7 +47,8 @@ The browser only calls its own origin; Next proxies `/api/*` server-side.
 
 - **Never log or leak** inputs, keys, entity values, filenames, DB messages or
   tracebacks. Error responses carry only `{code, detail, request_id}` in Russian
-  (`detail`) plus `X-Request-ID`. No auth/tenants in scope — private deployment.
+  (`detail`) plus `X-Request-ID`. Require Keycloak login and isolate private
+  data by the authenticated subject. See `docs/KEYCLOAK.md`.
 - **Secrets:** credentials live only in the root `.env` (gitignored); private
   `back/config/masking/exceptions.yaml` is gitignored and mounted read-only.
   Never commit real PII or credentials; CI uses `exceptions.example.yaml`.

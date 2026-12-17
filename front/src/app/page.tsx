@@ -15,9 +15,21 @@ export const dynamic = "force-dynamic";
  * address never has to be baked into the client bundle. An empty value simply
  * hides the control in the header.
  */
-export default async function Home() {
+export default async function Home({
+    searchParams,
+}: {
+    searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
     const session = await getSession();
-    if (!session) redirect("/api/auth/login?return_to=%2F");
+    if (!session) {
+        const query = new URLSearchParams();
+        for (const [key, values] of Object.entries(await searchParams)) {
+            if (values === undefined) continue;
+            for (const value of Array.isArray(values) ? values : [values]) query.append(key, value);
+        }
+        const returnTo = query.size ? `/?${query}` : "/";
+        redirect(`/api/auth/login?return_to=${encodeURIComponent(returnTo)}`);
+    }
     const supportMail = (process.env.SUPPORT_MAIL ?? "").trim();
     return (
         <MaskerPage

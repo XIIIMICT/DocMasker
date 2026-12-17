@@ -163,6 +163,35 @@ async def test_result_serves_zip_with_no_store(client: AsyncClient, jobs_env: Se
         assert archive.namelist() == ["masked.docx"]
 
 
+async def test_internal_archive_has_no_generic_download_even_for_its_owner(
+    client: AsyncClient, jobs_env: Settings
+) -> None:
+    from sqlalchemy import create_engine, update
+
+    from src.jobs.schema import jobs
+
+    accepted = await _submit_text(client)
+    repo = JobRepository(jobs_env)
+    try:
+        repo.claim(lease_seconds=30, concurrency=1)
+        repo.succeed(accepted["job_id"], "result", ttl_seconds=3600)
+    finally:
+        repo.dispose()
+    ArtifactStore(jobs_env.jobs_dir).write(accepted["job_id"], "result", b"internal")
+    engine = create_engine(jobs_env.sqlalchemy_database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(update(jobs).where(jobs.c.id == accepted["job_id"]).values(kind="office_review"))
+    finally:
+        engine.dispose()
+    response = await client.get(accepted["status_url"])
+    assert response.status_code == 200
+    assert response.json()["result_url"] is None
+    download = await client.get(accepted["result_url"])
+    assert download.status_code == 404
+    assert download.json()["code"] == "job_not_found"
+
+
 async def test_submit_file_validates_docx(client: AsyncClient, jobs_env: Settings) -> None:
     response = await client.post(
         "/api/jobs",

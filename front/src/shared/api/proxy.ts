@@ -25,19 +25,23 @@ export function passThrough(response: Response, forwardedHeaders: string[] = [])
 }
 
 export function requireProxySession(request: Request): Response | null {
-    return sessionFromRequest(request) ? null : unauthorizedResponse();
+    return sessionFromRequest(request)
+        ? checkOrigin(request, request.method)
+        : unauthorizedResponse();
 }
 
-function unauthorizedResponse(): Response {
+function checkOrigin(request: Request, method: string): Response | null {
+    if (["GET", "HEAD"].includes(method.toUpperCase())) return null;
+    if (request.headers.get("Origin") === getSessionConfig().appOrigin) return null;
+    return proxyError(403, "origin_forbidden", "Источник запроса не разрешён.");
+}
+
+export function proxyError(status: number, code: string, detail: string): Response {
     const requestId = randomUUID();
     return Response.json(
+        { code, detail, request_id: requestId },
         {
-            code: "unauthorized",
-            detail: "Войдите в систему, чтобы продолжить.",
-            request_id: requestId,
-        },
-        {
-            status: 401,
+            status,
             headers: {
                 "Cache-Control": "no-store",
                 Pragma: "no-cache",
@@ -45,6 +49,10 @@ function unauthorizedResponse(): Response {
             },
         },
     );
+}
+
+function unauthorizedResponse(): Response {
+    return proxyError(401, "unauthorized", "Войдите в систему, чтобы продолжить.");
 }
 
 /**
@@ -61,10 +69,11 @@ export async function postToBackend(
     signal?: AbortSignal,
     request?: Request,
 ): Promise<Response> {
-    const session = request ? sessionFromRequest(request) : null;
-    if (!session) {
-        return unauthorizedResponse();
-    }
+    if (!request) return unauthorizedResponse();
+    const session = sessionFromRequest(request);
+    if (!session) return unauthorizedResponse();
+    const forbidden = checkOrigin(request, init.method ?? "GET");
+    if (forbidden) return forbidden;
     const targetUrl = new URL(path, getBackendInternalUrl());
     const timeout = timeoutForRoute(route);
     const combined = signal
@@ -72,9 +81,9 @@ export async function postToBackend(
         : AbortSignal.timeout(timeout);
     const headers = new Headers(init.headers);
     for (const [name, value] of buildIdentityHeaders(session)) headers.set(name, value);
-    if (["POST", "PUT", "PATCH", "DELETE"].includes((init.method ?? "GET").toUpperCase())) {
-        headers.set("Origin", getSessionConfig().appOrigin);
-    }
+    const origin = request.headers.get("Origin");
+    if (origin && init.method && !["GET", "HEAD"].includes(init.method.toUpperCase()))
+        headers.set("Origin", origin);
     return fetch(targetUrl, {
         ...init,
         headers,

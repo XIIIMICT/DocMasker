@@ -168,7 +168,8 @@ TypeScript indexing"). Durable coding rules:
    `proxy.ts::postToBackend` combines `AbortSignal.timeout` with the incoming
    abort signal, forwards `X-Request-ID`, and streams multipart unchanged
    (`duplex: "half"`, never `formData()`). Long work goes through `/api/jobs`
-   (`app/api/jobs/[...path]/route.ts`): `waitForJob` polls `status_url` with
+   (`app/api/jobs/route.ts` handles submission and `[...path]/route.ts` handles
+   status, download and cancellation). `waitForJob` polls `status_url` with
    backoff under `JOB_WAIT_TIMEOUT_MS`, unpacks the flat result ZIP, and
    `endJob()` clears the id on a terminal state or dismissal.
 8. Job cancel/resume: only the opaque job id is kept in
@@ -251,8 +252,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 `app/page.tsx` verifies the signed session and redirects unauthenticated
 visitors to `/api/auth/login`. `shared/auth/` owns the HMAC session and signed
-identity headers; the three `app/api/auth/*` routes own OIDC. Never store
+identity headers. Routes under `app/api/auth/` own OIDC and profile updates. Never store
 tokens, claims, inputs, keys or passwords in browser storage or logs. API route
 handlers fail closed without `dm_session`; the central backend proxy signs the
-identity and uses `AUTH_APP_ORIGIN` for writes. E2E auth tests use the real
+identity after validating the browser's original `Origin` against
+`AUTH_APP_ORIGIN` on writes. E2E auth tests use the real
 local Keycloak flow, not a password bypass. See `docs/KEYCLOAK.md`.

@@ -3,7 +3,7 @@
 from functools import lru_cache
 from typing import TYPE_CHECKING
 
-from sqlalchemy import create_engine, func
+from sqlalchemy import create_engine, func, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.engine import Engine
 
@@ -25,7 +25,7 @@ class UserRepository:
             connect_args={"connect_timeout": int(settings.db_connect_timeout_seconds)},
         )
 
-    def upsert(self, identity: UserIdentity, *, theme: ThemePreference | None = None) -> ThemePreference:
+    def upsert(self, identity: UserIdentity) -> ThemePreference:
         values = {
             "email": identity.email,
             "oidc_sub": identity.sub,
@@ -33,8 +33,6 @@ class UserRepository:
             "name": identity.name,
             "email_verified": identity.email_verified,
         }
-        if theme is not None:
-            values["theme"] = theme
         statement = insert(users).values(**values)
         updates = {
             "email": statement.excluded.email,
@@ -43,14 +41,24 @@ class UserRepository:
             "email_verified": statement.excluded.email_verified,
             "updated_at": func.now(),
         }
-        if theme is not None:
-            updates["theme"] = statement.excluded.theme
         statement = statement.on_conflict_do_update(
             index_elements=[users.c.oidc_sub],
             set_=updates,
         ).returning(users.c.theme)
         with self._engine.begin() as connection:
             return _theme_preference(connection.execute(statement).scalar_one())
+
+    def update_theme(self, sub: str, theme: ThemePreference) -> ThemePreference | None:
+        # A session from another tab may predate the most recent Keycloak login.
+        statement = (
+            update(users)
+            .where(users.c.oidc_sub == sub)
+            .values(theme=theme, updated_at=func.now())
+            .returning(users.c.theme)
+        )
+        with self._engine.begin() as connection:
+            saved = connection.execute(statement).scalar_one_or_none()
+        return _theme_preference(saved) if saved is not None else None
 
     def dispose(self) -> None:
         self._engine.dispose()

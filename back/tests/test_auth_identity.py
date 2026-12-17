@@ -1,18 +1,21 @@
 """Authentication boundary tests use synthetic identities and headers only."""
 
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import UTC, datetime
 from hashlib import sha256
 from hmac import new
 from urllib.parse import quote
+from uuid import uuid4
 
 import pytest
 from fastapi import APIRouter, Depends, FastAPI
 from httpx2 import ASGITransport, AsyncClient
 
 from src.auth.identity import CLAIM_HEADERS, InvalidIdentityError, require_authenticated_user, verify_signed_identity
+from src.auth.repository import UserRepository
 from src.auth.schema import users
-from src.config import get_settings
+from src.config import Settings, get_settings
 from src.errors import install_error_handlers
 
 
@@ -114,9 +117,9 @@ async def test_login_session_registration_upserts_the_current_identity(monkeypat
     captured: list[object] = []
 
     class Repository:
-        def upsert(self, identity: object, *, theme: str | None = None) -> str:
+        def upsert(self, identity: object) -> str:
             captured.append(identity)
-            return theme or "system"
+            return "system"
 
     async def run_blocking(callback: Callable[[], object]) -> object:
         return callback()
@@ -136,12 +139,12 @@ async def test_profile_update_persists_theme_for_the_authenticated_identity(monk
     from src.auth import api as auth_api
     from src.main import app
 
-    captured: list[tuple[object, str | None]] = []
+    captured: list[tuple[str, str]] = []
 
     class Repository:
-        def upsert(self, identity: object, *, theme: str | None = None) -> str:
-            captured.append((identity, theme))
-            return theme or "system"
+        def update_theme(self, sub: str, theme: str) -> str:
+            captured.append((sub, theme))
+            return theme
 
     async def run_blocking(callback: Callable[[], object]) -> object:
         return callback()
@@ -157,9 +160,31 @@ async def test_profile_update_persists_theme_for_the_authenticated_identity(monk
 
     assert response.status_code == 200
     assert response.json() == {"theme": "dark"}
-    assert len(captured) == 1
-    assert getattr(captured[0][0], "sub", None) == "test-subject"
-    assert captured[0][1] == "dark"
+    assert captured == [("test-subject", "dark")]
+
+
+def test_theme_update_keeps_the_latest_login_claims(pg_url: str, migrated_database: None) -> None:
+    from sqlalchemy import create_engine, delete, select
+
+    sub = str(uuid4())
+    identity = replace(verify_signed_identity(signed_headers()), sub=sub, email=f"{sub}@example.test")
+    repository = UserRepository(Settings.model_validate({"database_url": pg_url}))
+    engine = create_engine(pg_url)
+    try:
+        assert repository.update_theme(sub, "dark") is None
+        assert repository.upsert(identity) == "system"
+        refreshed = replace(identity, name="New Name", email=f"new-{sub}@example.test")
+        assert repository.upsert(refreshed) == "system"
+        assert repository.update_theme(identity.sub, "dark") == "dark"
+        with engine.connect() as connection:
+            row = connection.execute(select(users).where(users.c.oidc_sub == sub)).one()
+            assert (row.name, row.email, row.theme, row.role) == (refreshed.name, refreshed.email, "dark", "user")
+        assert repository.upsert(refreshed) == "dark"
+    finally:
+        repository.dispose()
+        with engine.begin() as connection:
+            connection.execute(delete(users).where(users.c.oidc_sub == sub))
+        engine.dispose()
 
 
 async def test_profile_update_rejects_unknown_theme_without_echoing_input() -> None:

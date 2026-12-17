@@ -1,6 +1,4 @@
-import { randomUUID } from "node:crypto";
-
-import { passThrough, postToBackend, requireProxySession } from "@/shared/api/proxy";
+import { passThrough, postToBackend, proxyError, requireProxySession } from "@/shared/api/proxy";
 
 export const dynamic = "force-dynamic";
 
@@ -20,21 +18,10 @@ export async function POST(request: Request): Promise<Response> {
             size += value.byteLength;
             if (size > MAX_SNAPSHOT_BYTES) {
                 await reader.cancel();
-                const requestId = randomUUID();
-                return Response.json(
-                    {
-                        code: "profile_settings_too_large",
-                        detail: "Настройки профиля превышают допустимый размер.",
-                        request_id: requestId,
-                    },
-                    {
-                        status: 413,
-                        headers: {
-                            "Cache-Control": "no-store",
-                            Pragma: "no-cache",
-                            "X-Request-ID": requestId,
-                        },
-                    },
+                return proxyError(
+                    413,
+                    "profile_settings_too_large",
+                    "Настройки профиля превышают допустимый размер.",
                 );
             }
             chunks.push(value);
