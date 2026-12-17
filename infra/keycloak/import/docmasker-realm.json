@@ -1,0 +1,56 @@
+{
+  "realm": "docmasker",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "roles": {
+    "realm": [
+      { "name": "user", "description": "Standard DocMasker user" },
+      { "name": "admin", "description": "Reserved role; no admin capabilities are enabled" }
+    ]
+  },
+  "defaultRoles": ["user"],
+  "clients": [
+    {
+      "clientId": "DocMasker",
+      "name": "DocMasker",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": false,
+      "clientAuthenticatorType": "client-secret",
+      "secret": "__DOCMASKER_CLIENT_SECRET__",
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": [
+        "http://127.0.0.1:5001/api/auth/callback",
+        "http://127.0.0.1:15001/api/auth/callback"
+      ],
+      "webOrigins": ["http://127.0.0.1:5001", "http://127.0.0.1:15001"],
+      "defaultClientScopes": ["profile", "email", "roles"]
+    }
+  ],
+  "users": [
+    {
+      "username": "docmasker-e2e-one",
+      "email": "docmasker-e2e-one@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Test",
+      "lastName": "One",
+      "credentials": [{ "type": "password", "value": "DocMasker-e2e-1!", "temporary": false }],
+      "realmRoles": ["user"]
+    },
+    {
+      "username": "docmasker-e2e-two",
+      "email": "docmasker-e2e-two@example.test",
+      "emailVerified": true,
+      "enabled": true,
+      "firstName": "Test",
+      "lastName": "Two",
+      "credentials": [{ "type": "password", "value": "DocMasker-e2e-2!", "temporary": false }],
+      "realmRoles": ["user"]
+    }
+  ]
+}

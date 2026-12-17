@@ -17,7 +17,7 @@ export type AppMode = (typeof MODES)[number]["key"];
  * The brand with a mode dropdown, mirroring ReportCollector's project switcher:
  * the app name followed by a ghost button showing the active mode, which opens
  * a menu on hover (see `HoverDropdown`). The switcher lives inside the brand,
- * so the header stays a two-slot layout (brand | theme switcher).
+ * so the header stays a two-slot layout (brand | profile control).
  */
 export function Brand({
     mode,

@@ -125,8 +125,9 @@
 }
 
 /* Two slots: the brand (with the mode switcher inside it) on the left and the
-   theme switcher pushed to the right edge. */
+   profile control pushed to the right edge. */
 .app-header {
+    position: relative;
     z-index: 20;
     display: flex;
     min-height: 4.2rem;
@@ -143,13 +144,116 @@
     align-self: center;
 }
 
-/* Right-aligned header slot (theme switcher + support link). */
+/* Right-aligned header slot (profile, theme, logout and support). */
 .app-header__end {
     display: flex;
     min-width: 0;
     align-items: center;
     margin-left: auto;
     gap: 0.85rem;
+}
+
+.profile-pill {
+    height: auto;
+    width: auto;
+    min-width: 0;
+    max-width: 24rem;
+    flex: 0 1 auto;
+    justify-content: flex-start;
+    padding-block: 0.625rem;
+}
+
+.profile-pill__avatar {
+    flex: 0 0 auto;
+}
+
+.profile-pill__copy {
+    display: grid;
+    min-width: 0;
+    flex: 1;
+    gap: 0.05rem;
+    text-align: left;
+}
+
+.profile-pill__copy strong,
+.profile-pill__copy small {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.app-header__logout {
+    flex: 0 0 auto;
+    gap: 0.4rem;
+}
+
+.app-header__logout-label {
+    white-space: nowrap;
+}
+
+.theme-save-error {
+    max-width: 11rem;
+    overflow: hidden;
+    color: var(--danger);
+    font-size: 0.72rem;
+    line-height: 1.25;
+    text-overflow: ellipsis;
+}
+
+/* Theme switcher: compact icon-only HeroUI Tabs, matching dev's header. */
+.theme-tabs {
+    gap: 0;
+    flex: 0 0 auto;
+}
+
+.theme-tabs .tabs__list {
+    padding: 0.2rem;
+    background: var(--default);
+    border-radius: calc(var(--radius) * 2.5);
+}
+
+.theme-tabs .tabs__tab {
+    height: auto;
+    min-width: 2.1rem;
+    padding: 0.4rem;
+}
+
+.theme-tabs__icon {
+    display: inline-flex;
+    width: 1.15rem;
+    height: 1.15rem;
+    align-items: center;
+    justify-content: center;
+}
+
+.theme-tabs__icon > svg {
+    width: 100%;
+    height: 100%;
+}
+
+.profile-pill__copy strong {
+    font-size: 0.84rem;
+}
+
+.profile-pill__copy small {
+    color: var(--muted);
+    font-size: 0.75rem;
+}
+
+.signed-out-page {
+    display: grid;
+    min-height: 100dvh;
+    place-content: center;
+    justify-items: center;
+    gap: 1.25rem;
+    background: var(--background);
+    color: var(--foreground);
+}
+
+.signed-out-page h1 {
+    margin: 0;
+    font-size: 1.35rem;
+    font-weight: 600;
 }
 
 /* «Связаться с разработчиком»: icon-only tertiary button-shaped pill that
@@ -265,34 +369,42 @@
     box-shadow: none;
 }
 
-/* Theme switcher: icon-only HeroUI Tabs (see `theme-switcher.tsx`). */
-.theme-tabs {
-    gap: 0;
+.profile-modal {
+    width: min(36rem, calc(100vw - 2rem));
 }
 
-.theme-tabs .tabs__list {
-    padding: 0.2rem;
-    background: var(--default);
-    border-radius: calc(var(--radius) * 2.5);
-}
-
-.theme-tabs .tabs__tab {
-    height: auto;
-    padding: 0.4rem;
-    min-width: 2.1rem;
-}
-
-.theme-tabs__icon {
-    display: inline-flex;
+.profile-modal__header {
+    display: flex;
+    flex-direction: row;
     align-items: center;
-    justify-content: center;
-    width: 1.15rem;
-    height: 1.15rem;
+    justify-content: flex-start;
+    gap: 0.65rem;
+    text-align: left;
 }
 
-.theme-tabs__icon > svg {
-    width: 100%;
-    height: 100%;
+.profile-modal__header > svg {
+    width: 1.35rem;
+    height: 1.35rem;
+    flex: 0 0 auto;
+}
+
+.profile-modal__title {
+    font-size: 1.25rem;
+}
+
+.profile-modal__body {
+    display: grid;
+    gap: 1rem;
+}
+
+.theme-selector {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+}
+
+.theme-selector [data-slot="label"] {
+    font-size: 0.85rem;
 }
 
 .brand {
@@ -627,7 +739,7 @@ textarea.result-area--error {
 }
 
 /* sm tier (40rem), as in ReportCollector: hide the app name from the header —
-   the icon and the mode switcher remain, so the content is not crowded. At the
+   the icon and the profile avatar remain, so the content is not crowded. At the
    same width the support button stops expanding its label and shows a Tooltip
    instead (see SupportButton / COMPACT_HEADER_QUERY). */
 @media (width < 40rem) {
@@ -638,6 +750,68 @@ textarea.result-area--error {
     .app-header {
         gap: 0.5rem;
         padding: 0 1rem;
+    }
+
+    .app-header__end {
+        gap: 0.5rem;
+    }
+
+    .profile-pill {
+        min-width: 2.5rem;
+        max-width: 2.5rem;
+        justify-content: center;
+        padding-block: 0;
+        padding-inline: 0.4rem;
+    }
+
+    .profile-pill__copy {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .app-header__logout {
+        width: 2.5rem;
+        min-width: 2.5rem;
+        justify-content: center;
+        padding-inline: 0.4rem;
+    }
+
+    .app-header__logout-label {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        clip-path: inset(50%);
+        white-space: nowrap;
+    }
+
+    .theme-tabs .tabs__tab {
+        min-width: 1.9rem;
+        padding-inline: 0.3rem;
+    }
+
+    .theme-save-error {
+        position: absolute;
+        top: 100%;
+        right: 0.5rem;
+        z-index: 1;
+        max-width: 14rem;
+        padding: 0.35rem 0.5rem;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--surface);
+    }
+}
+
+@media (width >= 40.01rem) {
+    .profile-pill__avatar {
+        display: none;
     }
 }
 

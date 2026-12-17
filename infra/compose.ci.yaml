@@ -6,7 +6,8 @@ name: docmasker-ci
 x-back-env: &back-env
   BACKEND_PORT: "8001"
   AUTH_APP_ORIGIN: http://127.0.0.1:15001
-  BACKEND_CORS_ORIGINS: '["http://127.0.0.1:15001"]'
+  AUTH_SECRET: ci-only-docmasker-auth-secret-at-least-32-bytes
+  AUTH_IDENTITY_TTL_SECONDS: "60"
   DATABASE_URL: postgresql+psycopg://dm:ci_password@postgres:5432/dm_ci
   VALKEY_URL: redis://:ci_cache_password@valkey:6379/0
   CACHE_KEY_SECRET: ci-only-cache-secret-32-chars-long
@@ -47,6 +48,45 @@ services:
       interval: 2s
       timeout: 5s
       retries: 30
+  keycloak:
+    container_name: dm-keycloak-ci
+    image: keycloak/keycloak:26.6
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - >-
+        mkdir -p /opt/keycloak/data/import &&
+        sed "s|__DOCMASKER_CLIENT_SECRET__|$${AUTH_KEYCLOAK_CLIENT_SECRET}|g"
+        /opt/keycloak/import/docmasker-realm.json
+        > /opt/keycloak/data/import/docmasker-realm.json &&
+        exec /opt/keycloak/bin/kc.sh start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ci-only-keycloak-admin-password
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/dm_ci
+      KC_DB_USERNAME: dm
+      KC_DB_PASSWORD: ci_password
+      KC_HEALTH_ENABLED: "true"
+      KC_HOSTNAME: http://127.0.0.1:18080
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      AUTH_KEYCLOAK_CLIENT_SECRET: ci-only-docmasker-client-secret-32-bytes
+    volumes:
+      - ./keycloak/import/docmasker-realm.json:/opt/keycloak/import/docmasker-realm.json:ro
+    ports: ["127.0.0.1:18080:8080"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && cat <&3 | grep -q '200 OK'",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
   back:
     image: dm-back:ci
     build:
@@ -93,9 +133,23 @@ services:
       # when SUPPORT_MAIL is set (page.tsx reads it at runtime), and the
       # reduced-motion smoke test asserts that real control and its hover state.
       SUPPORT_MAIL: support@example.ru
+      AUTH_APP_ORIGIN: http://127.0.0.1:15001
+      AUTH_SECRET: ci-only-docmasker-auth-secret-at-least-32-bytes
+      AUTH_SESSION_MAX_AGE_SECONDS: "3600"
+      AUTH_RATE_LIMIT_MAX: "100"
+      AUTH_TRUSTED_PROXY_COUNT: "0"
+      AUTH_KEYCLOAK_PUBLIC_ISSUER: http://127.0.0.1:18080/realms/docmasker
+      AUTH_KEYCLOAK_INTERNAL_ISSUER: http://keycloak:8080/realms/docmasker
+      AUTH_KEYCLOAK_TOKEN_ISSUER: http://127.0.0.1:18080/realms/docmasker
+      AUTH_KEYCLOAK_CLIENT_ID: DocMasker
+      AUTH_KEYCLOAK_CLIENT_SECRET: ci-only-docmasker-client-secret-32-bytes
+      AUTH_KEYCLOAK_SIGNING_ALGORITHMS: RS256
+      AUTH_KEYCLOAK_TOKEN_ENDPOINT_AUTH_METHOD: client_secret_basic
     ports: ["127.0.0.1:15001:5001"]
     depends_on:
       back:
+        condition: service_healthy
+      keycloak:
         condition: service_healthy
     healthcheck:
       test:

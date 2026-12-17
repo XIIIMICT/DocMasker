@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 
 const REQUIRED_SPECS = [
     "health.spec.ts",
+    "auth.spec.ts",
     "smoke.spec.ts",
     "smoke-file.spec.ts",
     "smoke-job.spec.ts",
@@ -20,15 +21,18 @@ const REQUIRED_SPECS = [
     "rerender-smoke.spec.ts",
     "hover-smoke.spec.ts",
 ];
-// 55 tests are listed on this branch (measured 2026-11-28 after C1/C2 and the
-// domain split): 16 main smoke (page/mode/layout/text mask+unmask), 4 file,
+// 61 tests are listed after adding real Keycloak login, profile and header controls;
+// the 55-test baseline was measured 2026-11-28 after C1/C2 and the domain split:
+// 6 auth, 16 main smoke (page/mode/layout/text mask+unmask), 4 file,
 // 3 job, 20 a11y (6 support/motion/focus + 11 axe scans + 3 keyboard/C2),
-// 10 hover, 1 rerender, 1 health. The 55-total floor is unchanged by the split;
+// 10 hover, 1 rerender, 1 health. The original 55-test floor is extended by
+// six real-Keycloak authentication and profile regressions;
 // the per-spec floors below keep the moved tests guarded individually (16+4+3+20
 // = 43, the exact main-suite count before the split).
-const MIN_TOTAL_TESTS = 55;
+const MIN_TOTAL_TESTS = 61;
 const MIN_MAIN_SPEC_TESTS = 16;
 const MIN_SPEC_TESTS = {
+    "auth.spec.ts": 6,
     "smoke-file.spec.ts": 4,
     "smoke-job.spec.ts": 3,
     "smoke-a11y.spec.ts": 20,

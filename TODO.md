@@ -22,9 +22,10 @@ decision) · `blocked` (external step) · `OPEN` (operator gate).
 - **A2 strict result-manifest completeness — done.** Contract:
   `docs/API.md` §`manifest.json`; producer/consumer parity:
   `docs/DOCX_SUPPORT.md` §"Result manifest".
-- **A4 smoke discovery — done.** Current inventory is **55 tests / 4 specs**
-  (43/10/1/1) with the guard passing and full smoke 55/55 on `:5001`; the guard
-  and `--list` commands are in `front/AGENTS.md` and `docs/TESTING.md` §1.
+- **A4 smoke discovery — done.** Current inventory is **61 tests / 8 specs**
+  (including six Keycloak, profile and header checks) with the discovery guard
+  updated. The complete local Keycloak smoke run passed **61/61**. Commands and
+  discovery floors are in `front/AGENTS.md` and `docs/TESTING.md` §1.
   Earlier 23/35/40/41 counts are dated evidence in git.
 - **C1/C2 accessibility — done.** One canonical record:
   `docs/ACCESSIBILITY.md`. Screen-reader verification is **OUT OF SCOPE** by
@@ -55,7 +56,7 @@ runtime dependency.
 - `back/src/scripts/check_migration_target.py` is a loud, stdlib-only preflight:
   target host/port/database/schema/image, never a password; `DATABASE_URL` wins
   over `POSTGRES_HOST_DOCKER`; an ambiguous local target needs `ALLOW_LOCAL_DB=1`.
-  Run to `head` (`0001_jobs` → `0002_staging_recovery`) only; there is no
+  Run to `head` (`0001_jobs` → `3248fa2b6afd`) only; there is no
   automatic row deletion or destructive cleanup. `dm-jobs-data` is **not**
   covered by migrations.
 - Canonical procedure: `docs/OPERATIONS.md` §2.2; maintenance window and rollback:
@@ -75,7 +76,7 @@ runtime dependency.
   additive/idempotent and never
   passes `--reset`. All opt-ins stay in the operator shell, never in `.env`.
 - `just seed-docker-current` is read-only: `alembic current` plus a probe for
-  `jobs.staging_until`; head **and** the column make the `0001/0002` gate
+  the owner/workflow schema contract; the current head **and** that contract make the migration gate
   (`docs/OPERATIONS.md` §2.1). No automatic row deletion or spool cleanup.
 - The one-off container inherits the base `back` volumes (measured
   `docker compose config`): `dm-jobs-data:/app/jobs` and the RO exceptions bind.
@@ -182,9 +183,6 @@ or `any` was introduced.
 - Trusted corporate CA for build-time TLS (`--allow-insecure-host`,
   `NODE_TLS_REJECT_UNAUTHORIZED=0` kept intentionally) — when a corporate
   certificate is available (`docs/SECURITY.md` §6).
-- Auth / tenants / SSO — deliberately out of scope; private single-tenant
-  deployment with network/reverse-proxy isolation. A public deployment needs
-  OIDC/proxy auth + IDOR/CSRF protections and a new ADR.
 
 ## Still to verify on target hardware
 

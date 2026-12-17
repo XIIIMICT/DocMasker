@@ -17,7 +17,7 @@ become durable jobs.
 
 | Area | Guide (level 2) | Specifications (level 3) |
 |---|---|---|
-| Backend, masking, jobs | `back/AGENTS.md` → `back/src/masking/AGENTS.md`, `back/src/jobs/AGENTS.md` | `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/MASKING_CONFIGURATION.md`, `docs/DOCX_SUPPORT.md`, `docs/PERFORMANCE.md` |
+| Backend, masking, jobs, Office workflows | `back/AGENTS.md` → `back/src/masking/AGENTS.md`, `back/src/jobs/AGENTS.md`, `back/src/office/AGENTS.md` | `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/MASKING_CONFIGURATION.md`, `docs/DOCX_SUPPORT.md`, `docs/PERFORMANCE.md` |
 | Frontend | `front/AGENTS.md` | `docs/ARCHITECTURE.md` (front), `docs/API.md` |
 | Compose, infra, CI | `infra/AGENTS.md` | `docs/WORKFLOW.md`, `docs/OPERATIONS.md`, `docs/SECURITY.md` |
 | Tests / quality | per-area guides | `docs/TESTING.md`, `docs/WORKFLOW.md` |

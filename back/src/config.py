@@ -1,7 +1,7 @@
 """Application settings loaded from the environment / root .env."""
 
-import json
 from functools import lru_cache
+from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     db_pool_size: int = Field(default=5, validation_alias="DB_POOL_SIZE")
     db_max_overflow: int = Field(default=5, validation_alias="DB_MAX_OVERFLOW")
     db_connect_timeout_seconds: float = Field(default=5.0, validation_alias="DB_CONNECT_TIMEOUT_SECONDS")
+    auth_app_origin: str = Field(default="http://127.0.0.1:5001", validation_alias="AUTH_APP_ORIGIN")
+    auth_secret: str = Field(default="", validation_alias="AUTH_SECRET")
+    auth_identity_ttl_seconds: int = Field(default=60, validation_alias="AUTH_IDENTITY_TTL_SECONDS")
     #: Private artifact spool (shared volume, single-host boundary).
     jobs_dir: str = Field(default="/app/jobs", validation_alias="JOBS_DIR")
     #: Free-space floor for job admission and worker startup. Default 1 GiB;
@@ -103,22 +106,24 @@ class Settings(BaseSettings):
     jobs_lease_seconds: float = Field(default=30.0, validation_alias="JOBS_LEASE_SECONDS")
     jobs_poll_seconds: float = Field(default=1.0, validation_alias="JOBS_POLL_SECONDS")
     jobs_ttl_seconds: float = Field(default=3600.0, validation_alias="JOBS_TTL_SECONDS")
-    # Defaults to local dev origins. Only relevant when the browser talks to
-    # the backend directly (the Next frontend proxies /api/* server-side).
-    backend_cors_origins: list[str] = Field(
-        default_factory=lambda: ["http://localhost:5001", "http://127.0.0.1:5001"],
-        validation_alias="BACKEND_CORS_ORIGINS",
-    )
 
-    @field_validator("backend_cors_origins", mode="before")
+    @field_validator("auth_app_origin", mode="after")
     @classmethod
-    def _parse_cors_origins(cls, value: object) -> object:
-        if not isinstance(value, str):
-            return value
-        stripped = value.strip()
-        if stripped.startswith("["):
-            return json.loads(stripped)
-        return [origin.strip() for origin in stripped.split(",") if origin.strip()]
+    def _validate_auth_app_origin(cls, value: str) -> str:
+        normalized = value.rstrip("/")
+        parsed = urlsplit(normalized)
+        if (
+            parsed.scheme not in {"http", "https"}
+            or not parsed.netloc
+            or parsed.path
+            or parsed.query
+            or parsed.fragment
+            or parsed.username
+            or parsed.password
+        ):
+            msg = "AUTH_APP_ORIGIN must be an absolute HTTP(S) origin without a path."
+            raise ValueError(msg)
+        return normalized
 
     @field_validator("mask_labels_removed", mode="after")
     @classmethod
@@ -137,6 +142,7 @@ class Settings(BaseSettings):
         for name in (
             "db_pool_size",
             "db_max_overflow",
+            "auth_identity_ttl_seconds",
             "max_upload_mb",
             "max_text_chars",
             "max_keys_chars",
@@ -222,6 +228,9 @@ class Settings(BaseSettings):
             raise ValueError(msg)
         if self.jobs_concurrency > self.db_pool_size + self.db_max_overflow:
             msg = "JOBS_CONCURRENCY не должен превышать ёмкость пула PostgreSQL."
+            raise ValueError(msg)
+        if len(self.auth_secret.encode("utf-8")) < 32:
+            msg = "AUTH_SECRET must contain at least 32 bytes."
             raise ValueError(msg)
         if self.jobs_max_active <= self.jobs_concurrency:
             msg = "JOBS_MAX_ACTIVE должен быть больше JOBS_CONCURRENCY."

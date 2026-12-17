@@ -92,6 +92,45 @@ async def test_cancel_job(client: AsyncClient, jobs_env: Settings) -> None:
     assert (await client.delete(f"/api/jobs/{accepted['job_id']}")).status_code == 204
 
 
+async def test_other_user_cannot_read_or_cancel_a_job(
+    client: AsyncClient, jobs_env: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from src.auth.identity import UserIdentity, require_authenticated_user
+
+    accepted = await _submit_text(client, "Уникальный документ первого пользователя")
+
+    async def second_user() -> UserIdentity:
+        return UserIdentity(
+            email="second-user@docmasker.example",
+            name="Second User",
+            sub="second-subject",
+            issuer="http://keycloak.test/realms/docmasker",
+            preferred_username="second-user",
+            given_name="Second",
+            family_name="User",
+            email_verified=True,
+        )
+
+    from sqlalchemy import create_engine, text
+
+    engine = create_engine(jobs_env.sqlalchemy_database_url)
+    try:
+        with engine.begin() as connection:
+            connection.execute(
+                text("""INSERT INTO users (email, oidc_sub, preferred_username, name, email_verified, role)
+                VALUES ('second-user@docmasker.example', 'second-subject', 'second-user', 'Second User', true, 'user')
+                ON CONFLICT (email) DO UPDATE SET oidc_sub = EXCLUDED.oidc_sub,
+                    preferred_username = EXCLUDED.preferred_username, name = EXCLUDED.name""")
+            )
+    finally:
+        engine.dispose()
+
+    monkeypatch.setitem(app.dependency_overrides, require_authenticated_user, second_user)
+    assert (await client.get(accepted["status_url"])).status_code == 404
+    assert (await client.get(accepted["result_url"])).status_code == 404
+    assert (await client.delete(f"/api/jobs/{accepted['job_id']}")).status_code == 404
+
+
 async def test_job_rejects_oversized_keys(client: AsyncClient, jobs_env: Settings) -> None:
     response = await client.post(
         "/api/jobs",

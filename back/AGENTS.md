@@ -6,6 +6,8 @@ only. Area detail lives in:
   windowing, result manifest.
 - `back/src/jobs/AGENTS.md` — PostgreSQL schema/state machine, fencing,
   heartbeat, cancellation, TTL, artifact spool, Valkey cache.
+- `back/src/office/AGENTS.md` — owner-scoped Office review metadata and
+  private artifact boundaries.
 - `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/OPERATIONS.md`,
   `docs/TESTING.md`, `docs/adr/` — durable specifications.
 
@@ -24,14 +26,16 @@ uv run --directory back python -m src.masking.validate_config
 ```
 
 One-off scripts: `src.scripts.check_migration_target` (host preflight, never
-prints credentials) and `src.scripts.check_seed_guard` (host `ALLOW_SEED` /
-reset / backup-ack gates, exit 2 before any container). Their tests are
+prints credentials), `src.scripts.check_seed_guard` (host `ALLOW_SEED` / reset /
+backup-ack gates, exit 2 before any container) and
+`src.scripts.check_schema_contract` (read-only required table/column/index gate).
+Their tests are
 `tests/test_migration_target_preflight.py` and `tests/test_seed_guard.py`;
 contracts in `docs/OPERATIONS.md` §2.2/§2.3.
 
 Module map: `src/main.py` (app + `/health` `/ready` `/metrics` Prometheus-only scrape + error handlers),
-`src/errors.py`, `src/config.py`, `src/api.py`, `src/uploads.py`, then the two
-area trees above. Tests: `back/tests/` (see `docs/TESTING.md`).
+`src/errors.py`, `src/config.py`, `src/api.py`, `src/uploads.py`, then the area
+trees above. Tests: `back/tests/` (see `docs/TESTING.md`).
 
 ## Backend-wide landmines
 
@@ -65,7 +69,7 @@ area trees above. Tests: `back/tests/` (see `docs/TESTING.md`).
    `JOBS_CONCURRENCY=4`, `JOBS_MAX_ACTIVE=32`, `JOBS_RETRY_AFTER_SECONDS=45`
    are measurement-derived (`docs/PERFORMANCE.md`); `test_settings_validation.py`
    pins them. Never relax them.
-7. **`MASK_LABELS` fails startup**; profile APIs/fields were removed.
+7. **`MASK_LABELS` fails startup**; masking-profile APIs/fields were removed.
    `GET /api/labels` is the single canonical catalogue. `/ready` checks
    PostgreSQL; `/metrics` exposes only the `dm_*` Prometheus exposition (the
    legacy JSON answer was removed without a compatibility window).
@@ -90,6 +94,18 @@ area trees above. Tests: `back/tests/` (see `docs/TESTING.md`).
     `{code:"artifact_storage_unavailable", detail:<Russian>, request_id}` with
     HTTP 503 and `X-Request-ID`. No new metric/log field; the alert/dashboard
     threshold must be updated together with the setting.
+
+13. **Every `/api/*` request has a signed Keycloak identity.** The Next proxy
+    validates `dm_session` and signs `X-DocMasker-*`; FastAPI verifies the HMAC
+    and freshness in `auth/identity.py`. Write requests must have the canonical
+    `AUTH_APP_ORIGIN`. Durable job routes pass the OIDC `sub` into owner-scoped
+    repository calls; keep the same context when adding endpoints or work in
+    executor pools. The auth profile endpoint stores only the theme preference
+    on that user's row, and login refreshes identity claims without resetting
+    it. See `docs/KEYCLOAK.md` and `docs/API.md`.
+14. Alembic autogenerate is restricted to DocMasker tables because local
+    Keycloak can share the PostgreSQL database. Review every generated revision;
+    the filter and procedure are in `migrations/env.py` and `docs/OPERATIONS.md`.
 
 When behavior changes, update the matching area guide and `docs/` file in the
 same change; keep each fact in exactly one home.

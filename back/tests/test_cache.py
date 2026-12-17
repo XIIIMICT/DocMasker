@@ -49,6 +49,20 @@ def test_same_inputs_produce_the_same_key(settings: Settings) -> None:
     )
 
 
+def test_personal_cache_keys_are_isolated_by_owner(settings: Settings) -> None:
+    first = build_cache_key(
+        settings,
+        fingerprint_for("mask_text", input_bytes=b"same input", owner_sub="subject-one"),
+    )
+    second = build_cache_key(
+        settings,
+        fingerprint_for("mask_text", input_bytes=b"same input", owner_sub="subject-two"),
+    )
+    assert first != second
+    assert "subject-one" not in first
+    assert "subject-two" not in second
+
+
 def test_different_docx_bytes_produce_different_keys(settings: Settings) -> None:
     assert _key(settings, op="mask_file", data=b"a", name="x.docx") != _key(
         settings, op="mask_file", data=b"b", name="x.docx"

@@ -2,68 +2,53 @@
 
 import { Tabs, Tooltip } from "@heroui/react";
 import { Computer, HalfMoon, SunLight } from "iconoir-react";
-import { useTheme } from "next-themes";
-import { useEffect, useState } from "react";
 
-/** The three theme preferences, with the icons used by the reference project. */
+import type { ThemePreference } from "@/shared/theme-preference";
+
+/** The three persisted theme preferences and their compact header icons. */
 export const THEME_OPTIONS = [
     { id: "system", label: "Системная", Icon: Computer },
     { id: "light", label: "Светлая", Icon: SunLight },
     { id: "dark", label: "Тёмная", Icon: HalfMoon },
 ] as const satisfies ReadonlyArray<{
-    id: "system" | "light" | "dark";
+    id: ThemePreference;
     label: string;
     Icon: typeof Computer;
 }>;
 
-export type ThemePreference = (typeof THEME_OPTIONS)[number]["id"];
-
-/** Resolve a `next-themes` value to a known option, defaulting to "system". */
-export function resolveTheme(theme: string | undefined): (typeof THEME_OPTIONS)[number] {
-    return THEME_OPTIONS.find((option) => option.id === theme) ?? THEME_OPTIONS[0];
-}
-
-/**
- * Theme switcher: icon-only `Tabs` (no panels) that switches `next-themes`.
- *
- * Each tab is a single icon; hovering it shows a HeroUI `Tooltip` with the
- * theme name, so the control stays compact in the header. The tabs are
- * controlled through `selectedKey`, since `next-themes` owns the state.
- *
- * The server cannot know the active theme, so "system" is rendered until the
- * client has hydrated (avoids a hydration mismatch on the selected tab).
- */
-export function ThemeSwitcher() {
-    const { theme, setTheme } = useTheme();
-    const [mounted, setMounted] = useState(false);
-
-    useEffect(() => {
-        setMounted(true);
-    }, []);
-
-    const selected = mounted ? resolveTheme(theme).id : "system";
-
+export function ThemeSwitcher({
+    isDisabled = false,
+    onThemeChange,
+    theme,
+}: {
+    isDisabled?: boolean;
+    onThemeChange: (theme: ThemePreference) => void;
+    theme: ThemePreference;
+}) {
     return (
         <Tabs
             className="theme-tabs"
-            selectedKey={selected}
-            onSelectionChange={(key) => setTheme(String(key))}
+            selectedKey={theme}
+            onSelectionChange={(key) => {
+                const next = THEME_OPTIONS.find((option) => option.id === String(key));
+                if (next) onThemeChange(next.id);
+            }}
         >
             <Tabs.List aria-label="Тема оформления">
                 {THEME_OPTIONS.map((option) => (
-                    <Tabs.Tab aria-label={option.label} id={option.id} key={option.id}>
+                    <Tabs.Tab
+                        aria-label={option.label}
+                        id={option.id}
+                        isDisabled={isDisabled}
+                        key={option.id}
+                    >
                         <Tooltip delay={150}>
-                            {/* The trigger is a decorative icon wrapper inside the
-                                tab: presenting it as a second focusable button
-                                nests interactive controls and leaves an unnamed
-                                `role=button` in the accessibility tree. The tab
-                                itself carries the Russian accessible name. */}
                             <Tooltip.Trigger
                                 className="theme-tabs__icon"
                                 role="presentation"
                                 tabIndex={-1}
                             >
-                                <option.Icon aria-hidden />
+                                <option.Icon aria-hidden="true" />
                             </Tooltip.Trigger>
                             <Tooltip.Content showArrow placement="bottom">
                                 <Tooltip.Arrow />
@@ -74,11 +59,6 @@ export function ThemeSwitcher() {
                     </Tabs.Tab>
                 ))}
             </Tabs.List>
-            {/* React Aria gives every selected tab an `aria-controls` reference to
-                its tabpanel. A theme preference has no visible panel content, but
-                the reference still needs a real target. Panel ids are static: the
-                collection caches them on first render, so a dynamic id would go
-                stale on theme change. Only the selected panel mounts. */}
             {THEME_OPTIONS.map((option) => (
                 <Tabs.Panel key={option.id} id={option.id} hidden>
                     {null}

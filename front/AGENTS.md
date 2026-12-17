@@ -27,15 +27,16 @@ container. **Exact versions are in `bun.lock`**, not in `package.json` ranges.
 `bun run format` can rewrite line breaks in untouched files — check `git status`
 and `git diff` afterwards. The current unit inventory and the Playwright `smoke`
 discovery guard live in `docs/TESTING.md` §1. The `smoke`
-project currently lists 55 tests in seven spec files: `health`, `smoke` (16 —
+project currently lists 61 tests in eight spec files: `health`, `auth` (6 —
+Keycloak login/session, unauthenticated API rejection, profile/header logout and saved theme via the modal and header), `smoke` (16 —
 page/mode/layout and text mask+unmask), `smoke-file` (4 — DOCX masking,
 placeholders, unused keys, stats parity), `smoke-job` (3 — job submission,
 cancel, result manifest), `smoke-a11y` (20 — support motion/focus, axe scans,
 keyboard), `rerender-smoke` and `hover-smoke`; it needs a prepared stack and
 probe files are excluded. CI pipes `playwright test --project=smoke --list`
-into `bun e2e/check-smoke-discovery.mjs`, which requires all seven exact
-basenames, ≥16 in the main spec, ≥4 in the file spec, ≥3 in the job spec,
-≥20 in the a11y spec and ≥55 overall — the per-spec floors keep the split's
+into `bun e2e/check-smoke-discovery.mjs`, which requires all eight exact
+basenames, ≥6 in the auth spec, ≥16 in the main spec, ≥4 in the file spec,
+≥3 in the job spec, ≥20 in the a11y spec and ≥61 overall — the per-spec floors keep the split's
 coverage individually guarded. `playwright.config.ts` `testMatch` covers every
 `smoke-*` name. The listing needs no running stack:
 
@@ -70,9 +71,7 @@ repo. Verified gotchas:
 - `Tabs` needs `Tabs.ListContainer` (pill) **and** `<Tabs.Indicator />` in every
   `Tabs.Tab` (moving highlight); a `Tabs.Tab` is a `<button>` — never nest a
   button, wrap icons in `Tooltip.Trigger` (invariant 10 makes that wrapper
-  presentational). Theme switcher: icon-only `Tabs` with hidden, static-id
-  `Tabs.Panel`s so `aria-controls` resolves; `next-themes` persists to
-  `localStorage`.
+  presentational). The header `ThemeSwitcher` and profile modal's `ToggleButtonGroup` both persist through `PATCH /api/auth/profile` to PostgreSQL `users.theme`; the signed session carries the saved value for rendering, and `next-themes` mirrors it in localStorage.
 
 ## Strict TypeScript options
 
@@ -202,10 +201,7 @@ TypeScript indexing"). Durable coding rules:
     `smoke-a11y.spec.ts` via `e2e/helpers/a11y.ts` after animations settle. React
     Aria tabs always render a real `Tabs.Panel` with a **static** id — the
     collection caches the panel id at first render, so a dynamic key keeps its
-    old id and leaves `aria-controls` dangling. The theme switcher's panel is
-    hidden and empty; icon-only `Tooltip.Trigger`s inside a tab must be
-    `role="presentation"` with `tabIndex={-1}` rather than a second focusable
-    button. Keep the explicit `:focus-visible` outline for controls whose
+    old id and leaves `aria-controls` dangling. The profile theme selector uses a single-selection `ToggleButtonGroup`; it is not a tabbed panel. Keep each option keyboard-operable and clearly named. Keep the explicit `:focus-visible` outline for controls whose
     HeroUI/Tailwind ring variables resolve to no visible ring. Strategy and
     findings have one canonical home in `docs/ACCESSIBILITY.md`; a green axe
     scan is not an accessibility claim. Screen-reader verification is OUT OF
@@ -218,11 +214,15 @@ TypeScript indexing"). Durable coding rules:
 `app/page.tsx` reads `SUPPORT_MAIL` and renders `app/masker-page.tsx` (thin view);
 handlers live in `features/masking/use-masker-workflow.ts`, presentation in
 `shared/ui/input-panes.tsx`, `result-panes.tsx`, `doc-preview-shell.tsx` and
-`pane-types.ts`; `shared/api/*` holds adapters and proxies; `app/api/*` are
+`pane-types.ts`; `shared/api/mask.ts` holds client-safe helpers, while
+`shared/api/mask-proxy.ts` and `shared/api/proxy.ts` hold server-only forwarding
+code. Keep server auth modules out of every Client Component import graph;
+`next/headers` belongs only in App Router server modules. `app/api/*` are
 server-side proxies (browser only calls its own origin);
 `src/instrumentation.ts` sets bounded undici timeouts. The `shared/api` test/adapter
 map splits by contract: `shared/api/__tests__/mask.test.ts` pins the proxy
-fetch/timeout/header contract (`proxyMaskRequest`, `proxyUnmaskRequest`, proxy
+fetch/timeout/header contract (`proxyMaskRequest`, `proxyUnmaskRequest` from
+`mask-proxy.ts`, proxy
 timeouts), `shared/api/__tests__/keys-parse.test.ts` pins the pure YAML/keys
 contract (`validateKeysYaml`, `parseSimpleYaml`, shared parse result,
 `placeholdersFromKeys`/`valuesFromKeys`), and only genuinely duplicated setup lives
@@ -236,3 +236,23 @@ in `shared/api/__tests__/_fixtures.ts` (the backend stand URL).
   docstring only for a non-obvious contract, never to satisfy a linter.
 - Update the matching `docs/` file in the same change; no debug artifacts; no
   PII in logs, metrics, errors or cache keys.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+## Authentication
+
+`app/page.tsx` verifies the signed session and redirects unauthenticated
+visitors to `/api/auth/login`. `shared/auth/` owns the HMAC session and signed
+identity headers; the three `app/api/auth/*` routes own OIDC. Never store
+tokens, claims, inputs, keys or passwords in browser storage or logs. API route
+handlers fail closed without `dm_session`; the central backend proxy signs the
+identity and uses `AUTH_APP_ORIGIN` for writes. E2E auth tests use the real
+local Keycloak flow, not a password bypass. See `docs/KEYCLOAK.md`.

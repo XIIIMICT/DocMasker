@@ -2,12 +2,13 @@
 
 import os
 from pathlib import Path
-from typing import TYPE_CHECKING, Annotated, Any, get_args
+from typing import TYPE_CHECKING, Annotated, Any
 from urllib.parse import quote
 
-from fastapi import APIRouter, File, Form, Response, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, Response, UploadFile, status
 from fastapi.responses import FileResponse
 
+from src.auth.identity import UserIdentity, require_authenticated_user
 from src.config import get_settings
 from src.errors import ApiError, error_responses
 from src.masking.docx_validation import DocxValidationError, upload_limits, validate_docx_package_path
@@ -29,8 +30,9 @@ router = APIRouter(prefix="/jobs", tags=["jobs"])
 
 _ZIP_MIME = "application/zip"
 
-#: Runtime values of `JobKind`, used for both validation and the OpenAPI enum.
-ALLOWED_JOB_KINDS: tuple[JobKind, ...] = get_args(JobKind)
+#: Supported by this generic API route; schema-reserved kinds need handlers
+#: before they are exposed through OpenAPI or accepted from clients.
+ALLOWED_JOB_KINDS: tuple[JobKind, ...] = ("mask_text", "mask_file", "unmask_text", "unmask_file")
 
 
 def _zip_response() -> dict[str, Any]:
@@ -58,6 +60,7 @@ def _enqueue_safe(
     input_bytes: bytes,
     keys_bytes: bytes | None,
     filename: str,
+    owner_sub: str,
 ) -> JobAccepted:
     """Enqueue, translating the bounded-queue overflow into an HTTP 429."""
     try:
@@ -66,6 +69,7 @@ def _enqueue_safe(
             input_bytes=input_bytes,
             keys_bytes=keys_bytes,
             filename=filename,
+            owner_sub=owner_sub,
         )
     except JobQueueFullError as error:
         raise ApiError("queue_full", str(error), status.HTTP_429_TOO_MANY_REQUESTS) from error
@@ -92,6 +96,7 @@ def _validated_keys(keys: str | None) -> bytes | None:
     },
 )
 async def submit_job(
+    identity: Annotated[UserIdentity, Depends(require_authenticated_user)],
     file: Annotated[UploadFile | None, File(description="DOCX file to mask/restore")] = None,
     text: Annotated[str | None, Form(description="Text to mask/restore")] = None,
     keys: Annotated[str | None, Form(description="Demasking keys YAML (unmask only)")] = None,
@@ -134,6 +139,7 @@ async def submit_job(
             input_bytes=text.encode("utf-8"),
             keys_bytes=keys_bytes,
             filename="",
+            owner_sub=identity.sub,
         )
 
     if file is None or not file.filename or not file.filename.lower().endswith(".docx"):
@@ -159,6 +165,7 @@ async def submit_job(
                 input_digest=staged.sha256,
                 keys_bytes=keys_bytes,
                 filename=filename or file.filename,
+                owner_sub=identity.sub,
             )
         except JobQueueFullError as error:
             raise ApiError("queue_full", str(error), status.HTTP_429_TOO_MANY_REQUESTS) from error
@@ -175,11 +182,14 @@ async def submit_job(
         **error_responses(404, 422),
     },
 )
-async def job_status(job_id: str) -> JobStatusResponse:
+async def job_status(
+    job_id: str,
+    identity: Annotated[UserIdentity, Depends(require_authenticated_user)],
+) -> JobStatusResponse:
     """Status/progress/phase + a safe error code; unknown id → 404."""
 
     def get_job() -> Job:
-        return job_repository().get(job_id)
+        return job_repository().get(job_id, owner_sub=identity.sub)
 
     try:
         job = await run_blocking(get_job)
@@ -208,11 +218,14 @@ async def job_status(job_id: str) -> JobStatusResponse:
         **error_responses(404, 409, 422),
     },
 )
-async def job_result(job_id: str) -> Response:
+async def job_result(
+    job_id: str,
+    identity: Annotated[UserIdentity, Depends(require_authenticated_user)],
+) -> Response:
     """Stream the ZIP result from disk; 404 when expired, 409 when not ready."""
 
     def get_job() -> Job:
-        return job_repository().get(job_id)
+        return job_repository().get(job_id, owner_sub=identity.sub)
 
     try:
         job = await run_blocking(get_job)
@@ -257,11 +270,14 @@ async def job_result(job_id: str) -> Response:
         **error_responses(404, 422),
     },
 )
-async def cancel_job(job_id: str) -> Response:
+async def cancel_job(
+    job_id: str,
+    identity: Annotated[UserIdentity, Depends(require_authenticated_user)],
+) -> Response:
     """Idempotent cancellation request (§3.7); unknown id → 404."""
 
     def request_cancel() -> None:
-        job_repository().request_cancel(job_id)
+        job_repository().request_cancel(job_id, owner_sub=identity.sub)
 
     try:
         await run_blocking(request_cancel)

@@ -9,6 +9,7 @@ from alembic.config import Config
 from sqlalchemy import create_engine, inspect, text
 
 from src.config import get_settings
+from src.scripts.schema_contract import missing_schema_contract, report_schema_contract
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 LOGGER = logging.getLogger("docmasker.seed")
@@ -52,12 +53,12 @@ def main() -> None:
 
     engine = create_engine(url)
     with engine.connect() as connection:
-        tables = inspect(connection).get_table_names()
+        missing = missing_schema_contract(connection)
     engine.dispose()
-    if "jobs" not in tables:
-        msg = "Misleading seed: the jobs table is still missing."
+    if not report_schema_contract(missing):
+        msg = "Database schema is missing required DocMasker tables, columns or indexes."
         raise SystemExit(msg)
-    LOGGER.info("PostgreSQL seeded: jobs table present at %s", url.split("@")[-1])
+    LOGGER.info("PostgreSQL seeded: required schema contract present at %s", url.split("@")[-1])
 
 
 if __name__ == "__main__":

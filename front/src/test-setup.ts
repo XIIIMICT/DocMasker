@@ -1,6 +1,9 @@
 // happy-dom DOM environment for bun test.
 import { Window } from "happy-dom";
 
+process.env.AUTH_APP_ORIGIN ??= "http://127.0.0.1:5001";
+process.env.AUTH_SECRET ??= "synthetic-front-test-secret-with-32-bytes-minimum";
+
 const domWindow = new Window();
 
 Object.defineProperties(globalThis, {

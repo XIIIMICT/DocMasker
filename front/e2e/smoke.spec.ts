@@ -3,29 +3,51 @@ import { expect, test } from "@playwright/test";
 import { DEMASK_DATA, MASK_DATA, switchMode } from "./_helpers";
 import { waitForGraceFrames } from "./helpers/timing";
 
-test("смена темы мгновенная: CSS-переход html не используется", async ({ page }) => {
+test("saved profile theme applies instantly without an html transition", async ({ page }) => {
     await page.goto("/");
-    await page.evaluate(() => localStorage.setItem("theme", "light"));
-    await page.reload();
     const read = () =>
-        page.evaluate(() => {
-            const html = document.documentElement;
-            return {
-                transition: getComputedStyle(html).transitionDuration,
-                className: html.className,
-                color: getComputedStyle(html).color,
-            };
-        });
-    const before = await read();
-    expect(before.transition).toBe("0s");
-    await page.getByRole("tab", { name: "Тёмная" }).click();
-    // next-themes updates <html> after the click; wait for the committed class
-    // before sampling computed styles, otherwise this is a timing flake.
-    await expect(page.locator("html")).toHaveClass(/dark/);
-    const after = await read();
-    expect(after.transition).toBe("0s");
-    expect(after.className).toContain("dark");
-    expect(after.color).toBe("rgb(255, 255, 255)");
+        page.evaluate(() => ({
+            transition: getComputedStyle(document.documentElement).transitionDuration,
+            className: document.documentElement.className,
+            color: getComputedStyle(document.documentElement).color,
+        }));
+    expect((await read()).transition).toBe("0s");
+
+    await page.locator(".profile-pill").click();
+    const modal = page.locator(".profile-modal");
+    await expect(modal).toBeVisible();
+    const selected = await modal
+        .locator(".theme-selector button[aria-checked=true]")
+        .getAttribute("data-theme");
+    let originalTheme: "system" | "light" | "dark" = "system";
+    if (selected === "light" || selected === "dark") originalTheme = selected;
+    const targetTheme = originalTheme === "dark" ? "light" : "dark";
+
+    try {
+        await modal.locator('.theme-selector button[data-theme="' + targetTheme + '"]').click();
+        await modal.locator(".profile-modal__save").click();
+        await expect(modal).toBeHidden();
+        await expect
+            .poll(() =>
+                page.locator("html").evaluate((element) => element.classList.contains("dark")),
+            )
+            .toBe(targetTheme === "dark");
+        const after = await read();
+        expect(after.transition).toBe("0s");
+        expect(after.className.includes("dark")).toBe(targetTheme === "dark");
+    } finally {
+        try {
+            await page.goto("/");
+            await page.locator(".profile-pill").click();
+            await modal
+                .locator('.theme-selector button[data-theme="' + originalTheme + '"]')
+                .click();
+            await modal.locator(".profile-modal__save").click();
+            await expect(modal).toBeHidden();
+        } catch {
+            // Keep an e2e failure from leaving the shared synthetic user on a modified theme.
+        }
+    }
 });
 
 test("заголовок вкладки следует за режимом", async ({ page }) => {

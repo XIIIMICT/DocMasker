@@ -25,6 +25,9 @@ jobs:
       - name: Validate GitHub Actions
         run: docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
       - name: Validate Compose
+        env:
+          AUTH_SECRET: ci-only-docmasker-auth-secret-at-least-32-bytes
+          AUTH_KEYCLOAK_CLIENT_SECRET: ci-only-docmasker-client-secret-32-bytes
         run: |
           cp .env.example .env
           docker compose --profile prod --profile dev config --quiet
@@ -48,6 +51,8 @@ jobs:
       DATABASE_URL: postgresql+psycopg://dm:ci_password@127.0.0.1:15432/dm_ci
       TEST_VALKEY_URL: redis://127.0.0.1:16379/0
       CACHE_KEY_SECRET: ci-only-cache-secret-32-chars-long
+      AUTH_APP_ORIGIN: http://127.0.0.1:5001
+      AUTH_SECRET: ci-only-docmasker-auth-secret-at-least-32-bytes
     services:
       postgres:
         image: postgres:19-alpine
@@ -150,6 +155,9 @@ jobs:
     name: OpenAPI contract freshness
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    env:
+      AUTH_APP_ORIGIN: http://127.0.0.1:5001
+      AUTH_SECRET: ci-only-docmasker-auth-secret-at-least-32-bytes
     steps:
       - uses: actions/checkout@v7.0.1
       - uses: astral-sh/setup-uv@v10.4.0
@@ -207,11 +215,12 @@ jobs:
           tags: dm-front:ci
           cache-from: type=gha,scope=front
           cache-to: type=gha,mode=max,scope=front
-      - name: Start tested production images (back, worker, front)
-        run: docker compose -f infra/compose.ci.yaml up -d --no-build --wait --wait-timeout 180 back worker front
+      - name: Start tested production images and local Keycloak
+        run: docker compose -f infra/compose.ci.yaml up -d --no-build --wait --wait-timeout 180 keycloak back worker front
       - name: Apply Alembic migrations to the isolated CI database
         run: |
           docker compose -f infra/compose.ci.yaml exec -T back alembic upgrade head
+          docker compose -f infra/compose.ci.yaml exec -T back python -m src.scripts.check_schema_contract
           docker compose -f infra/compose.ci.yaml restart worker
       - name: Install browser
         working-directory: front
@@ -225,6 +234,10 @@ jobs:
           cat smoke-tests.txt
           bun e2e/check-smoke-discovery.mjs smoke-tests.txt
       - name: Browser smoke
+        env:
+          E2E_BASE_URL: http://127.0.0.1:15001
+          E2E_AUTH_USERNAME: docmasker-e2e-one
+          E2E_AUTH_PASSWORD: DocMasker-e2e-1!
         run: bun run --cwd front test:e2e --project=smoke --reporter=list
       - name: Export tested release images
         if: startsWith(github.ref, 'refs/tags/v')

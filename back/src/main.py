@@ -81,7 +81,7 @@ async def lifespan(_app: FastAPI) -> AsyncGenerator[None]:
 app = FastAPI(title=settings.app_name, lifespan=lifespan)
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.backend_cors_origins or [],
+    allow_origins=[settings.auth_app_origin],
     allow_credentials=False,
     allow_methods=["DELETE", "GET", "PATCH", "POST"],
     allow_headers=["*"],

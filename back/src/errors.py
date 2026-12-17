@@ -52,9 +52,9 @@ _REQUEST_ID_HEADER_SCHEMA: dict[str, Any] = {
 }
 
 
-def error_responses(*statuses: int) -> dict[int, dict[str, Any]]:
+def error_responses(*statuses: int) -> dict[int | str, dict[str, Any]]:
     """Reusable OpenAPI declarations for the single sanitized error envelope."""
-    responses: dict[int, dict[str, Any]] = {
+    responses: dict[int | str, dict[str, Any]] = {
         code: {
             "model": ApiErrorResponse,
             "description": "Sanitized error: stable code, Russian detail, opaque request id.",

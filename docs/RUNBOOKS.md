@@ -155,7 +155,7 @@ disposable local rehearsal below was executed.
 
 Schema changes use the one-off `just migrate-docker` recipe from a
 **freshly rebuilt image**; exact commands,
-preflight and the `0001/0002` gate are in `docs/OPERATIONS.md` §2.2. The
+preflight and the head/schema gate are in `docs/OPERATIONS.md` §2.2. The
 preflight echoes target host/port/database/schema, never a password, and
 refuses an ambiguous local target without `ALLOW_LOCAL_DB=1`. Plan the window
 as for a restore:
@@ -171,8 +171,9 @@ as for a restore:
    reads or writes it. Without both a dump and the artifact copy there is no
    recovery point (`docs/OPERATIONS.md` §2.2/§3, "Artifact consistency" above).
 3. Run exactly one migration container to `head` (currently
-   `0002_staging_recovery`), verify `alembic current` equals head and that
-   `jobs.staging_until` exists, then restart `back`/`worker`/`front` with
+   `3248fa2b6afd`), verify `alembic current` equals head and that
+   the full schema contract passes, then restart
+   `back`/`worker`/`front` with
    `--no-build`. Do not delete rows or run destructive cleanup: the maintainer
    owns production data, including any 0001→0002 decision.
 4. **Rollback:** do not blindly `alembic downgrade -1` (0001 drops `jobs`).
@@ -192,7 +193,7 @@ database is contacted.
 
 The additive `just seed-docker` reuses the same deployed image and
 `infra/compose.migrate.yaml` as the migration recipe. Exact commands, gates and
-the `0001/0002` gate are in `docs/OPERATIONS.md` §2.3. The host-side
+the head/schema gate are in `docs/OPERATIONS.md` §2.3. The host-side
 `check_seed_guard.py` exits 2 before any container when `ALLOW_SEED` is not
 `1`; local/disposable targets still need the preflight's `ALLOW_LOCAL_DB=1`,
 All opt-ins live in the
@@ -201,19 +202,20 @@ operator shell, never in the root `.env`.
 1. Announce the window and stop writers as for a migration. Seed is a write
    action even when the database is already at head.
 2. Verify the baseline with `just seed-docker-current`: it prints
-   `alembic current` and `jobs.staging_until: PRESENT|MISSING`. Head alone is
-   not enough; a DB at `0001`, or a `0002` row with the column missing, must
-   be handled before the application is trusted (`docs/OPERATIONS.md` §2.1).
+   `alembic current` and the owner/workflow schema contract. Head alone is
+   not enough; a database below `3248fa2b6afd` or with any missing
+   schema-contract item must be repaired before the application is trusted
+   (`docs/OPERATIONS.md` §2.1).
 3. Take the same pre-window dump **and** artifact copy as above, then run one
    `just seed-docker` (no `--reset`). Re-running it is additive/idempotent:
    no rows are deleted and an existing canary row survives. Do not treat the
    seed as an artifact recovery point or clean the spool as a side effect.
-4. Verify with `just seed-docker-current` (expect `0002_staging_recovery` and
-   `PRESENT`), then restart the stack and check a round-trip job.
+4. Verify with `just seed-docker-current` (expect `3248fa2b6afd` and
+   every schema item `PRESENT`), then restart the stack and check a round-trip job.
 
 `just seed-docker-reset` is a **separate destructive recipe**: it passes
-`--reset`, which runs `alembic downgrade base` and drops the index,
-`jobs.staging_until` and the `jobs` table with its rows. It requires
+`--reset`, which runs `alembic downgrade base` and drops the migrated user,
+job, review and batch schema with its rows. It requires
 `ALLOW_SEED=1`, `ALLOW_SEED_RESET=1` and `SEED_BACKUP_VERIFIED=1` (an explicit
 acknowledgement of a verified dump plus matching `dm-jobs-data` copy) and is
 **NEVER for production without explicit maintainer approval**. Rollback is

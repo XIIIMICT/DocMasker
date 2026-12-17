@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { proxyUnmaskRequest } from "@/shared/api/mask";
+import { proxyUnmaskRequest } from "@/shared/api/mask-proxy";
+import { requireProxySession } from "@/shared/api/proxy";
 
 export const dynamic = "force-dynamic";
 
@@ -10,6 +11,8 @@ export const dynamic = "force-dynamic";
  * through verbatim (a 202 job acceptance is streamed through too).
  */
 export async function POST(request: Request) {
+    const unauthorized = requireProxySession(request);
+    if (unauthorized) return unauthorized;
     const payload = (await request.json().catch(() => null)) as {
         text?: unknown;
         keys?: unknown;
@@ -25,5 +28,5 @@ export async function POST(request: Request) {
         );
     }
 
-    return proxyUnmaskRequest(payload.text, payload.keys, request.signal);
+    return proxyUnmaskRequest(payload.text, payload.keys, request.signal, request);
 }

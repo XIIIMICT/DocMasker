@@ -1,0 +1,30 @@
+# office/ — server-side document workflow guide
+
+This area owns owner-scoped review and batch metadata. Durable format contracts
+belong in `docs/DOCX_SUPPORT.md`, `docs/ARCHITECTURE.md`, `docs/API.md` and
+`docs/SECURITY.md`; do not duplicate them here.
+
+- `owner_sub` is the stable OIDC subject for every review and batch. Every read,
+  edit, confirmation, download and cleanup query must scope by owner and return
+  the same not-found response for another user's id.
+- PostgreSQL stores hashes, revision/version metadata, safe state, policy and
+  private artifact references. It must not store document text, entity values,
+  keys, passwords, filenames or raw exception text. Review analysis stays in a
+  private artifact with a content hash.
+- Expiry is separate from deletion: cleanup is bounded by owner and deadline,
+  preserves concurrent new work, and deletes artifacts only after the row is
+  no longer publishable.
+- Keep confirmation fenced by revision, decision hash and operation token.
+  Stale edits must fail before producing a downloadable artifact.
+- `repository.py` is the database authority and shares the jobs repository's
+  connection pool. Reserve operations under a row lock; attach only jobs owned
+  by the same `owner_sub`; publish review/confirmation metadata only after the
+  current owner's job succeeds. Editing increments `revision` and clears the
+  result reference before reporting success.
+- `storage.py` uses opaque UUID directories and a fixed artifact-name allowlist
+  under the private jobs volume. Keep original bytes and analysis out of SQL;
+  do not introduce host paths, filenames, or arbitrary artifact names into the
+  repository API.
+- The repository and storage are foundations only until a router and executor
+  are connected. Do not expose a review action as successful before that path
+  can produce and verify its analysis artifact.

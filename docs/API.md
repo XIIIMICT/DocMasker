@@ -12,8 +12,10 @@ in `back/src/masking/file_result_cache.py` and is re-exported by `router.py`;
 the HTTP routes and cache access stay in `router.py`.
 
 The **browser never calls the backend directly**: `front/src/app/api/*/route.ts`
-proxies each path server-side to `BACKEND_INTERNAL_URL`. CORS is enabled on the
-backend only for direct dev access (curl/tools); there is no browser CORS hop.
+proxies each data path server-side to `BACKEND_INTERNAL_URL`. All `/api/*`
+routes require a signed identity from the Next proxy. CORS allows only the
+canonical `AUTH_APP_ORIGIN`; there is no browser CORS hop. OIDC setup and the
+local Keycloak realm are documented in `docs/KEYCLOAK.md`.
 
 Interactive OpenAPI docs: `/docs`, `/redoc`, `/openapi.json` (FastAPI defaults).
 The schema is an **explicit contract**: response models and status codes are
@@ -31,6 +33,7 @@ below. Generated types provide **no runtime validation**.
 | Filenames | RFC 5987 `Content-Disposition`: ASCII fallback + `filename*=UTF-8''…` for Cyrillic names |
 | Errors | one stable envelope (below): Russian user-facing `detail` + machine `code` + `request_id` |
 | PII | Raw entity values/offsets never leave the API in JSON (`stats` is aggregate-only); keys files are the only carrier of originals. Error bodies never contain tracebacks, paths, DB messages, submitted PII or keys |
+| Authentication | Required Keycloak session; the Next proxy signs identity headers, and FastAPI verifies them. Job status/result/cancel use the authenticated user's OIDC `sub`; profile theme uses the same identity (`docs/KEYCLOAK.md`) |
 | Caching | Every `/api/*` response sends `Cache-Control: no-store` and `Pragma: no-cache` (ASGI middleware); per-route `Content-Disposition`/`Content-Type` are preserved. Proxies use `cache: "no-store"` and forward both headers |
 
 ### Stable error contract (Phase 6, §8.1)
@@ -53,7 +56,9 @@ rounded up from `JOBS_RETRY_AFTER_SECONDS`). The envelope, the localized Russian
 receives this header. The Next proxies forward it verbatim. There is no
 server-side automatic retry: the client resubmits after the hint.
 
-`code` is stable and machine-readable (`empty_text`, `text_too_large`,
+`code` is stable and machine-readable (`unauthorized`, `origin_forbidden`,
+`authentication_failed`, `identity_unavailable`, `too_many_requests`,
+`empty_text`, `text_too_large`,
 `invalid_keys`, `invalid_extension`, `invalid_package`, `encrypted_package`,
 `zip_bomb`, `unsafe_xml`, `executor_busy`, `queue_full`, `result_not_ready`,
 `result_expired`, `job_not_found`, `validation_error`, `bad_request`,
@@ -94,7 +99,9 @@ Non-HTTP contracts are explicitly *not* covered: the ZIP-internal
 | `200` | success | all |
 | `202` | accepted as a durable job (`JobAccepted`) | oversized sync input, `POST /api/jobs` |
 | `204` | cancelled (no response body) | `DELETE /api/jobs/{id}` |
-| `404` | unknown job id or expired result artifact | `/api/jobs/{id}`, `/result` |
+| `401` | missing, invalid or stale signed identity | every `/api/*` route |
+| `403` | write request has an unexpected Origin | write endpoints |
+| `404` | unknown, other user's, ownerless or expired job/result | `/api/jobs/{id}`, `/result` |
 | `409` | job not ready yet | `/api/jobs/{id}/result` |
 | `413` | text/keys over `MAX_TEXT_CHARS`/`MAX_KEYS_CHARS`, or upload size/entry/zip-bomb limits | text + file endpoints |
 | `415` | malformed / non-Word / encrypted OPC-ZIP package | file endpoints |
@@ -132,6 +139,25 @@ default `UPLOAD_MAX_MB`, checked before reading the Blob), 10,000 entries and
 `bounded-zip-scan.ts`). These are usability limits pinned to the backend
 defaults by a front-end drift test, not alternative validation; a deployment
 that changes `UPLOAD_MAX_MB` must revisit them.
+
+## Authentication profile endpoints
+
+The browser-facing Next route and the protected FastAPI route share the path
+`/api/auth/profile`. The Next route verifies the signed application session,
+forwards the request to FastAPI and refreshes the theme in the signed session
+cookie after a successful update. FastAPI persists the preference in
+`users.theme`; the database is canonical and the session cookie is a cache for
+the current page render.
+
+| Method / path | Request | Success | Notes |
+|---|---|---|---|
+| `POST /api/auth/session` | No body; signed identity headers | `200 UserProfileResponse` | Login upsert; returns the stored theme, defaulting to `system` for a new user |
+| `PATCH /api/auth/profile` | `ThemeUpdateRequest` with `theme: system \| light \| dark` | `200 UserProfileResponse` | Updates only the current authenticated user's theme |
+
+Both backend routes require a fresh signed identity and an allowed `Origin`.
+They are uncacheable. Invalid theme values return the standard sanitized
+`422` error; missing identity returns `401` and a disallowed origin returns
+`403`. The response contains only the theme preference, not profile claims.
 
 ## `GET /health`
 
@@ -220,9 +246,30 @@ keys-section order). Response (`LabelsResponse`):
 }
 ```
 
-`GET /api/profiles` and `profile_id` were removed; setting `MASK_LABELS` in the
-environment still fails backend startup. The frontend consumes a generated
-copy of this catalogue (`gen:labels`, CI freshness check).
+The immutable detector configuration remains the source of labels and rules.
+The separate format-aware review-selection catalogue is exposed by
+`GET /api/masking-profiles?format=docx|xlsx|pdf`; its templates select detector
+categories and do not mutate that configuration. The frontend consumes the
+generated label catalogue (`gen:labels`, CI freshness check).
+
+## Review-selection catalogue and snapshot
+
+`GET /api/masking-profiles?format=docx|xlsx|pdf` returns supported attributes,
+groups, preset selections, registry/schema versions and format limitations.
+Built-in presets are `ai` («Передача в нейросеть»), `external` («Передача
+третьим лицам») and `public` («Публичное размещение»). The first excludes
+`amount`; the second excludes `organization` and `amount`; the third includes
+every category supported by the selected format. Money amounts are review-only
+and do not run in the default mask pipeline.
+
+`POST /api/masking-profiles/snapshot` accepts a strict JSON object with
+`format`, `profile_id`, `profile_version`, `registry_version` and
+`attribute_ids`. It returns the canonical attribute order plus
+`schema_version`, `engine_version` and a non-reversible `snapshot_id`. A stale
+registry or incompatible format/selection returns 422. The snapshot contains no
+document values. Review analysis identity additionally binds the source hash,
+format, selected categories, immutable rule/configuration version and supplied
+snapshot context.
 
 ## `POST /api/mask`
 
@@ -246,8 +293,8 @@ Body (`MaskRequest`): `{"text": "..."}`. Response (`MaskResponse`, 200):
 - `stats` is **aggregates only** — no raw values/offsets (F-09).
 - `keys` is a YAML v2 string (empty when nothing was masked). See
   `docs/MASKING_CONFIGURATION.md`.
-- Empty/whitespace text → 422; over `MAX_TEXT_CHARS` → 413; unknown profile →
-  422. Over `SYNC_MAX_TEXT_CHARS` → `202 + JobAccepted` (below).
+- Empty/whitespace text → 422; over `MAX_TEXT_CHARS` → 413. Over
+  `SYNC_MAX_TEXT_CHARS` → `202 + JobAccepted` (below).
 
 ## `POST /api/unmask`
 
@@ -392,10 +439,13 @@ Response 202 (`JobAccepted`):
 }
 ```
 
-Inputs are spooled to the private `jobs-data` volume under the opaque id; only
-metadata goes into PostgreSQL (authoritative job state). No PII/keys in DB rows, logs or headers. Bounded
-queue (`JOBS_MAX_ACTIVE`) → 429. Opaque ids are the IDOR guard in this
-single-tenant/private deployment (no auth — see `TODO.md`).
+Inputs are spooled to the private `jobs-data` volume under the opaque id. The
+PostgreSQL row stores `owner_sub` and operational metadata, never input text,
+keys, entity values or filenames. Status, result and cancellation queries are
+filtered by the authenticated subject; a different user's UUID and a legacy
+ownerless job return the same 404 as a missing id. New cache keys and active-job
+deduplication include the owner scope. The global bounded queue
+(`JOBS_MAX_ACTIVE`) still returns 429.
 
 ### `GET /api/jobs/{id}`
 

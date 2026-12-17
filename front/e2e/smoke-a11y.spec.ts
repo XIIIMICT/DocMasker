@@ -20,6 +20,13 @@ async function focusByKeyboard(page: Page, locator: Locator, maxTabs = 20): Prom
 test("ссылка поддержки раскрывается с исходной длительностью 180/220 мс", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator(".support-link")).toBeVisible();
+    await expect
+        .poll(() =>
+            page
+                .locator(".support-link")
+                .evaluate((link) => getComputedStyle(link).transitionProperty),
+        )
+        .toBe("gap, background-color");
     const styles = await page.evaluate(() => {
         const link = document.querySelector(".support-link");
         const label = document.querySelector(".support-link__label");
@@ -101,6 +108,13 @@ test("reduced-motion убирает переходы приложения, со�
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
     await expect(page.locator(".support-link")).toBeVisible();
+    await expect
+        .poll(() =>
+            page
+                .locator(".support-link")
+                .evaluate((link) => getComputedStyle(link).transitionProperty),
+        )
+        .toBe("gap, background-color");
     const styles = await page.evaluate(() => {
         const link = document.querySelector(".support-link");
         const label = document.querySelector(".support-link__label");
@@ -397,19 +411,42 @@ test.describe("axe WCAG 2/2.1 A/AA scans", () => {
         await expectNoWcagViolations(page, "narrow / demask validation");
     });
 
-    test("axe: тёмная тема с активной кнопкой", async ({ page }) => {
+    test("axe: dark theme with an active button", async ({ page }) => {
         await page.goto("/");
-        await page.evaluate(() => localStorage.setItem("theme", "dark"));
-        await page.reload();
-        await expect(page.locator("html")).toHaveClass(/dark/);
-        await page
-            .getByRole("textbox", { name: MASK_DATA })
-            .fill("Иван Петров, тел +7 900 123-45-67");
-        await page.getByRole("button", { name: "Замаскировать" }).click();
-        await expect(page.getByRole("textbox", { name: "Результат" })).toHaveValue(/\[PERSON_1\]/, {
-            timeout: 30000,
-        });
-        await expectNoWcagViolations(page, "dark / populated");
+        await page.locator(".profile-pill").click();
+        const modal = page.locator(".profile-modal");
+        const selected = await modal
+            .locator(".theme-selector button[aria-checked=true]")
+            .getAttribute("data-theme");
+        let originalTheme: "system" | "light" | "dark" = "system";
+        if (selected === "light" || selected === "dark") originalTheme = selected;
+
+        try {
+            await modal.locator('.theme-selector button[data-theme="dark"]').click();
+            await modal.locator(".profile-modal__save").click();
+            await expect(page.locator("html")).toHaveClass(/dark/);
+            await page
+                .getByRole("textbox", { name: MASK_DATA })
+                .fill("Иван Петров, тел +7 900 123-45-67");
+            await page.getByRole("button", { name: "Замаскировать" }).click();
+            await expect(page.getByRole("textbox", { name: "Результат" })).toHaveValue(
+                /\[PERSON_1\]/,
+                { timeout: 30000 },
+            );
+            await expectNoWcagViolations(page, "dark / populated");
+        } finally {
+            try {
+                await page.goto("/");
+                await page.locator(".profile-pill").click();
+                await modal
+                    .locator('.theme-selector button[data-theme="' + originalTheme + '"]')
+                    .click();
+                await modal.locator(".profile-modal__save").click();
+                await expect(modal).toBeHidden();
+            } catch {
+                // Keep an e2e failure from leaving the shared synthetic user on a modified theme.
+            }
+        }
     });
 });
 

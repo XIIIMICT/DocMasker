@@ -7,26 +7,29 @@ cache/artifact security and input-threat assumptions. Hot-path rules live in
 `docs/API.md`. Deferred hardening is tracked in `TODO.md`. Operational
 procedures (backup, probes, runbooks) live in `docs/OPERATIONS.md`.
 
-## 1. Deployment boundary: private, single-tenant, no application auth
+## 1. Deployment boundary: mandatory OIDC, private single-tenant service
 
-- **No authentication, authorization, tenants, SSO, user accounts or
-  user-level quotas are implemented.** This is an explicit maintainer decision
-  (`TODO.md` §"Blocked / external", auth bullet). The service is
-  intended for a trusted, private deployment only. Do not describe it as
-  authenticated, multi-tenant or safe to expose to the public Internet.
-- **The reverse proxy / network perimeter is the trust boundary.** A concrete
-  reverse-proxy, TLS and auth example is still deferred (`TODO.md`, stage 6);
-  the repository does not ship one. Whoever can reach the front origin can use
-  the service and read any job result.
-- **Job IDs are bearer capabilities, not authentication.** A `uuid4` job id
-  grants access to that job's status and result by design (Brief §3.11;
-  `docs/API.md` §Durable jobs). There is no per-user ownership check — the
-  opaque id is the IDOR guard in this single-tenant deployment, not a credential.
-  The worker logs opaque ids for correlation, so operational logs must stay
-  access-controlled; the brief recommends avoiding ids in public logs where
-  practical. The browser keeps only the active id in
+- **Keycloak login is required.** Next.js runs Authorization Code + PKCE S256,
+  validates the ID token and UserInfo, then keeps a signed `dm_session` cookie.
+  There is no anonymous or local-password mode. The configuration and local
+  stand are documented in `docs/KEYCLOAK.md`.
+- **The Next server proxy is the backend trust boundary.** It verifies the
+  session and signs the `X-DocMasker-*` identity headers with HMAC-SHA256.
+  FastAPI verifies their signature and age on every `/api/*` data request and
+  checks the canonical Origin on writes. Direct backend requests without a
+  valid signed identity receive 401. The browser calls only the front origin.
+- **Durable jobs are scoped by stable OIDC `sub`.** Status, result and cancel
+  queries filter by owner; another user's UUID and an ownerless pre-migration
+  job return the same 404 as a missing job. New cache and dedupe keys include
+  the owner scope. Existing ownerless rows are not assigned to a user.
+  The browser keeps only the active opaque job id in
   `sessionStorage["docmasker.activeJob"]`, never input data or keys
   (`front/AGENTS.md` §Job Cancel/resume).
+- **The product is still a private, single-tenant deployment.** OIDC accounts
+  are separated at the job boundary, but there are no organizations, tenant
+  administration, quotas or admin privileges. Do not expose the service
+  publicly until the open isolation and deployment gates in
+  `docs/PRODUCTION_READINESS.md` are closed.
 - **Network layout:** the browser calls only its own origin; Next.js proxies
   `/api/*` server-side to `BACKEND_INTERNAL_URL` (`docs/API.md`, `front/AGENTS.md`).
   In prod the backend publishes only on loopback
@@ -35,11 +38,22 @@ procedures (backup, probes, runbooks) live in `docs/OPERATIONS.md`.
   networks; PostgreSQL exposes a loopback-only host port solely for host-side
   `just seed`/migrations (`infra/compose.db.yaml`), and CI publishes no data
   service ports (`infra/compose.ci.yaml`).
-- Backend CORS is enabled only to allow direct dev access (curl/tools); there
-  is no browser CORS hop (`docs/API.md`, `back/src/main.py`).
-- **Out of scope by decision:** user-editable profiles/regex execution, OCR,
-  clustering/Kubernetes, and an ML-based detector (Brief §0). Adding auth or
-  multi-tenancy is a separate design decision, not a configuration tweak.
+- Backend CORS allows only `AUTH_APP_ORIGIN`; there is no browser CORS hop
+  (`docs/API.md`, `back/src/main.py`).
+- The API and worker processes receive `AUTH_SECRET` through explicit Compose
+  environment mappings for the shared Settings model. Only the API validates
+  signed identity headers; workers consume owner context from job rows. The
+  secret must never enter isolated handler containers.
+- The `users` table stores OIDC subject, lowercase email, preferred username,
+  name, verification status, role and the user-selected theme preference. These
+  claims are not written to logs or metrics. Job rows store only the owner
+  subject plus operational metadata.
+  Office review/batch rows store owner, safe state, hashes, versions and
+  artifact references; analyzed content remains in private, hash-verified files.
+- **Out of scope by decision:** editing Keycloak identity claims, custom masking profile authoring and regex execution,
+  clustering/Kubernetes, and an ML-based detector. OCR and conversion are in
+  the implementation task and must not be described as permanently out of
+  scope.
 
 ## 2. PII handling
 
@@ -51,7 +65,7 @@ carry placeholders, aggregates and hashes only.
 |---|---|---|
 | API responses | `stats` is aggregate-only; raw values and offsets never leave JSON. No semantic `X-Masked-*` / `X-Unused-Keys` headers; statistics live in `manifest.json` | `docs/API.md`; `back/src/masking/schemas.py`; `back/src/masking/ooxml/manifest.py` |
 | Error bodies | `{code, detail, request_id}` + `X-Request-ID`. `detail` is a fixed Russian phrase; never a traceback, path, DB message, submitted value or keys text | `back/src/errors.py`; `docs/API.md` §Stable error contract; `test_errors.py::test_every_error_has_code_detail_request_id_and_header`, `::test_request_validation_error_does_not_echo_submitted_pii` |
-| PostgreSQL rows | Opaque artifact ids and a safe `error_code` only — no document text, keys, entity values, filenames or raw exception text | ADR-0003 §Schema; `back/src/jobs/schema.py`; `test_jobs_store.py::test_no_pii_columns_in_schema` |
+| PostgreSQL rows | `users` stores the required OIDC profile; `jobs` stores its owner subject, opaque artifact ids and a safe `error_code`, never document text, keys, entity values, filenames or raw exception text | `back/src/auth/schema.py`, `back/src/jobs/schema.py`; `test_jobs_store.py::test_no_pii_columns_in_schema` |
 | Logs | The app logs exception **types**, not exception messages; startup logs a label count and a short config digest. Opaque ids/codes may appear in diagnostics, never input text | `back/src/errors.py`; `back/src/main.py`; `back/src/jobs/worker.py` |
 | `/metrics` | `dm_*` Prometheus exposition with bounded label vocabularies — no ids, keys, inputs, filenames or key names; the legacy JSON counters were removed | `back/src/main.py`; `docs/API.md` §`GET /metrics`; `test_metrics.py::test_backend_metrics_endpoint_is_prometheus_only`, `test_monitoring_contract.py` |
 | Valkey key names | HMAC-SHA256 over a canonical fingerprint; no raw source hashes or PII in the key string | `back/src/jobs/cache/keys.py::build_cache_key`; `test_cache.py::test_key_does_not_leak_source_hash` |
@@ -150,8 +164,9 @@ enforces every limit.
   (`docs/DOCX_SUPPORT.md`, Brief §0).
 - Request work is bounded by proxy timeouts (15 s JSON/job, 120 s upload, 300 s
   result, 20 min client job wait) and large work becomes a durable job; see
-  `docs/API.md` §Proxy timeout policy. Rate limiting is not implemented yet
-  (deferred to `TODO.md`, "Old stage 6 (deferred)").
+  `docs/API.md` §Proxy timeout policy. Auth routes have per-process rate
+  limits; general API rate limiting at the reverse proxy remains an operator
+  deployment gate.
 
 ## 5. Secrets and configuration management
 
@@ -197,8 +212,8 @@ by the `justfile` for host runs) is tracked in `TODO.md`, "Old stage 6 (deferred
 
 From `TODO.md`, "Old stage 6 (deferred)" and `docs/OPERATIONS.md` (do not claim these are done):
 
-- reverse-proxy/TLS/auth example, upload limits, timeouts and rate limits at
-  the proxy; auth/SSO for any non-private deployment;
+- reverse-proxy/TLS example, upload limits, timeouts and general API rate
+  limits at the proxy; auth-route rate limiting does not replace these controls;
 - container hardening (`read_only`, `tmpfs`, `cap_drop`, `no-new-privileges`,
   `pids_limit`, resource limits), removal of the loopback backend port when a
   proxy exists;

@@ -1,0 +1,45 @@
+# Local Keycloak stand. Applications only start it through `just auth-stand`;
+# the service has no profile and is not a dependency of dev or prod.
+services:
+  keycloak:
+    container_name: dm-keycloak
+    image: keycloak/keycloak:26.6
+    restart: unless-stopped
+    entrypoint: ["/bin/bash", "-ec"]
+    command:
+      - >-
+        mkdir -p /opt/keycloak/data/import &&
+        sed "s|__DOCMASKER_CLIENT_SECRET__|$${AUTH_KEYCLOAK_CLIENT_SECRET}|g"
+        /opt/keycloak/import/docmasker-realm.json
+        > /opt/keycloak/data/import/docmasker-realm.json &&
+        exec /opt/keycloak/bin/kc.sh start-dev --import-realm
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:-admin}
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:-admin}
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/${POSTGRES_DB}
+      KC_DB_USERNAME: ${POSTGRES_USER}
+      KC_DB_PASSWORD: ${POSTGRES_PASSWORD}
+      KC_HEALTH_ENABLED: "true"
+      KC_HOSTNAME: ${KEYCLOAK_HOSTNAME:-http://127.0.0.1:18080}
+      KC_HOSTNAME_STRICT: "false"
+      KC_HTTP_ENABLED: "true"
+      AUTH_KEYCLOAK_CLIENT_SECRET: ${AUTH_KEYCLOAK_CLIENT_SECRET:?set AUTH_KEYCLOAK_CLIENT_SECRET in the root .env}
+    volumes:
+      - ./keycloak/import/docmasker-realm.json:/opt/keycloak/import/docmasker-realm.json:ro
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-18080}:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "exec 3<>/dev/tcp/127.0.0.1/9000 && printf 'GET /health/ready HTTP/1.1\\r\\nHost: localhost\\r\\nConnection: close\\r\\n\\r\\n' >&3 && cat <&3 | grep -q '200 OK'",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    networks: [net, net-dev]

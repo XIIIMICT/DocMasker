@@ -20,7 +20,8 @@ From the repository root, in this order:
 cp .env.example .env          # once; root is the single source of settings
 just deps                     # uv sync (back) + bun install (front)
 just db-stand                 # docker compose up -d --wait postgres valkey
-just seed                     # Alembic 0001_jobs + verify the jobs table (idempotent)
+just seed                     # Alembic to 3248fa2b6afd + verify the schema contract
+just auth-stand               # local Keycloak (after setting auth values in .env)
 just dev                      # or: just prod
 ```
 
@@ -53,21 +54,25 @@ runs. `POSTGRES_PASSWORD` is read from the same components in both places.
   can apply a working-tree revision that differs from the deployed image.
   Deployments use §2.2 instead.
 - `just revision "msg"` — `uv run --directory back alembic revision --autogenerate -m "msg"`.
-- Chain: `0001_jobs` creates the `jobs` table (statuses, lease/fencing columns,
-  TTL deadlines, opaque artifact ids, safe `error_code`);
-  `0002_staging_recovery` adds `jobs.staging_until` and
-  `ix_jobs_staging_until`. Head is `0002_staging_recovery`; run to `head` only
-  (0001 → 0002) — there is no 0041-style exception. Shared metadata in
-  `back/src/jobs/schema.py` backs both model and migration; no `create_all()`,
-  no SQLite fallback (ADR-0003, `back/src/jobs/AGENTS.md`).
-- **0001/0002 gate (honest status):** `just seed` only asserts that the `jobs`
-  table exists, so a database left at `0001` can pass seeding while job
-  operations that read/write `staging_until` fail. Conversely, if
-  `alembic_version` says `0002` but the column is missing, `upgrade head` is a
-  no-op. After any migration assert `alembic current` equals head **and** the
-  column exists. The maintainer owns production data, including any 0001→0002
-  data decision: **no automatic row deletion or destructive cleanup** is part
-  of this procedure.
+  Autogenerate is filtered to DocMasker-owned tables because local Keycloak may
+  use the same PostgreSQL database; review the migration and never include
+  changes to external tables.
+- Chain: `0001_jobs` creates the jobs table; `0002_staging_recovery` adds the
+  staging lease; `0003_users_identity` adds Keycloak users; `0004_job_ownership`
+  adds nullable `jobs.owner_sub` and owner/queue/expiry indexes;
+  `0005_document_workflows` adds processing lanes and owner-scoped Office
+  review/batch metadata with cleanup indexes. `3248fa2b6afd`
+  adds the persisted user theme preference. Head is
+  `3248fa2b6afd`;
+  run to `head` only. Existing jobs stay ownerless and are never assigned to the
+  first user; drain them before migration or let their retention expire.
+  Ownerless jobs are not readable through the authenticated API. The schema
+  gate is `back/src/scripts/schema_contract.py`; no `create_all()` or SQLite
+  fallback (`back/src/auth/schema.py`, `back/src/jobs/schema.py`, ADR-0003).
+- **Schema gate:** `just seed-docker-current` reports the Alembic revision and
+  verifies required user/job/review/batch tables, columns and owner/cleanup
+  indexes. A database at `0002` still needs the three later migrations before
+  the application starts. No migration deletes rows or assigns an owner.
 - Empty-DB migration is verified in CI. Migrating retained live data is **not**
   exercised: the old SQLite `jobs` table was empty, so the approved path was a
   documented quiesce/reset, not a data migration (ADR-0003 §Migration notes;
@@ -100,7 +105,7 @@ Maintenance sequence (announce the window; stop writers before DDL):
 just migrate-docker-current          # read-only: revision before
 docker compose --profile prod stop worker back   # skip if the stack is not up yet
 just migrate-docker                  # one-off `alembic upgrade head`
-just migrate-docker-current          # expect 0002_staging_recovery (head)
+just migrate-docker-current          # expect 3248fa2b6afd (head)
 docker compose --profile prod up -d --no-build back worker front
 ```
 
@@ -166,9 +171,9 @@ DSN). The §2.2 preflight still follows it for all three recipes: an explicit
 
 ```sh
 # from the repository root; shell opt-ins, never .env
-just seed-docker-current       # read-only baseline: current revision + column
+just seed-docker-current       # read-only baseline: current revision + schema contract
 just seed-docker               # additive/idempotent seed, no --reset
-just seed-docker-current       # expect 0002_staging_recovery + PRESENT
+just seed-docker-current       # expect 3248fa2b6afd + all schema items PRESENT
 ```
 
 `seed-docker` runs exactly:
@@ -182,8 +187,8 @@ docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
 ```
 
 `seed-docker-current` is read-only (no `ALLOW_SEED` needed), runs exactly one
-build, then `alembic current` plus an `information_schema` probe for
-`jobs.staging_until` in the resolved current schema:
+build, then `alembic current` plus `src.scripts.check_schema_contract` in the
+resolved current schema:
 
 ```sh
 uv run --no-sync --directory back python -m src.scripts.check_migration_target
@@ -191,20 +196,20 @@ docker compose -f compose.yaml --profile prod build back
 docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
   run --rm --no-deps -T -e DATABASE_URL back alembic current
 docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-  run --rm --no-deps -T -e DATABASE_URL back python -c "import os,sys; from sqlalchemy import create_engine,text; e=create_engine(os.environ['DATABASE_URL']); c=e.connect(); ok=bool(c.execute(text('SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=:t AND column_name=:n)'), {'t':'jobs','n':'staging_until'}).scalar()); c.close(); e.dispose(); print('jobs.staging_until: ' + ('PRESENT' if ok else 'MISSING')); sys.exit(0 if ok else 'ERROR: jobs.staging_until is missing')"
+  run --rm --no-deps -T -e DATABASE_URL back python -m src.scripts.check_schema_contract
 ```
 
-A revision of `0002_staging_recovery` **and** `jobs.staging_until: PRESENT`
-are both required. That is the §2.1 0001/0002 gate: `alembic_version` alone can
-lie, and `upgrade head` is a no-op when the row says `0002` but the column is
-absent. No row is ever deleted by these recipes; the maintainer owns all
-production data decisions.
+A revision of `3248fa2b6afd` **and** the complete schema contract
+are both required by the read-only check. `alembic_version` alone can lie,
+and `upgrade head` is a no-op when it already reports head but a column is
+missing. No row is deleted or assigned an owner by these recipes.
 
 **Idempotency.** The default seeder passes no `--reset`: it creates `public`
 only when missing, runs `alembic upgrade head` (a no-op at head) and verifies
-`jobs` exists. A re-run at head logs success and changes no rows; a canary row
+the required schema is present. A re-run at head logs success and changes no rows; a canary row
 survives it (verified on a disposable stand, `docs/TESTING.md`). A database at
-`0001` is advanced to `0002`; a database already at head is left as-is.
+`0001` is advanced through `3248fa2b6afd`; a database already at
+head is left as-is.
 
 **Destructive path — separate recipe.** `seed-docker-reset` is the **only**
 recipe that passes `--reset`, and it is gated by `ALLOW_SEED=1`,
@@ -214,8 +219,8 @@ recipe that passes `--reset`, and it is gated by `ALLOW_SEED=1`,
 ALLOW_SEED=1 ALLOW_SEED_RESET=1 SEED_BACKUP_VERIFIED=1 just seed-docker-reset
 ```
 
-`--reset` runs `alembic downgrade base` first: it drops
-`ix_jobs_staging_until`, `jobs.staging_until` and then the whole `jobs` table.
+`--reset` runs `alembic downgrade base` first: it drops the user table, owner
+column/indexes, `ix_jobs_staging_until` and then the whole `jobs` table.
 **Never use it on production without explicit maintainer approval**; it is for
 disposable stands and a consciously rebuilt database. Rollback is the §2.2
 restore path (dump into a new database + matching artifact copy + previous

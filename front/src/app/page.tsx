@@ -1,3 +1,7 @@
+import { redirect } from "next/navigation";
+
+import { getSession } from "@/shared/auth/session";
+
 import { MaskerPage } from "./masker-page";
 
 // SUPPORT_MAIL is a runtime server env var: the page must not be statically
@@ -11,7 +15,16 @@ export const dynamic = "force-dynamic";
  * address never has to be baked into the client bundle. An empty value simply
  * hides the control in the header.
  */
-export default function Home() {
+export default async function Home() {
+    const session = await getSession();
+    if (!session) redirect("/api/auth/login?return_to=%2F");
     const supportMail = (process.env.SUPPORT_MAIL ?? "").trim();
-    return <MaskerPage supportMail={supportMail} />;
+    return (
+        <MaskerPage
+            supportMail={supportMail}
+            userName={session.name || session.preferred_username}
+            userEmail={session.email}
+            userTheme={session.theme ?? "system"}
+        />
+    );
 }

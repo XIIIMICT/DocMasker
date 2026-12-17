@@ -9,7 +9,23 @@ the opaque job id. Statuses and phases are safe to expose to the client.
 from dataclasses import dataclass
 from typing import Literal
 
-JobKind = Literal["mask_text", "mask_file", "unmask_text", "unmask_file"]
+JobKind = Literal[
+    "mask_text",
+    "mask_file",
+    "unmask_text",
+    "unmask_file",
+    "review_docx",
+    "apply_review",
+    "review_xlsx",
+    "review_pdf",
+    "review_pdf_docx",
+    "apply_pdf",
+    "restore_pdf",
+    "office_review",
+    "office_confirm",
+    "restore_original",
+    "office_batch",
+]
 JobStatus = Literal["staging", "queued", "running", "cancelling", "succeeded", "failed", "cancelled", "expired"]
 JobPhase = Literal["queued", "validation", "detection", "rewrite", "archive", "completed", "cancelled"]
 
@@ -46,6 +62,7 @@ class Job:
     lease_until: float | None
     expires_at: float
     result_key: str | None
+    owner_sub: str | None = None
     #: Ownership of the *current* claim; empty for non-running rows.
     worker_id: str | None = None
     lease_token: str | None = None

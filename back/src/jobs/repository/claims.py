@@ -231,7 +231,7 @@ class ClaimsMixin(RepositoryBase):
             ).scalar_one_or_none()
         return value is not None
 
-    def request_cancel(self, job_id: str) -> str:
+    def request_cancel(self, job_id: str, *, owner_sub: str | None = None) -> str:
         """
         Idempotent cancellation request (§3.7).
 
@@ -244,9 +244,12 @@ class ClaimsMixin(RepositoryBase):
             raise JobNotFoundError(job_id) from error
         with self._session() as session, session.begin():
             now = self._db_now(session)
+            owner_filter = [jobs.c.id == key]
+            if owner_sub is not None:
+                owner_filter.append(jobs.c.owner_sub == owner_sub)
             queued = session.execute(
                 update(jobs)
-                .where(jobs.c.id == key, jobs.c.status == "queued")
+                .where(*owner_filter, jobs.c.status == "queued")
                 .values(
                     status="cancelled",
                     cancel_requested_at=now,
@@ -258,7 +261,7 @@ class ClaimsMixin(RepositoryBase):
                 return "cancelled"
             running = session.execute(
                 update(jobs)
-                .where(jobs.c.id == key, jobs.c.status.in_(("running", "cancelling")))
+                .where(*owner_filter, jobs.c.status.in_(("running", "cancelling")))
                 .values(
                     status="cancelling",
                     cancel_requested_at=now,
@@ -267,7 +270,7 @@ class ClaimsMixin(RepositoryBase):
             )
             if _affected(running) == 1:
                 return "cancelling"
-            row = session.execute(select(jobs.c.status).where(jobs.c.id == key)).scalar_one_or_none()
+            row = session.execute(select(jobs.c.status).where(*owner_filter)).scalar_one_or_none()
             if row is None:
                 raise JobNotFoundError(job_id)
             return str(row)

@@ -23,7 +23,15 @@ from ._base import (
 class StagingMixin(RepositoryBase):
     """Staging rows are never claimable; only published `queued` rows are."""
 
-    def create_staging(self, kind: JobKind, *, max_active: int, max_attempts: int, cache_key: str) -> tuple[Job, bool]:
+    def create_staging(
+        self,
+        kind: JobKind,
+        *,
+        max_active: int,
+        max_attempts: int,
+        cache_key: str,
+        owner_sub: str | None = None,
+    ) -> tuple[Job, bool]:
         """
         Insert a `staging` row, or attach to an identical active job (§4.5).
 
@@ -43,6 +51,7 @@ class StagingMixin(RepositoryBase):
                 select(jobs.c.id)
                 .where(
                     jobs.c.cache_key == cache_key,
+                    jobs.c.owner_sub == owner_sub,
                     jobs.c.status.in_(("staging", "queued", "running", "cancelling")),
                 )
                 .order_by(jobs.c.created_at)
@@ -62,6 +71,7 @@ class StagingMixin(RepositoryBase):
                 session.execute(
                     jobs.insert().values(
                         id=job_id,
+                        owner_sub=owner_sub,
                         kind=kind,
                         status="staging",
                         phase="queued",
@@ -202,7 +212,7 @@ class StagingMixin(RepositoryBase):
                 )
             return [str(row.id) for row in rows]
 
-    def create(self, kind: JobKind, *, max_active: int, ttl_seconds: float) -> Job:
+    def create(self, kind: JobKind, *, max_active: int, ttl_seconds: float, owner_sub: str | None = None) -> Job:
         """
         Enqueue a job, enforcing the bounded active queue (429 on overflow).
 
@@ -217,6 +227,7 @@ class StagingMixin(RepositoryBase):
             max_active=max_active,
             max_attempts=self._settings.jobs_max_attempts,
             cache_key=str(uuid.uuid4()),
+            owner_sub=owner_sub,
         )
         return self.publish_staging(staged.id, input_artifact="", keys_artifact=None, ttl_seconds=ttl_seconds)
 

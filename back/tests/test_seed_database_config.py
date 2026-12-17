@@ -1,5 +1,11 @@
 """The seeder must hand Alembic the exact URL, including encoded options."""
 
+from io import StringIO
+
+import pytest
+
+from src.scripts.check_schema_contract import main as check_schema_main
+from src.scripts.schema_contract import report_schema_contract
 from src.scripts.seed_database import _alembic_config
 
 
@@ -10,3 +16,19 @@ def test_encoded_search_path_url_round_trips_through_alembic_config() -> None:
     script_location = cfg.get_main_option("script_location")
     assert script_location is not None
     assert script_location.endswith("migrations")
+
+
+def test_schema_contract_report_is_safe_and_fails_closed() -> None:
+    output = StringIO()
+    assert report_schema_contract([], output) is True
+    assert "Schema contract passed." in output.getvalue()
+
+    output = StringIO()
+    assert report_schema_contract(["column:jobs.owner_sub"], output) is False
+    assert "column:jobs.owner_sub: MISSING" in output.getvalue()
+    assert "Schema contract failed." in output.getvalue()
+
+
+def test_schema_check_requires_database_url(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DATABASE_URL", raising=False)
+    assert check_schema_main() == 2

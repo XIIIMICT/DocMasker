@@ -1,10 +1,13 @@
 import { randomUUID } from "node:crypto";
 
-import { proxyMaskRequest } from "@/shared/api/mask";
+import { proxyMaskRequest } from "@/shared/api/mask-proxy";
+import { requireProxySession } from "@/shared/api/proxy";
 
 export const dynamic = "force-dynamic";
 
 export async function POST(request: Request) {
+    const unauthorized = requireProxySession(request);
+    if (unauthorized) return unauthorized;
     let body: { text?: unknown };
     try {
         body = (await request.json()) as { text?: unknown };
@@ -22,5 +25,5 @@ export async function POST(request: Request) {
         );
     }
 
-    return proxyMaskRequest(body.text, request.signal);
+    return proxyMaskRequest(body.text, request.signal, request);
 }

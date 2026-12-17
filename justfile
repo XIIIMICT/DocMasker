@@ -24,6 +24,10 @@ dev:
 db-stand:
     docker compose up -d --wait postgres valkey
 
+# Local Keycloak import for authenticated development and e2e.
+auth-stand:
+    docker compose up -d --wait keycloak
+
 # Sidecar резервных копий: ежедневный полный pg_dump + еженедельный drill.
 # Не входит в db-stand (явный список сервисов) — поднимается отдельно.
 backup-stand:
@@ -98,19 +102,18 @@ seed-docker:
     docker compose -f compose.yaml --profile prod build back
     {{_seed_run}} python -m src.scripts.seed_database
 
-# Read-only counterpart: current Alembic revision AND jobs.staging_until
-# presence. Never seeds, never writes, needs no ALLOW_SEED. Use the 0001/0002
-# gate before declaring a database ready: head alone is not enough.
+# Read-only counterpart: current Alembic revision and the full owner/workflow
+# schema contract. Never seeds, never writes, needs no ALLOW_SEED.
 seed-docker-current:
     uv run --no-sync --directory back python -m src.scripts.check_migration_target
     docker compose -f compose.yaml --profile prod build back
     {{_seed_run}} alembic current
-    {{_seed_run}} python -c "import os,sys; from sqlalchemy import create_engine,text; e=create_engine(os.environ['DATABASE_URL']); c=e.connect(); ok=bool(c.execute(text('SELECT EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name=:t AND column_name=:n)'), {'t':'jobs','n':'staging_until'}).scalar()); c.close(); e.dispose(); print('jobs.staging_until: ' + ('PRESENT' if ok else 'MISSING')); sys.exit(0 if ok else 'ERROR: jobs.staging_until is missing')"
+    {{_seed_run}} python -m src.scripts.check_schema_contract
 
 # DESTRUCTIVE. Requires ALLOW_SEED=1 AND ALLOW_SEED_RESET=1 AND an explicit
 # SEED_BACKUP_VERIFIED=1 acknowledgement of a verified dump + artifact copy.
-# `--reset` downgrades to base first (drops ix_jobs_staging_until, the column
-# and the whole jobs table). NEVER for production without explicit maintainer
+# `--reset` downgrades to base first (drops the user, job, review and batch
+# schema and its rows). NEVER for production without explicit maintainer
 # approval; no automatic row deletion or volume/artifact cleanup is performed.
 seed-docker-reset:
     uv run --no-sync --directory back python -m src.scripts.check_seed_guard --mode reset

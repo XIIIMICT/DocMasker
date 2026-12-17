@@ -281,6 +281,39 @@ export interface ReadyResponse {
 }
 
 /**
+ * SnapshotRequest
+ * No document values, profile names or free-text descriptions enter session snapshots.
+ */
+export interface SnapshotRequest {
+    /**
+     * Attribute Ids
+     * @maxItems 32
+     * @minItems 1
+     */
+    attribute_ids: string[];
+    /** Format */
+    format: "docx" | "xlsx" | "pdf";
+    /**
+     * Profile Id
+     * @pattern ^(ai|external|public|custom-[0-9a-f-]{36})$
+     */
+    profile_id: string;
+    /**
+     * Profile Version
+     * @min 1
+     */
+    profile_version: number;
+    /** Registry Version */
+    registry_version: number;
+}
+
+/** ThemeUpdateRequest */
+export interface ThemeUpdateRequest {
+    /** Theme */
+    theme: "system" | "light" | "dark";
+}
+
+/**
  * UnmaskRequest
  * A masked text plus the keys that restore it.
  */
@@ -306,4 +339,10 @@ export interface UnmaskRequest {
 export interface UnmaskResponse {
     /** Text */
     text: string;
+}
+
+/** UserProfileResponse */
+export interface UserProfileResponse {
+    /** Theme */
+    theme: "system" | "light" | "dark";
 }

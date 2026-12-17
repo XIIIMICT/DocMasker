@@ -11,8 +11,10 @@ by maintainer decision (2026-11-28); automated axe scans and manual
 keyboard/focus review are the agreed coverage. Do not claim a screen-reader
 audit. The 11 axe scans and
 the keyboard/focus outcomes below are the landed evidence; they live in the
-`smoke` spec, whose current inventory is **55 tests / 4 specs** with full smoke
-**55/55** on `http://127.0.0.1:5001`. No screen reader was performed — see §4.
+`smoke` spec, whose current inventory is **61 tests / 8 specs**, including
+six Keycloak, profile and header-control checks. The recorded **55/55** browser run predates those
+authentication tests and is not evidence for the current inventory. No screen
+reader was performed — see §4.
 
 **Claims discipline:** the scans below are a regression net for a subset of
 WCAG rules. Passing them does **not** mean the application is accessible.
@@ -67,13 +69,16 @@ the current state of the same scan.
 
 ### Source fixes (semantic, not rule suppression)
 
-1. **Nested tooltip trigger / unnamed command.** `theme-switcher.tsx` wrapped
+1. **Nested tooltip trigger / unnamed command (historical).** The former
+   `theme-switcher.tsx` wrapped
    the icon in a HeroUI `Tooltip.Trigger`, which React Aria renders as
    `role="button" tabindex="0"` *inside* a `role="tab"`. The wrapper is now
-   `role="presentation" tabIndex={-1}`; the tab itself already carries the
+   `role="presentation" tabIndex={-1}`; the tab itself already carried the
    Russian accessible name («Системная», «Светлая», «Тёмная»). No redundant ARIA
-   was added and the tooltip still appears on hover.
-2. **Tabs without a panel.** React Aria gives the selected tab an
+   was added and the tooltip still appeared on hover. The switcher was later
+   replaced by the profile modal's grouped theme controls, so this nesting no
+   longer exists.
+2. **Tabs without a panel (historical theme-selector issue).** React Aria gives the selected tab an
    `aria-controls` reference to `<tabsId>-tabpanel-<key>`. The theme switcher and
    both panes previously rendered no `Tabs.Panel`, so the reference was
    dangling (`aria-valid-attr-value`, critical). Each tab now has a real panel:
@@ -83,7 +88,9 @@ the current state of the same scan.
    the old id after a switch and still produced the violation. Theme panels are
    `hidden` and empty — a preference has no content panel, but the reference
    must resolve. This is the one deliberate change to the old "no Tabs.Panel"
-   note in `front/AGENTS.md`.
+   note in `front/AGENTS.md`. The profile modal now uses a `ToggleButtonGroup`;
+   the separate header `ThemeSwitcher` keeps its static hidden panels, and pane
+   tabs retain their static content panels.
 3. **Contrast tokens and unselected tabs.** Light `--muted` 55.17% → 50%,
    `--accent` 51.12% → 38%, `--danger` 65.32% → 48%; dark `--accent` → 38% and
    `--danger` 59.4% → 52%. HeroUI paints unselected tabs with its own muted

@@ -17,7 +17,7 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   reach PostgreSQL via loopback `${POSTGRES_PORT:-15433}`.
 - `just dev` / `just prod` therefore require a running stand:
   `just db-stand` then `just seed` (applies Alembic to head, currently
-  `0002_staging_recovery`, and verifies the `jobs` table) before starting the
+  `3248fa2b6afd`, and verifies the owner/workflow/profile schema contract) before starting the
   app. `just migrate` applies migrations without seeding (legacy host path);
   `just revision "msg"` creates an Alembic revision. Deployment migrations use
   `just migrate-docker`, which rebuilds `docmasker-back:latest` from the current
@@ -38,10 +38,18 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   Alertmanager entrypoints across all three projects and the DWH stack.
 - `infra/compose.ci.yaml` is the isolated CI stack: back **18001**, front
   **15001** (loopback-only), with a synthetic `SUPPORT_MAIL` fixture so e2e
-  sees the real header support link; postgres/valkey are **private** (no published
+  sees the real header support link; Keycloak is loopback-only on **18080** with
+  a synthetic realm/client; postgres/valkey are **private** (no published
   ports), never load the developer's `.env`, and the `jobs-data` volume is
   mounted into `back` and `worker`. CI boots `back worker front` with
   `--wait --wait-timeout 180` after the infra healthchecks pass.
+- `infra/compose.auth.yaml` adds the unprofiled local Keycloak service. Normal
+  `just dev`/`just prod` recipes name only app services and do not start it;
+  `just auth-stand` starts it explicitly. Its client secret comes from root
+  `.env` and is substituted into the realm import only inside the container.
+  Keep the redirect URI, `AUTH_APP_ORIGIN`, public issuer and callback host in
+  sync. Do not copy production issuers or credentials into the example realm.
+  See `docs/KEYCLOAK.md`.
 - Two private volumes: `postgres-data` (`dm-postgres-data`, PGDATA
   `/var/lib/postgresql/19/docker` on PostgreSQL 19) holds the authoritative job
   state and **must be backed up**; a 19 image must never be pointed at an 18
@@ -97,6 +105,11 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   `DOCX_TRANSFORMER_VERSION`.
   Production startup fails clearly when credentials are missing (`:?` in
   compose). Valkey stays private to the internal network.
+- The API and both worker variants receive `AUTH_APP_ORIGIN` and `AUTH_SECRET`
+  explicitly because they share the validated Settings model. Only the API
+  verifies signed identity headers; workers use the owner context already
+  persisted on each job. Do not pass this HMAC secret to isolated Office/PDF
+  handlers.
 - Masking config: `MASKING_CONFIG_DIR=/app/config/masking` (default in the
   image), `MASKING_CONFIG_DIGEST=auto` (computed from the loaded snapshot).
   `back/config/masking/` is copied into the image **except** the private
@@ -163,7 +176,7 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
 - `.github/workflows/nightly.yaml` adds a `seed_smoke` job: pinned `just`,
   `just seed-docker` twice with explicit `ALLOW_SEED=1` / `ALLOW_LOCAL_DB=1`
   and `just seed-docker-current` to assert
-  `0002_staging_recovery` + `jobs.staging_until: PRESENT`, and `DROP SCHEMA ...
+  `3248fa2b6afd` + the owner/workflow/profile schema contract, and `DROP SCHEMA ...
   CASCADE` cleanup on a throwaway schema. It is not part of `CI required`.
 - Branch protection / required check `CI required` is configured in **GitHub
   repository settings** — the repo cannot enable it; keep the checklist in

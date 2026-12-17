@@ -10,16 +10,17 @@ this file in the same change (see "Documentation discipline").
 2. Dependencies: `just deps` (`uv sync --directory back` + `bun install --cwd front`).
 3. Start the data stand once, in the ReportCollector pattern:
    `just db-stand` (PostgreSQL + Valkey from `infra/compose.db.yaml`), then
-   `just seed` (applies Alembic to head — currently `0002_staging_recovery` —
-   and checks the `jobs` table; idempotent). `just migrate` applies migrations
+   `just seed` (applies Alembic to head — currently `3248fa2b6afd` —
+   and checks the job schema; idempotent). Start local Keycloak with
+   `just auth-stand` after setting auth values in `.env`. `just migrate` applies migrations
    without seeding and is the **legacy host path** for developers. Required
    before any app stack or integration tests — the app does **not** start its
    own DB. Deployments migrate from the pinned prod image instead:
    `just migrate-docker` / `just migrate-docker-current` (exact commands,
    preflight, image pin and rollback: `docs/OPERATIONS.md` §2.2). The same
    image can be seeded additively with `just seed-docker` and checked read-only
-   with `just seed-docker-current` (`alembic current` plus
-   `jobs.staging_until`); `ALLOW_SEED=1` is mandatory for every seed, plus the
+   with `just seed-docker-current` (`alembic current` plus the full owner and
+   document-workflow schema contract); `ALLOW_SEED=1` is mandatory for every seed, plus the
    preflight's `ALLOW_LOCAL_DB=1` for local targets. The destructive
    `just seed-docker-reset` is a separate, maintainer-approved-only recipe —
    exact gates and commands: `docs/OPERATIONS.md` §2.3. No opt-in belongs in
@@ -81,7 +82,14 @@ local/disposable stands); every seed additionally needs the host-side
 
 ### e2e (Playwright)
 
-The `smoke` project needs a running stack (no auto-start): start it with `just prod` (or the CI compose stack) and point `E2E_BASE_URL` at the front origin (default `http://127.0.0.1:5001`). Covered (**55 tests in 4 files** at the current `--list` run, including the `rerender-smoke.spec.ts` regression, axe scans and the job Cancel control — the `smoke` project's `testMatch` regex is unanchored, and CI asserts all four spec files are discovered): `/api/health`, page rendering, tabs/mode switching, text mask and unmask round-trips, invalid-keys UX, DOCX preview highlight counts, unused-keys reporting. Probe files (`*-probe*`, `probe/`) are excluded from discovery and Git. Never run it against an unprepared stack.
+The `smoke` project needs a running app and local Keycloak (no auto-start):
+start PostgreSQL with `just db-stand`, Keycloak with `just auth-stand`, apply
+migrations, then start `just prod` or `just dev`. Point `E2E_BASE_URL` at the
+front origin (default `http://127.0.0.1:5001`). The current listing has 61
+tests in eight specs, including six real OIDC/profile/header checks, the `rerender-smoke`
+regression, axe scans and job cancellation. CI asserts every spec is discovered.
+Probe files (`*-probe*`, `probe/`) are excluded from discovery and Git. Never
+run it against an unprepared stack.
 
 ### Live UI checks (browser)
 
@@ -205,8 +213,8 @@ expensive run already in progress.
 | `Nightly dependency security and freshness (report-only)` | `pip-audit` on the exported **locked runtime** set (`uv export --no-dev` + `--no-deps`), `bun audit`, `uv tree --outdated`, `bun outdated` | `nightly-dependency-reports` (JSON/text + exit codes) |
 | `Nightly gitleaks (existing green gate)` | full-history gitleaks, reused verbatim from `ci.yaml` | — (summary only) |
 | `Nightly production image smoke` | builds the exact prod images with separate `*-nightly` GHA cache scopes, boots `back`+`worker`+`front` through `infra/compose.ci.yaml`, migrates, asserts smoke discovery, runs Playwright `smoke` against the tested image on loopback 15001; `if: always()` log collection and `down --volumes --remove-orphans` | `nightly-browser-and-container-reports` (Playwright report, test results, container logs) |
-| `Nightly one-off Docker migration smoke` | builds the prod backend image, runs the preflight + one-off `alembic upgrade head` through `infra/compose.migrate.yaml` against a throwaway schema in a fresh CI Postgres service (`alembic current` before/after, `DROP SCHEMA ... CASCADE` in `finally`); never touches `dm_ci`/`dm_test` or a production DB | — |
-| `Nightly one-off Docker seed smoke` | builds the prod backend image, installs pinned `just`, runs `just seed-docker` twice (idempotency) with `ALLOW_SEED=1` / `ALLOW_LOCAL_DB=1` against a throwaway schema, asserts `0002_staging_recovery` + `jobs.staging_until: PRESENT` via `just seed-docker-current`, drops the scratch schema in `if: always()`; never seeds a production DB and adds no required PR check | — |
+| `Nightly one-off Docker migration smoke` | builds the prod backend image, runs the preflight + one-off `alembic upgrade head` through `infra/compose.migrate.yaml` against a throwaway schema in a fresh CI Postgres service (`alembic current` before/after and the full schema contract, `DROP SCHEMA ... CASCADE` in `finally`); never touches `dm_ci`/`dm_test` or a production DB | — |
+| `Nightly one-off Docker seed smoke` | builds the prod backend image, installs pinned `just`, runs `just seed-docker` twice (idempotency) with `ALLOW_SEED=1` / `ALLOW_LOCAL_DB=1` against a throwaway schema, asserts `3248fa2b6afd` and the owner/workflow schema contract via `just seed-docker-current`, drops the scratch schema in `if: always()`; never seeds a production DB and adds no required PR check | — |
 
 Only synthetic CI fixtures are hardcoded: loopback `127.0.0.1` service URLs,
 `ci_password`, `ci_cache_password` and `ci-only-cache-secret-…`. They are

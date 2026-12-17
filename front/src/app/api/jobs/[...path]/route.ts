@@ -1,4 +1,4 @@
-import { passThrough, postToBackend } from "@/shared/api/proxy";
+import { passThrough, postToBackend, requireProxySession } from "@/shared/api/proxy";
 import type { ProxyRoute } from "@/shared/api/timeouts";
 
 export const dynamic = "force-dynamic";
@@ -10,6 +10,8 @@ export const dynamic = "force-dynamic";
  * the only path parameter.
  */
 async function forward(request: Request, path: string, route: ProxyRoute): Promise<Response> {
+    const unauthorized = requireProxySession(request);
+    if (unauthorized) return unauthorized;
     const contentType = request.headers.get("Content-Type");
     const init: RequestInit = { method: request.method };
     if (request.method !== "GET" && request.method !== "HEAD") {
@@ -17,7 +19,7 @@ async function forward(request: Request, path: string, route: ProxyRoute): Promi
         init.body = request.body;
         if (contentType) init.headers = { "Content-Type": contentType };
     }
-    const response = await postToBackend(path, init, route, request.signal);
+    const response = await postToBackend(path, init, route, request.signal, request);
     return passThrough(response, [
         "Content-Type",
         "Content-Disposition",
