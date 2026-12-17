@@ -21,6 +21,7 @@ import {
     downloadMaskedText as saveMaskedText,
     downloadRestored as saveRestored,
 } from "@/features/masking/result-download";
+import { confirmReview, textMaskResult, type TextReview } from "@/features/masking/text-review";
 import { fileKind } from "@/features/masking/types";
 import { useFileInput } from "@/features/masking/use-file-input";
 import { useJobLifecycle } from "@/features/masking/use-job-lifecycle";
@@ -28,12 +29,7 @@ import { useModeDrafts } from "@/features/masking/use-mode-drafts";
 import { validateKeysYaml } from "@/shared/api/mask";
 import { countPlaceholdersInDocx } from "@/shared/api/placeholder-count";
 import { useSyncedScroll } from "@/shared/hooks/use-synced-scroll";
-import {
-    type MaskStats,
-    statsFromAggregate,
-    statsFromManifest,
-    statsFromParsedKeys,
-} from "@/shared/mask-stats";
+import { type MaskStats, statsFromManifest, statsFromParsedKeys } from "@/shared/mask-stats";
 import { parseKeys } from "@/shared/masking/keys-parse";
 
 /**
@@ -54,6 +50,7 @@ export function useMaskerWorkflow() {
         result,
         keys,
         stats,
+        textReview,
         maskedFile,
         demaskKeys,
         restored,
@@ -68,7 +65,13 @@ export function useMaskerWorkflow() {
     } = state;
     const dragging = state.dragging;
 
-    const jobs = useJobLifecycle({ mode, activeJob, update, setStateByMode });
+    const jobs = useJobLifecycle({
+        mode,
+        activeJob,
+        update,
+        setStateByMode,
+        reviewTxt: inMaskMode && textBaseName !== null,
+    });
     const { finish, onCancelJob } = jobs;
 
     const hasText = input.trim().length > 0;
@@ -77,6 +80,13 @@ export function useMaskerWorkflow() {
     const inFileMode = hasFile;
 
     const {
+        format,
+        selectFormat,
+        preview,
+        clearPreview,
+        formatError,
+        chooseFiles,
+        cancelRead,
         fileInputRef,
         keysInputRef,
         drag,
@@ -87,6 +97,7 @@ export function useMaskerWorkflow() {
         onDataFileActionPress,
         onKeysFileActionPress,
     } = useFileInput({
+        inMaskMode,
         busy,
         dragging,
         inFileMode,
@@ -170,25 +181,61 @@ export function useMaskerWorkflow() {
     // A run happened and masked nothing: the result pane explains it and the
     // keys tab / downloads stay disabled.
     const maskedNothing = error === null && stats !== null && stats.total === 0;
+    const needsTextReview =
+        inMaskMode && !inFileMode && textBaseName !== null && !textReview?.confirmed;
     // The result tab holds the masked artifact once a run has produced one.
     const canDownloadResult =
-        error === null && !maskedNothing && (inFileMode ? maskedFile !== null : result.length > 0);
-    const canDownloadKeys = error === null && keys.length > 0;
+        error === null &&
+        !needsTextReview &&
+        !maskedNothing &&
+        (inFileMode ? maskedFile !== null : result.length > 0);
+    const canDownloadKeys = error === null && !needsTextReview && keys.length > 0;
     // The demasking result can be downloaded once a run produced one.
     const canDownloadRestored =
-        error === null && (inFileMode ? restoredFile !== null : restored.length > 0);
+        error === null &&
+        (inFileMode ? restoredFile !== null && !state.restoredFileStale : restored.length > 0);
 
-    useSyncedScroll(inputTextRef, resultTextRef, !inFileMode && resultTab === "result");
-    useSyncedScroll(sourceDocRef, maskedDocRef, showResultPreview && resultTab === "result");
+    const editorVisible = format === "office" && !preview && !state.reviewOpen;
+    useSyncedScroll(
+        inputTextRef,
+        resultTextRef,
+        editorVisible && !inFileMode && resultTab === "result",
+    );
+    useSyncedScroll(
+        sourceDocRef,
+        maskedDocRef,
+        editorVisible && showResultPreview && resultTab === "result",
+    );
     useSyncedScroll(sourceDocRef, restoredDocRef, showRestoredPreview && inputTab === "data");
 
     function onTextChange(value: string) {
-        update({ input: value, selectedFile: null, textBaseName: value ? textBaseName : null });
+        cancelRead();
+        update({
+            input: value,
+            selectedFile: null,
+            textBaseName: value ? textBaseName : null,
+            textFile: null,
+        });
         resetResult();
     }
 
+    function onDemaskKeysChange(value: string) {
+        cancelRead();
+        // Keep the DOCX surface mounted for debounced highlights. Only a fresh
+        // recovery can make a result from changed keys downloadable again.
+        update({
+            demaskKeys: value,
+            keysFile: null,
+            restored: "",
+            restoredFileStale: restoredFile !== null,
+            demaskUnused: null,
+            error: null,
+        });
+    }
+
     async function handleMask() {
-        if (busy) return;
+        if (busy || format !== "office" || preview) return;
+        cancelRead();
         update({ error: null });
         if (!hasText && !hasFile) return;
 
@@ -200,6 +247,7 @@ export function useMaskerWorkflow() {
     }
 
     async function handleTextMask() {
+        resetResult();
         update({ busy: true });
         try {
             const response = await postMaskText(input);
@@ -207,11 +255,7 @@ export function useMaskerWorkflow() {
                 throw new Error(await readErrorDetail(response));
             }
             const data = await resolveMaskResponse(response, jobs);
-            update({
-                result: data.text,
-                keys: data.keys,
-                stats: statsFromAggregate(data.stats),
-            });
+            update(textMaskResult(input, data, textBaseName !== null));
         } catch (requestError) {
             update({
                 result: "",
@@ -222,6 +266,28 @@ export function useMaskerWorkflow() {
         } finally {
             finish();
         }
+    }
+
+    function applyTextReview(draft: TextReview): boolean {
+        if (!inMaskMode || busy || error || !textReview || draft.original !== textReview.original)
+            return false;
+        const outcome = confirmReview(input, draft);
+        if (!outcome) return false;
+        setStateByMode((current) => {
+            const mask = current.mask;
+            if (mask.busy || mask.textReview !== textReview || mask.input !== input) return current;
+            return {
+                ...current,
+                mask: {
+                    ...mask,
+                    ...outcome,
+                    reviewOpen: false,
+                    resultTab: "result",
+                    textReview: { ...draft, confirmed: true },
+                },
+            };
+        });
+        return true;
     }
 
     async function handleFileMask() {
@@ -277,9 +343,8 @@ export function useMaskerWorkflow() {
             if (keysError !== null) update({ error: keysError });
             return;
         }
-        update({ error: null });
-
-        update({ busy: true });
+        cancelRead();
+        update({ error: null, busy: true });
         try {
             if (inFileMode) {
                 const response = await postUnmaskFile(selectedFile!, demaskKeys);
@@ -290,6 +355,7 @@ export function useMaskerWorkflow() {
                 const bundle = await resolveRestoreBundle(response, jobs);
                 update({
                     restoredFile: { blob: bundle.docx, name: bundle.docxName },
+                    restoredFileStale: false,
                     demaskUnused: bundle.manifest.statistics.unused_keys ?? [],
                 });
             } else {
@@ -342,6 +408,9 @@ export function useMaskerWorkflow() {
         busy,
         activeJob,
         maskEnabled,
+        textReview: busy || error || inFileMode ? null : textReview,
+        needsTextReview,
+        applyTextReview,
         unmaskEnabled,
         keysInvalid,
         demaskKeys,
@@ -349,6 +418,17 @@ export function useMaskerWorkflow() {
         inputTab,
         demaskStats,
         drag,
+        format,
+        selectFormat,
+        preview,
+        clearPreview,
+        formatError,
+        chooseFiles,
+        textBaseName,
+        textFile: state.textFile,
+        keysFile: state.keysFile,
+        reviewOpen: state.reviewOpen,
+        onDemaskKeysChange,
         onTextChange,
         onMaskFileActionPress,
         onDataFileActionPress,
@@ -371,6 +451,7 @@ export function useMaskerWorkflow() {
         canDownloadResult,
         canDownloadKeys,
         canDownloadRestored,
+        restoredFileStale: state.restoredFileStale && restoredFile !== null && !busy && !error,
         downloadResult,
         downloadKeys,
         downloadRestored,

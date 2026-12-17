@@ -66,6 +66,8 @@ test("editing keys does not re-render the restored preview", async ({ page }) =>
         "Физлица:\n  - Иван Петров\nНомера телефонов:\n  - '+7 900 123-45-67'\nОрганизации:\n  - ООО «Тест»",
     );
     await expect(keys).toHaveValue(/ООО «Тест»/);
+    await expect(page.getByRole("button", { name: "Скачать файл" })).toBeDisabled();
+    await expect(page.getByRole("status")).toContainText("Ключи изменены");
 
     // Wait for the named debounce contract instead of a magic 500 ms sleep.
     await expect

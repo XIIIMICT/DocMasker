@@ -1,9 +1,11 @@
 "use client";
 
 import { Avatar, Button } from "@heroui/react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { ACCEPTED_EXTENSIONS } from "@/features/masking/types";
+import { ACCEPT_BY_FORMAT, RECOVERY_ACCEPT } from "@/features/masking/document-formats";
+import { FormatEntry, FormatMenu } from "@/features/masking/format-menu";
+import { TextFileReview } from "@/features/masking/text-file-review";
 import { useMaskerWorkflow } from "@/features/masking/use-masker-workflow";
 import { ProfileModal } from "@/features/profile/profile-modal";
 import { useApplyProfileTheme } from "@/shared/hooks/use-apply-profile-theme";
@@ -25,6 +27,19 @@ export function MaskerPage({
     userTheme?: ThemePreference;
 }) {
     const w = useMaskerWorkflow();
+    const reviewTrigger = useRef<HTMLButtonElement>(null);
+    const returnToReviewTrigger = useRef(false);
+    const reviewing =
+        !!w.textReview && w.reviewOpen && w.inMaskMode && w.format === "office" && !w.preview;
+    function closeReview() {
+        returnToReviewTrigger.current = true;
+        w.update({ reviewOpen: false });
+    }
+    useEffect(() => {
+        if (reviewing || !returnToReviewTrigger.current) return;
+        returnToReviewTrigger.current = false;
+        reviewTrigger.current?.focus();
+    }, [reviewing]);
     const [isProfileOpen, setProfileOpen] = useState(false);
     const [profileTheme, setProfileTheme] = useState<ThemePreference>(userTheme);
     useApplyProfileTheme(profileTheme);
@@ -42,8 +57,11 @@ export function MaskerPage({
 
     return (
         <div className="app-shell">
-            <header className="app-header">
+            <header className="app-header app-header--upload">
                 <Brand mode={w.mode} onModeChange={w.onModeChange} />
+                {w.inMaskMode && !reviewing ? (
+                    <FormatMenu value={w.format} onChange={w.selectFormat} disabled={w.busy} />
+                ) : null}
                 <div className="app-header__end">
                     <Button
                         className="profile-pill"
@@ -72,86 +90,143 @@ export function MaskerPage({
             />
 
             <main className="masker-body">
-                <div className="editor-grid">
-                    {w.inMaskMode ? (
-                        <MaskInputPane
-                            input={w.input}
-                            inputTextRef={w.inputTextRef}
-                            sourceDocRef={w.sourceDocRef}
-                            selectedFile={w.selectedFile}
-                            inFileMode={w.inFileMode}
-                            busy={w.busy}
-                            maskEnabled={w.maskEnabled}
-                            activeJob={w.activeJob !== null}
-                            drag={w.drag}
-                            onTextChange={w.onTextChange}
-                            onFileActionPress={w.onMaskFileActionPress}
-                            onMask={w.handleMask}
-                        />
-                    ) : (
-                        <DemaskInputPane
-                            input={w.input}
-                            inputTextRef={w.inputTextRef}
-                            sourceDocRef={w.sourceDocRef}
-                            selectedFile={w.selectedFile}
-                            inFileMode={w.inFileMode}
-                            busy={w.busy}
-                            unmaskEnabled={w.unmaskEnabled}
-                            activeJob={w.activeJob !== null}
-                            keysInvalid={w.keysInvalid}
-                            demaskKeys={w.demaskKeys}
-                            inputTab={w.inputTab}
-                            demaskStats={w.demaskStats}
-                            drag={w.drag}
-                            onTextChange={w.onTextChange}
-                            onDemaskKeysChange={(value) => w.update({ demaskKeys: value })}
-                            onKeysDrop={w.onKeysDrop}
-                            onInputTabChange={(key) => w.update({ inputTab: key })}
-                            onDataFilePress={w.onDataFileActionPress}
-                            onKeysFilePress={w.onKeysFileActionPress}
-                            onUnmask={w.handleUnmask}
-                        />
-                    )}
-
-                    <div className="editor-pane">
+                {w.format !== "office" || w.preview ? (
+                    <FormatEntry
+                        format={w.format}
+                        preview={w.preview}
+                        error={w.formatError}
+                        drag={w.drag}
+                        choose={w.chooseFiles}
+                        remove={w.clearPreview}
+                        back={() => {
+                            if (w.format === "office") w.clearPreview();
+                            else w.selectFormat("office");
+                        }}
+                    />
+                ) : reviewing && w.textReview ? (
+                    <TextFileReview
+                        input={w.input}
+                        fileName={w.textBaseName === null ? null : w.textBaseName + ".txt"}
+                        review={w.textReview}
+                        onApply={w.applyTextReview}
+                        onClose={closeReview}
+                    />
+                ) : (
+                    <div className="editor-grid">
                         {w.inMaskMode ? (
-                            <MaskResultPane
-                                error={w.error}
-                                resultTab={w.resultTab}
-                                onResultTabChange={(key) => w.update({ resultTab: key })}
-                                stats={w.stats}
-                                keys={w.keys}
-                                maskedNothing={w.maskedNothing}
-                                showResultPreview={w.showResultPreview}
-                                maskedFile={w.maskedFile}
+                            <MaskInputPane
+                                textName={w.textBaseName}
+                                textFile={w.textFile}
+                                reviewAction={
+                                    w.textReview ? (
+                                        <Button
+                                            ref={reviewTrigger}
+                                            size="sm"
+                                            variant={w.needsTextReview ? "primary" : "secondary"}
+                                            onPress={() => w.update({ reviewOpen: true })}
+                                        >
+                                            {w.textBaseName !== null && w.textReview.confirmed
+                                                ? "Вернуться к рецензии"
+                                                : "Проверить замены"}
+                                        </Button>
+                                    ) : null
+                                }
+                                input={w.input}
+                                inputTextRef={w.inputTextRef}
+                                sourceDocRef={w.sourceDocRef}
+                                selectedFile={w.selectedFile}
                                 inFileMode={w.inFileMode}
-                                result={w.result}
-                                resultTextRef={w.resultTextRef}
-                                maskedDocRef={w.maskedDocRef}
-                                canDownloadResult={w.canDownloadResult}
-                                canDownloadKeys={w.canDownloadKeys}
-                                onDownloadResult={w.downloadResult}
-                                onDownloadKeys={w.downloadKeys}
+                                busy={w.busy}
+                                maskEnabled={w.maskEnabled}
+                                activeJob={w.activeJob !== null}
+                                drag={w.drag}
+                                onTextChange={w.onTextChange}
+                                onFileActionPress={w.onMaskFileActionPress}
+                                onMask={w.handleMask}
                             />
                         ) : (
-                            <UnmaskResultPane
-                                error={w.error}
-                                restored={w.restored}
-                                restoredFile={w.restoredFile}
-                                restoredDocRef={w.restoredDocRef}
-                                parsedDemaskKeys={w.parsedDemaskKeys}
+                            <DemaskInputPane
+                                input={w.input}
+                                inputTextRef={w.inputTextRef}
+                                sourceDocRef={w.sourceDocRef}
+                                selectedFile={w.selectedFile}
                                 inFileMode={w.inFileMode}
-                                canDownload={w.canDownloadRestored}
-                                onDownload={w.downloadRestored}
+                                busy={w.busy}
+                                unmaskEnabled={w.unmaskEnabled}
+                                activeJob={w.activeJob !== null}
+                                keysInvalid={w.keysInvalid}
+                                demaskKeys={w.demaskKeys}
+                                inputTab={w.inputTab}
+                                demaskStats={w.demaskStats}
+                                drag={w.drag}
+                                onTextChange={w.onTextChange}
+                                onChooseFiles={w.chooseFiles}
+                                files={[
+                                    ...(w.selectedFile
+                                        ? [w.selectedFile]
+                                        : w.textFile
+                                          ? [w.textFile]
+                                          : []),
+                                    ...(w.keysFile ? [w.keysFile] : []),
+                                ]}
+                                onDemaskKeysChange={w.onDemaskKeysChange}
+                                onKeysDrop={w.onKeysDrop}
+                                onInputTabChange={(key) => w.update({ inputTab: key })}
+                                onDataFilePress={w.onDataFileActionPress}
+                                onKeysFilePress={w.onKeysFileActionPress}
+                                onUnmask={w.handleUnmask}
                             />
                         )}
+
+                        <div className="editor-pane">
+                            {w.inMaskMode ? (
+                                <MaskResultPane
+                                    needsTextReview={w.needsTextReview && w.textReview !== null}
+                                    reviewedWithoutMasks={
+                                        w.textReview?.confirmed === true && w.maskedNothing
+                                    }
+                                    error={w.error}
+                                    resultTab={w.resultTab}
+                                    onResultTabChange={(key) => w.update({ resultTab: key })}
+                                    stats={w.stats}
+                                    keys={w.keys}
+                                    maskedNothing={w.maskedNothing}
+                                    showResultPreview={w.showResultPreview}
+                                    maskedFile={w.maskedFile}
+                                    inFileMode={w.inFileMode}
+                                    result={w.result}
+                                    resultTextRef={w.resultTextRef}
+                                    maskedDocRef={w.maskedDocRef}
+                                    canDownloadResult={w.canDownloadResult}
+                                    canDownloadKeys={w.canDownloadKeys}
+                                    onDownloadResult={w.downloadResult}
+                                    onDownloadKeys={w.downloadKeys}
+                                />
+                            ) : (
+                                <UnmaskResultPane
+                                    stale={w.restoredFileStale}
+                                    error={w.error}
+                                    restored={w.restored}
+                                    restoredFile={w.restoredFile}
+                                    restoredDocRef={w.restoredDocRef}
+                                    parsedDemaskKeys={w.parsedDemaskKeys}
+                                    inFileMode={w.inFileMode}
+                                    canDownload={w.canDownloadRestored}
+                                    onDownload={w.downloadRestored}
+                                />
+                            )}
+                        </div>
                     </div>
-                </div>
+                )}
 
                 <input
                     ref={w.fileInputRef}
                     type="file"
-                    accept={ACCEPTED_EXTENSIONS.join(",")}
+                    accept={w.inMaskMode ? ACCEPT_BY_FORMAT[w.format] : RECOVERY_ACCEPT}
+                    aria-label={
+                        w.inMaskMode ? "Загрузить документ для маскировки" : "Документ и YAML"
+                    }
+                    multiple={!w.inMaskMode}
                     hidden
                     onChange={w.onFileSelected}
                 />
@@ -159,6 +234,7 @@ export function MaskerPage({
                     ref={w.keysInputRef}
                     type="file"
                     accept=".yaml,.yml"
+                    aria-label="Загрузить ключи демаскировки"
                     hidden
                     onChange={w.onKeysSelected}
                 />

@@ -3,6 +3,7 @@
 import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 
 import type { JobSession } from "@/features/masking/mask-requests";
+import { restoreReviewInput, textMaskResult } from "@/features/masking/text-review";
 import type { ModeState, StateByMode } from "@/features/masking/types";
 import { ACTIVE_JOB_KEY, cancelJob, type JobAccepted, waitForJob } from "@/shared/api/jobs";
 import type { MaskResponse } from "@/shared/api/mask";
@@ -19,6 +20,7 @@ export interface JobLifecycle extends JobSession {
 
 interface JobLifecycleInput {
     mode: AppMode;
+    reviewTxt?: boolean;
     activeJob: JobAccepted | null;
     update: Update;
     setStateByMode: Dispatch<SetStateAction<StateByMode>>;
@@ -26,12 +28,12 @@ interface JobLifecycleInput {
 
 /**
  * Owns the active job's lifecycle: the sessionStorage handle, the polling
- * AbortController, cancellation and reload-resume. Only the opaque 202 body
- * (job id + status/result urls) is persisted — never input text, DOCX bytes,
- * keys, filenames or any other PII.
+ * AbortController, cancellation and reload-resume. The opaque 202 handle and
+ * mode can carry a TXT flag. Never store inputs, keys or filenames here.
  */
 export function useJobLifecycle({
     mode,
+    reviewTxt = false,
     activeJob,
     update,
     setStateByMode,
@@ -43,7 +45,14 @@ export function useJobLifecycle({
         const accepted = (await response.json()) as JobAccepted;
         update({ activeJob: accepted });
         try {
-            window.sessionStorage.setItem(ACTIVE_JOB_KEY, JSON.stringify({ mode, accepted }));
+            window.sessionStorage.setItem(
+                ACTIVE_JOB_KEY,
+                JSON.stringify({
+                    mode,
+                    accepted,
+                    ...(reviewTxt ? { reviewTxt: true } : {}),
+                }),
+            );
         } catch {
             /* private mode: in-memory state still supports Cancel this session */
         }
@@ -95,15 +104,16 @@ export function useJobLifecycle({
     // The stored mode is the mode the operation started in, so the result is
     // restored into that draft even if the user has switched tabs meanwhile.
     useEffect(() => {
-        let stored: { mode: AppMode; accepted: JobAccepted } | null = null;
+        type StoredJob = { mode: AppMode; accepted: JobAccepted; reviewTxt?: boolean };
+        let stored: StoredJob | null = null;
         try {
             const raw = window.sessionStorage.getItem(ACTIVE_JOB_KEY);
-            if (raw) stored = JSON.parse(raw) as { mode: AppMode; accepted: JobAccepted };
+            if (raw) stored = JSON.parse(raw) as StoredJob;
         } catch {
             /* ignore malformed/private-mode storage */
         }
         if (!stored) return;
-        const { mode: jobMode, accepted } = stored;
+        const { mode: jobMode, accepted, reviewTxt: resumeTxt } = stored;
         setStateByMode((current) => ({
             ...current,
             [jobMode]: { ...current[jobMode], activeJob: accepted, busy: true },
@@ -138,8 +148,12 @@ export function useJobLifecycle({
                     stats?: MaskResponse["stats"];
                     kind?: string;
                 };
+                // Rebuild the review from the owner's authenticated job result.
+                // The original file name was deliberately never persisted.
+                const resumedTxt = jobMode === "mask" && resumeTxt ? resumeTextFile(payload) : null;
                 setStateByMode((current) => {
                     const slice = { ...current[jobMode], activeJob: null, busy: false };
+                    if (resumedTxt) return { ...current, mask: { ...slice, ...resumedTxt } };
                     if (jobMode === "mask" && payload.stats !== undefined) {
                         return {
                             ...current,
@@ -194,4 +208,12 @@ export function useJobLifecycle({
     );
 
     return { trackAccepted, endJob, finish, pollingController, onCancelJob };
+}
+
+function resumeTextFile(payload: Partial<MaskResponse>) {
+    const { text, keys, stats } = payload;
+    if (typeof text !== "string" || typeof keys !== "string" || !stats)
+        throw new Error("Не удалось восстановить проверку TXT.");
+    const input = restoreReviewInput(text, keys);
+    return { input, textBaseName: "текст", ...textMaskResult(input, { text, keys, stats }, true) };
 }

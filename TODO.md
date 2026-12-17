@@ -17,10 +17,10 @@ The historical phases under “Completed” below refer to the earlier dev work.
 |---|---|---|
 | 1. Login and interface | Keycloak OIDC, signed session and identity, owner checks, profile dialog, saved account theme, confirmed logout, support and dev branding. The header opens the profile. | Test the target issuer and deployment before release. See `docs/PRODUCTION_READINESS.md`. |
 | 2. Storage and jobs | Linear migrations, existing staging recovery and lease fencing, per-owner deduplication and cache, review and batch metadata, private storage. The generic result route exposes only text and DOCX jobs. | Connect the workflow workers and cleanup. Prove revision and lease races, bounded deletion and isolation for derived artifacts before enabling reuse. |
-| 3. Analysis | Extra detectors, optional amounts, compound placeholders, category presets and snapshot validation. The correction helpers and category screen have unit-level coverage of their models. | Wire category selection and corrections into the working page. Bind each analysis to its actual format and content. Add search, manual ranges, individual and bulk decisions, summary and return to the original. |
-| 4. Office | The existing text/TXT and DOCX mask and restore paths work. `back/src/office/` contains metadata and storage primitives. | Add a single review and confirmation API and executor, DOCX range editing and package checks, RTF conversion, XLSX and macro-stripped XLSM, revision conflicts and batch processing. |
+| 3. Analysis | Extra detectors, optional amounts, compound placeholders, category presets and snapshot validation. The format selector routes documents, ZIP and scans. TXT and pasted text support in-page review with search, manual ranges, individual and bulk decisions, summary, reset and recovery verification. | Connect category selection to analysis, bind snapshots to format and content and extend review to Office and PDF. |
+| 4. Office | The text/TXT and DOCX paths work, including joint document and YAML selection. RTF, XLSX, XLSM and ZIP selection currently retains only local file metadata. `back/src/office/` contains metadata and storage primitives. | Add a single review and confirmation API and executor, DOCX range editing and package checks, RTF conversion, XLSX and macro-stripped XLSM, revision conflicts and batch processing. |
 | 5. Isolation | Development and CI Keycloak stands, plus the three approved protection pictograms. | Add availability checks, the protection choice on the working page, isolated Office and PDF runners, enhanced routing, strict one-shot handling, runtime DB grants and Linux isolation tests. No protection tier is available yet. |
-| 6. PDF | No PDF processing path is exposed. | Add raster masking, optional pixel recovery, OCR review, dictionary checks, editable DOCX/XLSX export and handoff to Office. |
+| 6. PDF | PDF selection and destination controls are available locally. No PDF processing path is exposed. | Add raster masking, optional pixel recovery, OCR review, dictionary checks, editable DOCX/XLSX export and handoff to Office. |
 | 7. Recovery and packages | The existing plain YAML and flat result ZIP remain available. | Add v2 document/key binding, browser password policy, protected downloads, validated batch uploads and all-or-nothing recovery across sessions. |
 | 8. Queue and release | A user can submit, poll, download, cancel and resume a job. OpenAPI generation and CI browser checks cover the current app. | Add a paginated personal queue with counters, filters, retry, deletion and cleanup across pages. Extend OpenAPI and CI with the Office and protection checks when the corresponding operations exist. |
 
@@ -46,7 +46,7 @@ owner-scoped storage and enforcing cleanup for every derived artifact.
 - **A2 strict result-manifest completeness — done.** Contract:
   `docs/API.md` §`manifest.json`; producer/consumer parity:
   `docs/DOCX_SUPPORT.md` §"Result manifest".
-- **A4 smoke discovery — done.** Current inventory is **63 tests / 8 specs**
+- **A4 smoke discovery — done.** Current inventory is **70 tests / 10 specs**
   (including eight Keycloak, ownership and profile checks). Commands and
   discovery floors are in `front/AGENTS.md` and `docs/TESTING.md` §1.
   Earlier 23/35/40/41 counts are dated evidence in git.

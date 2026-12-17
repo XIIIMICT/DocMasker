@@ -59,7 +59,8 @@ export function deriveEntities(input: string, result: string, keys: string): Mas
     PLACEHOLDER_CANDIDATE.lastIndex = 0;
     for (const match of result.matchAll(PLACEHOLDER_CANDIDATE)) {
         const placeholder = match[0];
-        if (parsePlaceholder(placeholder) === null) continue;
+        // A pre-existing marker without a matching key is ordinary source text.
+        if (parsePlaceholder(placeholder) === null || !values.has(placeholder)) continue;
         const start = match.index ?? 0;
         tokens.push({ literal: result.slice(last, start), placeholder: null });
         tokens.push({ literal: "", placeholder });
@@ -94,7 +95,7 @@ export function deriveEntities(input: string, result: string, keys: string): Mas
  * identical `(label, value)` pairs sharing a placeholder.
  */
 function allocateNumbers(entities: MaskedEntity[]) {
-    const counters = new Map<string, number>();
+    const occurrences = new Map<string, number>();
     const seen = new Map<string, Map<string, number>>();
     const numbered = entities.map((entity) => {
         let perLabel = seen.get(entity.label);
@@ -102,15 +103,15 @@ function allocateNumbers(entities: MaskedEntity[]) {
             perLabel = new Map();
             seen.set(entity.label, perLabel);
         }
+        occurrences.set(entity.label, (occurrences.get(entity.label) ?? 0) + 1);
         let index = perLabel.get(entity.value);
         if (index === undefined) {
-            index = (counters.get(entity.label) ?? 0) + 1;
-            counters.set(entity.label, index);
+            index = perLabel.size + 1;
             perLabel.set(entity.value, index);
         }
         return { entity, placeholder: `[${entity.label.toUpperCase()}_${index}]` };
     });
-    return { numbered, counters, seen };
+    return { numbered, occurrences, seen };
 }
 
 /** Placeholders currently assigned to each entity, in document order. */
@@ -129,7 +130,7 @@ export function remask(input: string, entities: MaskedEntity[]): CorrectionSnaps
         .filter(
             (entity) =>
                 isLabelId(entity.label) &&
-                entity.value.length > 0 &&
+                entity.value.trim().length > 0 &&
                 entity.start >= 0 &&
                 entity.end <= input.length &&
                 entity.start < entity.end &&
@@ -138,19 +139,19 @@ export function remask(input: string, entities: MaskedEntity[]): CorrectionSnaps
         .sort((a, b) => a.start - b.start || a.end - b.end);
     const kept: MaskedEntity[] = [];
     for (const entity of valid) {
-        if (kept.some((other) => entity.start < other.end && other.start < entity.end)) continue;
+        if (entity.start < (kept.at(-1)?.end ?? 0)) continue;
         kept.push(entity);
     }
 
-    const { numbered, counters, seen } = allocateNumbers(kept);
-
-    let result = input;
-    for (let index = numbered.length - 1; index >= 0; index--) {
-        const item = numbered[index];
-        if (item === undefined) continue;
-        const { entity, placeholder } = item;
-        result = result.slice(0, entity.start) + placeholder + result.slice(entity.end);
+    const { numbered, occurrences, seen } = allocateNumbers(kept);
+    const parts: string[] = [];
+    let cursor = 0;
+    for (const { entity, placeholder } of numbered) {
+        parts.push(input.slice(cursor, entity.start), placeholder);
+        cursor = entity.end;
     }
+    parts.push(input.slice(cursor));
+    const result = parts.join("");
 
     // JSON.stringify produces a YAML 1.2-compatible double-quoted scalar; the
     // frontend's minimal reader unescapes it with JSON.parse.
@@ -158,15 +159,14 @@ export function remask(input: string, entities: MaskedEntity[]): CorrectionSnaps
     for (const { id, title } of LABEL_CATALOGUE) {
         const perLabel = seen.get(id);
         if (perLabel === undefined || perLabel.size === 0) continue;
-        const ordered = [...perLabel.entries()].sort((a, b) => a[1] - b[1]);
         lines.push(`${title}:`);
-        for (const [value] of ordered) lines.push(`  - ${JSON.stringify(value)}`);
+        for (const value of perLabel.keys()) lines.push(`  - ${JSON.stringify(value)}`);
     }
-    const keys = `${lines.join("\n")}\n`;
+    const keys = kept.length ? `${lines.join("\n")}\n` : "";
 
     const stats: MaskStatsPayload = {
         total: kept.length,
-        occurrences_by_label: Object.fromEntries(counters),
+        occurrences_by_label: Object.fromEntries(occurrences),
         unique_by_label: Object.fromEntries(
             [...seen].map(([label, values]) => [label, values.size]),
         ),

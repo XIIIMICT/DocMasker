@@ -42,7 +42,10 @@ async function zipResponse(entries: Record<string, string>): Promise<Response> {
     return new Response(await zip.generateAsync({ type: "blob" }), { status: 200 });
 }
 
-function setup(seed?: { mode: "mask" | "unmask"; accepted: JobAccepted }, rawSeed?: string) {
+function setup(
+    seed?: { mode: "mask" | "unmask"; accepted: JobAccepted; reviewTxt?: boolean },
+    rawSeed?: string,
+) {
     window.localStorage.clear();
     window.sessionStorage.clear();
     if (rawSeed !== undefined) window.sessionStorage.setItem(ACTIVE_JOB_KEY, rawSeed);
@@ -51,6 +54,7 @@ function setup(seed?: { mode: "mask" | "unmask"; accepted: JobAccepted }, rawSee
         const drafts = useModeDrafts();
         const jobs = useJobLifecycle({
             mode: drafts.mode,
+            reviewTxt: drafts.inMaskMode && drafts.state.textBaseName !== null,
             activeJob: drafts.state.activeJob,
             update: drafts.update,
             setStateByMode: drafts.setStateByMode,
@@ -124,6 +128,17 @@ afterEach(() => {
 });
 
 describe("useJobLifecycle — active job handle", () => {
+    it("remembers a TXT review without saving the name, original or decisions", async () => {
+        const { hook } = setup();
+        act(() => hook.result.current.drafts.update({ input: "VALUE-A", textBaseName: "private" }));
+        await trackActiveJob(hook);
+        expect(JSON.parse(window.sessionStorage.getItem(ACTIVE_JOB_KEY)!)).toEqual({
+            mode: "mask",
+            accepted: ACCEPTED,
+            reviewTxt: true,
+        });
+    });
+
     it("persists only the opaque job id, never input or keys", async () => {
         const { hook } = setup();
         act(() =>
@@ -239,6 +254,39 @@ describe("useJobLifecycle — active job handle", () => {
 });
 
 describe("useJobLifecycle — reload-resume", () => {
+    it("rebuilds an unconfirmed TXT review from the authenticated result only", async () => {
+        mockSucceededJob({
+            "result.json": JSON.stringify({
+                text: "[PERSON_1]",
+                keys: "Физлица:\n  - VALUE-A",
+                stats: AGGREGATE,
+            }),
+        });
+        const { hook } = setup({ mode: "mask", accepted: ACCEPTED, reviewTxt: true });
+        await waitFor(
+            () => expect(hook.result.current.drafts.state.textReview?.confirmed).toBe(false),
+            { timeout: RESUME_WAIT_TIMEOUT_MS },
+        );
+        expect(hook.result.current.drafts.state.input).toBe("VALUE-A");
+        expect(hook.result.current.drafts.state.textBaseName).toBe("текст");
+        expect(hook.result.current.drafts.state.textReview?.decisions.size).toBe(0);
+        expect(window.sessionStorage.getItem(ACTIVE_JOB_KEY)).toBeNull();
+    });
+
+    it("keeps an incomplete TXT result unavailable after reload", async () => {
+        mockSucceededJob({
+            "result.json": JSON.stringify({ text: "[PERSON_1]", stats: AGGREGATE }),
+        });
+        const { hook } = setup({ mode: "mask", accepted: ACCEPTED, reviewTxt: true });
+        await waitFor(
+            () => expect(hook.result.current.drafts.state.error).toContain("проверку TXT"),
+            { timeout: RESUME_WAIT_TIMEOUT_MS },
+        );
+        expect(hook.result.current.drafts.state.result).toBe("");
+        expect(hook.result.current.drafts.state.textReview).toBeNull();
+        expect(window.sessionStorage.getItem(ACTIVE_JOB_KEY)).toBeNull();
+    });
+
     it("restores a text mask job into the originating mask draft", async () => {
         mockSucceededJob({
             "result.json": JSON.stringify({

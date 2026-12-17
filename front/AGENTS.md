@@ -27,17 +27,17 @@ container. **Exact versions are in `bun.lock`**, not in `package.json` ranges.
 `bun run format` can rewrite line breaks in untouched files — check `git status`
 and `git diff` afterwards. The current unit inventory and the Playwright `smoke`
 discovery guard live in `docs/TESTING.md` §1. The `smoke`
-project currently lists 63 tests in eight spec files: `health`, `auth` (8 —
+project currently lists 70 tests in ten spec files: `health`, `auth` (8 —
 Keycloak login/return, session and origin checks, two-user job isolation,
 profile-only theme and logout controls), `smoke` (16 —
 page/mode/layout and text mask+unmask), `smoke-file` (4 — DOCX masking,
 placeholders, unused keys, stats parity), `smoke-job` (3 — job submission,
-cancel, result manifest), `smoke-a11y` (20 — support motion/focus, axe scans,
+cancel, result manifest), `smoke-intake` (4) and `smoke-review` (3), `smoke-a11y` (20 — support motion/focus, axe scans,
 keyboard), `rerender-smoke` and `hover-smoke`; it needs a prepared stack and
 probe files are excluded. CI pipes `playwright test --project=smoke --list`
-into `bun e2e/check-smoke-discovery.mjs`, which requires all eight exact
+into `bun e2e/check-smoke-discovery.mjs`, which requires all ten exact
 basenames, ≥8 in the auth spec, ≥16 in the main spec, ≥4 in the file spec,
-≥3 in the job spec, ≥20 in the a11y spec and ≥63 overall — the per-spec floors keep the split's
+≥3 jobs, ≥4 intake, ≥3 review, ≥20 a11y and ≥70 overall — the per-spec floors keep the split's
 coverage individually guarded. `playwright.config.ts` `testMatch` covers every
 `smoke-*` name. The listing needs no running stack:
 
@@ -127,7 +127,14 @@ TypeScript indexing"). Durable coding rules:
    its desktop `min-height`. Keep `overflow-y: auto` but hide the scrollbar;
    the page itself must not scroll.
 4. `.txt` is input text, read client-side and never posted to `/api/mask-file`;
-   only `.docx` goes to the backend. The result label `N фрагментов` counts
+   only `.docx` goes to the file endpoint. Route the picker and drag events
+   through `document-formats.ts` and `use-file-input.ts`. Unavailable formats
+   retain only local name and size. Do not send them to the DOCX endpoint.
+   Read a recovery document and YAML atomically, in either order. Invalidate
+   outstanding reads on new input. Uploaded TXT opens in-page review and
+   requires confirmation before either download. Pasted input can skip review.
+   Keep the original and pending decisions in memory, and replace text, stats
+   and keys together only after a one-pass recovery check. The result label `N фрагментов` counts
    distinct values (`uniqueTotal`); `manifest.json` (with `unused_keys`) is the
    single source of UI stats — never headers or placeholder counting. External
    manifest bytes are parsed as `unknown` and fully validated at runtime by
@@ -180,7 +187,7 @@ TypeScript indexing"). Durable coding rules:
    status, download and cancellation). `waitForJob` polls `status_url` with
    backoff under `JOB_WAIT_TIMEOUT_MS`, unpacks the flat result ZIP, and
    `endJob()` clears the id on a terminal state or dismissal.
-8. Job cancel/resume: only the opaque job id is kept in
+8. Job cancel/resume stores the opaque job handle, mode and optional TXT review flag in
    `sessionStorage["docmasker.activeJob"]`; `DELETE /api/jobs/{id}` cancels the
    server job, an `AbortController` only stops polling. `cancelJob()` returns
    `accepted` / `already_terminal` / `failed` and never treats a non-2xx or

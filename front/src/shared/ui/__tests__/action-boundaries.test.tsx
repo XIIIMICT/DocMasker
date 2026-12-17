@@ -4,6 +4,7 @@ import type { Mock } from "bun:test";
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { useRef } from "react";
 
+import { decide, startReview } from "@/features/masking/text-review";
 import { useMaskerWorkflow } from "@/features/masking/use-masker-workflow";
 import { DemaskInputPane, MaskInputPane } from "@/shared/ui/input-panes";
 import type { DragHandlers } from "@/shared/ui/pane-types";
@@ -279,10 +280,20 @@ describe("visually disabled actions — keyboard boundary", () => {
 
 describe("enabled actions — keyboard usable", () => {
     function seedReadyState() {
+        const review = startReview("VALUE-A", {
+            text: "[PERSON_1]",
+            keys: KEYS,
+            stats: {
+                total: 1,
+                occurrences_by_label: STATS.byLabel,
+                unique_by_label: STATS.uniqueByLabel,
+            },
+        })!;
         act(() =>
             workflow.update({
-                input: "данные",
+                input: "VALUE-A",
                 textBaseName: "договор",
+                textReview: { ...decide(review, ["e0"], "accepted"), confirmed: true },
                 result: "[PERSON_1]",
                 keys: KEYS,
                 stats: STATS,

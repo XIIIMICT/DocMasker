@@ -490,6 +490,9 @@ test("клавиатура: логичный порядок фокуса, вид
             .filter(
                 (element) =>
                     element.tabIndex >= 0 &&
+                    // A single-select group is one Tab stop. Arrow keys move
+                    // inside it, covered separately in smoke-intake.spec.ts.
+                    !element.matches('.format-menu [role="radio"][aria-checked="false"]') &&
                     !element.hasAttribute("disabled") &&
                     element.getAttribute("aria-disabled") !== "true",
             )

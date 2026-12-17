@@ -1,0 +1,173 @@
+"use client";
+
+import { Button, ToggleButton, ToggleButtonGroup } from "@heroui/react";
+import { Archive, Page, PageEdit, ScanQrCode, Table2Columns, Xmark } from "iconoir-react";
+import { useState } from "react";
+
+import type { DragHandlers } from "@/shared/ui/pane-types";
+import { UploadDropzone } from "@/shared/ui/upload-dropzone";
+
+import type { DocumentFormat, PendingDocument } from "./document-formats";
+
+const formats = [
+    { id: "office", name: "Word / Excel", Icon: Table2Columns },
+    { id: "batch", name: "ZIP · Пакет", Icon: Archive },
+    { id: "pdf", name: "PDF · скан", Icon: ScanQrCode },
+] as const;
+
+export function FormatMenu({
+    value,
+    onChange,
+    disabled,
+}: {
+    value: DocumentFormat;
+    onChange: (format: DocumentFormat) => void;
+    disabled: boolean;
+}) {
+    return (
+        <ToggleButtonGroup
+            className="format-menu"
+            aria-label="Формат документа"
+            selectionMode="single"
+            isDisabled={disabled}
+            selectedKeys={new Set([value])}
+            onSelectionChange={(keys) => {
+                const next = formats.find(({ id }) => keys.has(id));
+                if (next) onChange(next.id);
+            }}
+        >
+            {formats.map(({ id, name, Icon }) => (
+                <ToggleButton id={id} key={id} aria-label={name}>
+                    <Icon aria-hidden="true" />
+                    <span>
+                        {name}
+                        {id === "office" ? <small>.docx, .rtf, .xlsx, .xlsm, .txt</small> : null}
+                    </span>
+                </ToggleButton>
+            ))}
+        </ToggleButtonGroup>
+    );
+}
+
+const destinations = [
+    {
+        id: "pdf",
+        title: "PDF",
+        Icon: ScanQrCode,
+        description: "Замаскировать области на страницах скана и сохранить PDF.",
+    },
+    {
+        id: "docx",
+        title: "Word",
+        Icon: PageEdit,
+        description: "Распознать текст со скана для редактирования в Word.",
+    },
+    {
+        id: "xlsx",
+        title: "Excel",
+        Icon: Table2Columns,
+        description: "Распознать таблицы со скана для редактирования в Excel.",
+    },
+] as const;
+
+function PdfDestinations() {
+    const [target, setTarget] = useState<(typeof destinations)[number]>(destinations[0]);
+    return (
+        <>
+            <ToggleButtonGroup
+                aria-label="Результат PDF"
+                selectionMode="single"
+                selectedKeys={new Set([target.id])}
+                onSelectionChange={(keys) => {
+                    const next = destinations.find(({ id }) => keys.has(id));
+                    if (next) setTarget(next);
+                }}
+            >
+                {destinations.map(({ id, title, Icon }) => (
+                    <ToggleButton key={id} id={id}>
+                        <Icon aria-hidden />
+                        {title}
+                    </ToggleButton>
+                ))}
+            </ToggleButtonGroup>
+            <p>{target.description}</p>
+        </>
+    );
+}
+
+/** Only name and size are retained for formats with no verified server handler. */
+export function FormatEntry({
+    format,
+    preview,
+    error,
+    drag,
+    choose,
+    remove,
+    back,
+}: {
+    format: DocumentFormat;
+    preview: PendingDocument | undefined;
+    error: string | null;
+    drag: DragHandlers;
+    choose: () => void;
+    remove: () => void;
+    back: () => void;
+}) {
+    const { dragging, ...events } = drag;
+    const pdf = format === "pdf";
+    const batch = format === "batch";
+    const name = pdf ? "PDF" : batch ? "ZIP" : preview?.extension.toUpperCase();
+    const Icon = pdf ? ScanQrCode : batch ? Archive : Page;
+    const title = pdf ? "Работа с PDF" : batch ? "Пакет документов" : "Документ " + name;
+    return (
+        <div className="format-entry" {...events}>
+            <section aria-labelledby="format-title">
+                <h1 id="format-title">
+                    <Icon aria-hidden />
+                    {title}
+                </h1>
+                {pdf ? <PdfDestinations /> : null}
+                <p className="format-entry__note" role="status">
+                    {batch ? "Пакетная обработка ZIP" : "Обработка " + name} пока недоступна. Можно
+                    проверить имя и размер файла. Содержимое останется на устройстве.
+                </p>
+                <UploadDropzone
+                    label={
+                        pdf
+                            ? "Перетащите PDF сюда"
+                            : batch
+                              ? "Перетащите ZIP сюда"
+                              : "Перетащите документ сюда"
+                    }
+                    description={
+                        pdf
+                            ? "Один PDF · до 25 МиБ"
+                            : batch
+                              ? "Один ZIP с документами Office · до 20 МиБ"
+                              : "Для маскировки выберите DOCX или TXT"
+                    }
+                    buttonLabel={preview ? "Выбрать другой файл" : "Выбрать " + name}
+                    dragging={dragging}
+                    onChoose={choose}
+                    files={preview ? [preview] : []}
+                />
+                {error ? (
+                    <p className="format-entry__error" role="alert">
+                        {error}
+                    </p>
+                ) : null}
+                <div className="format-entry__actions">
+                    <Button variant="tertiary" onPress={back}>
+                        К документам и тексту
+                    </Button>
+                    {preview ? (
+                        <Button variant="ghost" onPress={remove}>
+                            <Xmark aria-hidden />
+                            Убрать файл
+                        </Button>
+                    ) : null}
+                </div>
+            </section>
+        </div>
+    );
+}

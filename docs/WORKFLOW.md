@@ -85,8 +85,8 @@ local/disposable stands); every seed additionally needs the host-side
 The `smoke` project needs a running app and local Keycloak (no auto-start):
 start PostgreSQL with `just db-stand`, Keycloak with `just auth-stand`, apply
 migrations, then start `just prod` or `just dev`. Point `E2E_BASE_URL` at the
-front origin (default `http://127.0.0.1:5001`). The current listing has 63
-tests in eight specs, including eight OIDC, ownership and profile checks, the `rerender-smoke`
+front origin (default `http://127.0.0.1:5001`). The current listing has 70
+tests in ten specs, including seven format and review scenarios, eight OIDC, ownership and profile checks, the `rerender-smoke`
 regression, axe scans and job cancellation. CI asserts every spec is discovered.
 Probe files (`*-probe*`, `probe/`) are excluded from discovery and Git. Never
 run it against an unprepared stack.
