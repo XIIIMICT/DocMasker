@@ -204,6 +204,22 @@ test("на узком экране подпись поддержки остаё�
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
     const link = page.locator(".support-link");
+    await expect(link).toBeInViewport({ ratio: 1 });
+    const controls = page.locator(".brand button, .profile-pill, .support-link");
+    await expect(controls).toHaveCount(3);
+    const fits = await controls.evaluateAll((elements) =>
+        elements.every((element, index) => {
+            const rect = element.getBoundingClientRect();
+            const next = elements[index + 1];
+            return (
+                element.scrollWidth <= element.clientWidth &&
+                rect.left >= 0 &&
+                rect.right <= window.innerWidth &&
+                (!next || rect.right <= next.getBoundingClientRect().left)
+            );
+        }),
+    );
+    expect(fits).toBe(true);
     await focusByKeyboard(page, link);
     await expect(page.getByRole("tooltip")).toContainText("Связаться с разработчиком");
     await expect(page.locator(".support-link__label")).toHaveCSS("max-width", "0px");
@@ -417,14 +433,22 @@ test.describe("axe WCAG 2/2.1 A/AA scans", () => {
         const modal = page.locator(".profile-modal");
         const selected = await modal
             .locator(".theme-selector button[aria-checked=true]")
-            .getAttribute("data-theme");
+            .getAttribute("data-preference");
         let originalTheme: "system" | "light" | "dark" = "system";
         if (selected === "light" || selected === "dark") originalTheme = selected;
 
         try {
-            await modal.locator('.theme-selector button[data-theme="dark"]').click();
-            await modal.locator(".profile-modal__save").click();
+            if (originalTheme !== "dark") {
+                await modal.locator('.theme-selector button[data-preference="dark"]').click();
+                await modal.locator(".profile-modal__save").click();
+                await expect(modal).toBeHidden();
+                await page.locator(".profile-pill").click();
+            }
             await expect(page.locator("html")).toHaveClass(/dark/);
+            await expect(modal).toBeVisible();
+            await expectNoWcagViolations(page, "dark / profile");
+            await page.keyboard.press("Escape");
+            await expect(modal).toBeHidden();
             await page
                 .getByRole("textbox", { name: MASK_DATA })
                 .fill("Иван Петров, тел +7 900 123-45-67");
@@ -435,16 +459,14 @@ test.describe("axe WCAG 2/2.1 A/AA scans", () => {
             );
             await expectNoWcagViolations(page, "dark / populated");
         } finally {
-            try {
+            if (originalTheme !== "dark") {
                 await page.goto("/");
                 await page.locator(".profile-pill").click();
                 await modal
-                    .locator('.theme-selector button[data-theme="' + originalTheme + '"]')
+                    .locator('.theme-selector button[data-preference="' + originalTheme + '"]')
                     .click();
                 await modal.locator(".profile-modal__save").click();
                 await expect(modal).toBeHidden();
-            } catch {
-                // Keep an e2e failure from leaving the shared synthetic user on a modified theme.
             }
         }
     });

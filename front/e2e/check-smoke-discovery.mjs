@@ -21,18 +21,18 @@ const REQUIRED_SPECS = [
     "rerender-smoke.spec.ts",
     "hover-smoke.spec.ts",
 ];
-// 61 tests are listed after adding real Keycloak login, profile and header controls;
+// 63 tests are listed after adding real Keycloak login, profile, origin and ownership checks;
 // the 55-test baseline was measured 2026-11-28 after C1/C2 and the domain split:
-// 6 auth, 16 main smoke (page/mode/layout/text mask+unmask), 4 file,
+// 8 auth, 16 main smoke (page/mode/layout/text mask+unmask), 4 file,
 // 3 job, 20 a11y (6 support/motion/focus + 11 axe scans + 3 keyboard/C2),
 // 10 hover, 1 rerender, 1 health. The original 55-test floor is extended by
-// six real-Keycloak authentication and profile regressions;
+// eight real-Keycloak authentication and profile regressions;
 // the per-spec floors below keep the moved tests guarded individually (16+4+3+20
 // = 43, the exact main-suite count before the split).
-const MIN_TOTAL_TESTS = 61;
+const MIN_TOTAL_TESTS = 63;
 const MIN_MAIN_SPEC_TESTS = 16;
 const MIN_SPEC_TESTS = {
-    "auth.spec.ts": 6,
+    "auth.spec.ts": 8,
     "smoke-file.spec.ts": 4,
     "smoke-job.spec.ts": 3,
     "smoke-a11y.spec.ts": 20,

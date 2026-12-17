@@ -1,11 +1,12 @@
 "use client";
 
-import { Tabs, Tooltip } from "@heroui/react";
+import { Label, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { Computer, HalfMoon, SunLight } from "iconoir-react";
+import { useId, useMemo } from "react";
 
 import type { ThemePreference } from "@/shared/theme-preference";
 
-/** The three persisted theme preferences and their compact header icons. */
+/** Account preferences offered in the profile dialog. */
 export const THEME_OPTIONS = [
     { id: "system", label: "Системная", Icon: Computer },
     { id: "light", label: "Светлая", Icon: SunLight },
@@ -25,45 +26,36 @@ export function ThemeSwitcher({
     onThemeChange: (theme: ThemePreference) => void;
     theme: ThemePreference;
 }) {
+    const labelId = useId();
+    const selectedKeys = useMemo(() => new Set([theme]), [theme]);
     return (
-        <Tabs
-            className="theme-tabs"
-            selectedKey={theme}
-            onSelectionChange={(key) => {
-                const next = THEME_OPTIONS.find((option) => option.id === String(key));
-                if (next) onThemeChange(next.id);
-            }}
-        >
-            <Tabs.List aria-label="Тема оформления">
-                {THEME_OPTIONS.map((option) => (
-                    <Tabs.Tab
-                        aria-label={option.label}
-                        id={option.id}
-                        isDisabled={isDisabled}
-                        key={option.id}
+        <div className="theme-selector">
+            <Label id={labelId}>Тема оформления</Label>
+            <ToggleButtonGroup
+                aria-labelledby={labelId}
+                className="theme-selector__group"
+                fullWidth
+                isDisabled={isDisabled}
+                selectionMode="single"
+                selectedKeys={selectedKeys}
+                onSelectionChange={(keys) => {
+                    const option = THEME_OPTIONS.find(({ id }) => keys.has(id));
+                    if (option) onThemeChange(option.id);
+                }}
+            >
+                {THEME_OPTIONS.map(({ id, label, Icon }, index) => (
+                    <ToggleButton
+                        aria-label={`${label} тема`}
+                        data-preference={id}
+                        id={id}
+                        key={id}
                     >
-                        <Tooltip delay={150}>
-                            <Tooltip.Trigger
-                                className="theme-tabs__icon"
-                                role="presentation"
-                                tabIndex={-1}
-                            >
-                                <option.Icon aria-hidden="true" />
-                            </Tooltip.Trigger>
-                            <Tooltip.Content showArrow placement="bottom">
-                                <Tooltip.Arrow />
-                                {option.label}
-                            </Tooltip.Content>
-                        </Tooltip>
-                        <Tabs.Indicator />
-                    </Tabs.Tab>
+                        {index > 0 ? <ToggleButtonGroup.Separator /> : null}
+                        <Icon className="size-4" aria-hidden="true" />
+                        {label}
+                    </ToggleButton>
                 ))}
-            </Tabs.List>
-            {THEME_OPTIONS.map((option) => (
-                <Tabs.Panel key={option.id} id={option.id} hidden>
-                    {null}
-                </Tabs.Panel>
-            ))}
-        </Tabs>
+            </ToggleButtonGroup>
+        </div>
     );
 }

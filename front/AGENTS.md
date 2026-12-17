@@ -27,16 +27,17 @@ container. **Exact versions are in `bun.lock`**, not in `package.json` ranges.
 `bun run format` can rewrite line breaks in untouched files — check `git status`
 and `git diff` afterwards. The current unit inventory and the Playwright `smoke`
 discovery guard live in `docs/TESTING.md` §1. The `smoke`
-project currently lists 61 tests in eight spec files: `health`, `auth` (6 —
-Keycloak login/session, unauthenticated API rejection, profile/header logout and saved theme via the modal and header), `smoke` (16 —
+project currently lists 63 tests in eight spec files: `health`, `auth` (8 —
+Keycloak login/return, session and origin checks, two-user job isolation,
+profile-only theme and logout controls), `smoke` (16 —
 page/mode/layout and text mask+unmask), `smoke-file` (4 — DOCX masking,
 placeholders, unused keys, stats parity), `smoke-job` (3 — job submission,
 cancel, result manifest), `smoke-a11y` (20 — support motion/focus, axe scans,
 keyboard), `rerender-smoke` and `hover-smoke`; it needs a prepared stack and
 probe files are excluded. CI pipes `playwright test --project=smoke --list`
 into `bun e2e/check-smoke-discovery.mjs`, which requires all eight exact
-basenames, ≥6 in the auth spec, ≥16 in the main spec, ≥4 in the file spec,
-≥3 in the job spec, ≥20 in the a11y spec and ≥61 overall — the per-spec floors keep the split's
+basenames, ≥8 in the auth spec, ≥16 in the main spec, ≥4 in the file spec,
+≥3 in the job spec, ≥20 in the a11y spec and ≥63 overall — the per-spec floors keep the split's
 coverage individually guarded. `playwright.config.ts` `testMatch` covers every
 `smoke-*` name. The listing needs no running stack:
 
@@ -71,7 +72,11 @@ repo. Verified gotchas:
 - `Tabs` needs `Tabs.ListContainer` (pill) **and** `<Tabs.Indicator />` in every
   `Tabs.Tab` (moving highlight); a `Tabs.Tab` is a `<button>` — never nest a
   button, wrap icons in `Tooltip.Trigger` (invariant 10 makes that wrapper
-  presentational). The header `ThemeSwitcher` and profile modal's `ToggleButtonGroup` both persist through `PATCH /api/auth/profile` to PostgreSQL `users.theme`; the signed session carries the saved value for rendering, and `next-themes` mirrors it in localStorage.
+  presentational). Keep theme selection and confirmed logout inside the profile
+  dialog only. Its `ThemeSwitcher` uses a `ToggleButtonGroup`. Reserve
+  `data-theme` for theme roots and mark each option with `data-preference`.
+  Save through `PATCH /api/auth/profile` to PostgreSQL `users.theme`. The signed
+  session carries the saved value and `next-themes` mirrors it in localStorage.
 
 ## Strict TypeScript options
 

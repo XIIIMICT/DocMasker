@@ -140,11 +140,11 @@
 }
 
 .app-header .brand {
-    min-width: 0;
+    flex: none;
     align-self: center;
 }
 
-/* Right-aligned header slot (profile, theme, logout and support). */
+/* Profile and support are the only actions beside the brand. */
 .app-header__end {
     display: flex;
     min-width: 0;
@@ -180,55 +180,6 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-}
-
-.app-header__logout {
-    flex: 0 0 auto;
-    gap: 0.4rem;
-}
-
-.app-header__logout-label {
-    white-space: nowrap;
-}
-
-.theme-save-error {
-    max-width: 11rem;
-    overflow: hidden;
-    color: var(--danger);
-    font-size: 0.72rem;
-    line-height: 1.25;
-    text-overflow: ellipsis;
-}
-
-/* Theme switcher: compact icon-only HeroUI Tabs, matching dev's header. */
-.theme-tabs {
-    gap: 0;
-    flex: 0 0 auto;
-}
-
-.theme-tabs .tabs__list {
-    padding: 0.2rem;
-    background: var(--default);
-    border-radius: calc(var(--radius) * 2.5);
-}
-
-.theme-tabs .tabs__tab {
-    height: auto;
-    min-width: 2.1rem;
-    padding: 0.4rem;
-}
-
-.theme-tabs__icon {
-    display: inline-flex;
-    width: 1.15rem;
-    height: 1.15rem;
-    align-items: center;
-    justify-content: center;
-}
-
-.theme-tabs__icon > svg {
-    width: 100%;
-    height: 100%;
 }
 
 .profile-pill__copy strong {
@@ -394,6 +345,7 @@
 
 .profile-modal__body {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 1rem;
 }
 
@@ -405,6 +357,17 @@
 
 .theme-selector [data-slot="label"] {
     font-size: 0.85rem;
+}
+
+.theme-selector__group button {
+    min-width: 0;
+    padding-inline: 0.5rem;
+}
+
+/* The default tinted selection has insufficient text contrast on dark surfaces. */
+.dark .theme-selector__group button[aria-checked="true"] {
+    background: var(--accent);
+    color: var(--accent-foreground);
 }
 
 .brand {
@@ -738,10 +701,7 @@ textarea.result-area--error {
     }
 }
 
-/* sm tier (40rem), as in ReportCollector: hide the app name from the header —
-   the icon and the profile avatar remain, so the content is not crowded. At the
-   same width the support button stops expanding its label and shows a Tooltip
-   instead (see SupportButton / COMPACT_HEADER_QUERY). */
+/* The avatar keeps the complete profile name available to assistive technology. */
 @media (width < 40rem) {
     .brand__name {
         display: none;
@@ -749,19 +709,23 @@ textarea.result-area--error {
 
     .app-header {
         gap: 0.5rem;
-        padding: 0 1rem;
+        padding-inline: 1rem;
     }
 
     .app-header__end {
         gap: 0.5rem;
     }
 
+    .brand,
+    .brand__edition--button {
+        font-size: clamp(1.25rem, 6vw, 1.65rem);
+    }
+
     .profile-pill {
+        width: 2.5rem;
         min-width: 2.5rem;
-        max-width: 2.5rem;
         justify-content: center;
-        padding-block: 0;
-        padding-inline: 0.4rem;
+        padding: 0;
     }
 
     .profile-pill__copy {
@@ -774,43 +738,21 @@ textarea.result-area--error {
         white-space: nowrap;
     }
 
-    .app-header__logout {
-        width: 2.5rem;
-        min-width: 2.5rem;
-        justify-content: center;
-        padding-inline: 0.4rem;
-    }
-
-    .app-header__logout-label {
-        position: absolute;
-        width: 1px;
-        height: 1px;
-        overflow: hidden;
-        clip: rect(0, 0, 0, 0);
-        clip-path: inset(50%);
-        white-space: nowrap;
-    }
-
-    .theme-tabs .tabs__tab {
-        min-width: 1.9rem;
-        padding-inline: 0.3rem;
-    }
-
-    .theme-save-error {
-        position: absolute;
-        top: 100%;
-        right: 0.5rem;
-        z-index: 1;
-        max-width: 14rem;
-        padding: 0.35rem 0.5rem;
-        border: 1px solid var(--border);
-        border-radius: var(--radius);
-        background: var(--surface);
+    .theme-selector__group button {
+        gap: 0.25rem;
+        padding-inline: 0.25rem;
+        font-size: 0.8rem;
     }
 }
 
-@media (width >= 40.01rem) {
+@media (width >= 40rem) {
     .profile-pill__avatar {
+        display: none;
+    }
+}
+
+@media (width < 25rem) {
+    .theme-selector__group button > svg {
         display: none;
     }
 }

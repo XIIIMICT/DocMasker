@@ -18,13 +18,15 @@ test("saved profile theme applies instantly without an html transition", async (
     await expect(modal).toBeVisible();
     const selected = await modal
         .locator(".theme-selector button[aria-checked=true]")
-        .getAttribute("data-theme");
+        .getAttribute("data-preference");
     let originalTheme: "system" | "light" | "dark" = "system";
     if (selected === "light" || selected === "dark") originalTheme = selected;
     const targetTheme = originalTheme === "dark" ? "light" : "dark";
 
     try {
-        await modal.locator('.theme-selector button[data-theme="' + targetTheme + '"]').click();
+        await modal
+            .locator('.theme-selector button[data-preference="' + targetTheme + '"]')
+            .click();
         await modal.locator(".profile-modal__save").click();
         await expect(modal).toBeHidden();
         await expect
@@ -40,7 +42,7 @@ test("saved profile theme applies instantly without an html transition", async (
             await page.goto("/");
             await page.locator(".profile-pill").click();
             await modal
-                .locator('.theme-selector button[data-theme="' + originalTheme + '"]')
+                .locator('.theme-selector button[data-preference="' + originalTheme + '"]')
                 .click();
             await modal.locator(".profile-modal__save").click();
             await expect(modal).toBeHidden();

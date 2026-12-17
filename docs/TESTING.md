@@ -65,14 +65,14 @@ or axe dependency). See `front/AGENTS.md` for stack/command details.
 | Accessibility | `shared/ui/__tests__/pane-accessibility.test.tsx`, `brand-accessibility.test.tsx` | accessible names for text areas, file actions, tabs and downloads; `aria-describedby` for invalid keys and result errors; tab/menu keyboard operation; focus return after Escape |
 | Dropdown | `shared/ui/__tests__/hover-dropdown.test.ts` | geometry check, capture-phase scroll listener and disposer |
 | Document viewer | `shared/ui/__tests__/docx-viewer.test.ts`, `docx-viewer-lifecycle.test.tsx`, `docx-viewer-scheduling.test.ts` | marker highlighting, stale generation/render guards, debounce; injectable `DocxViewer.renderDocument` seam leaves the lazy default unchanged |
-| Header / profile | `support-button.test.ts`; `e2e/auth.spec.ts` | mailto parsing, profile identity, saved theme after reload and confirmed logout |
+| Header / profile | `support-button.test.ts`; `e2e/auth.spec.ts` | mailto parsing, profile identity, theme persistence across tabs and sign-ins, confirmation and cancellation of logout |
 | Masking workflow | `features/masking/__tests__/use-mode-drafts.test.ts`, `use-masker-workflow-downloads.test.ts`, `use-job-lifecycle.test.ts`, `use-file-input.test.ts`, `result-download.test.ts`, `mask-requests.test.ts`, `keys-parse.test.ts`, `demask-guard.test.ts` | per-mode drafts, downloads, job lifecycle/cancellation, file input, request guards, YAML key parsing |
 | App / tooling | `app/__tests__/globals-conventions.test.ts`, `src/__tests__/check-coverage.test.ts` | global CSS conventions (instant theme switching, restored 180/220 ms `gap`/`max-width` expansion with no `translateX` reveal, zeroed motion tokens under reduce, pinned HeroUI breakpoints); coverage gate is a thin CLI wrapper over `scripts/check-coverage-parse.mjs` — malformed thresholds/LCOV fail deterministically, 65% floor unchanged; the fail-closed LCOV parser rejects duplicate/out-of-order/incomplete counters, a premature second `SF` and unsafe aggregate sums, while accepting bun's LF/CRLF, multi-file and zero-hit reports |
 
 ### Browser smoke (Playwright, project `smoke`, needs the app and local Keycloak)
 
-Eight spec files, **61 tests** at the current `--list` run: 6 in
-`auth.spec.ts` (Keycloak login/session, unauthenticated API rejection, profile and header logout confirmations, plus theme persistence from the modal and header),
+Eight spec files, **63 tests** at the current `--list` run: 8 in
+`auth.spec.ts` (Keycloak login and return, signed session, browser origin, job ownership, profile-only logout and theme settings),
 16 in `smoke.spec.ts` (page/mode/layout and text mask+unmask), 4 in
 `smoke-file.spec.ts` (DOCX masking, placeholder highlighting, unused keys,
 stats parity), 3 in `smoke-job.spec.ts` (job submission, active-job cancel,
@@ -86,16 +86,16 @@ no assertion changes; shared constants (`MASK_DATA`, `DEMASK_DATA`, both DOCX
 fixtures) and `switchMode()` live in `front/e2e/_helpers.ts`, and the one
 helper used only by the a11y spec (`focusByKeyboard`) stays local to it.
 `front/playwright.config.ts` discovers them with
-`testMatch: /(?:health|mask|[a-zA-Z0-9_-]*smoke[a-zA-Z0-9_-]*)\.spec\.ts/`
+`testMatch: /(?:health|auth|mask|[a-zA-Z0-9_-]*smoke[a-zA-Z0-9_-]*)\.spec\.ts/`
 (`mask` is a future slot; the `smoke` alternative covers every `smoke-*` spec),
 `workers: 1`, Chromium, `E2E_BASE_URL` default `http://127.0.0.1:5001`;
 `*-probe*` and `probe/` files are excluded. CI's `production` job first runs
 `bunx --no-install playwright test --project=smoke --list` and passes the
 listing to `bun e2e/check-smoke-discovery.mjs smoke-tests.txt`. That guard
-requires all eight exact spec basenames, at least 6 tests in the auth spec,
-16 in the main spec, 4 in the file spec, 3 in the job spec, 20 in the a11y spec and 61 in the
+requires all eight exact spec basenames, at least 8 tests in the auth spec,
+16 in the main spec, 4 in the file spec, 3 in the job spec, 20 in the a11y spec and 63 in the
 project — the per-spec floors preserve the old 43-test main-suite coverage
-(16+4+3+20) individually and require the six auth/profile/header checks, so a broken
+(16+4+3+20) individually and require the eight authentication checks, so a broken
 `testMatch` or a rename cannot silently drop a suite (`.github/workflows/ci.yaml`, mirrored by
 `.github/workflows/nightly.yaml`). Locally, neither step needs a running stack:
 
@@ -108,12 +108,15 @@ bun e2e/check-smoke-discovery.mjs smoke-tests.txt
 Historical negative proofs (recorded before the split, in **copies** of the
 listing — no committed spec was touched) renamed or removed the
 `smoke.spec.ts` entries and the guard exited 1. The current guard checks all
-eight basenames plus the 6/16/4/3/20 per-spec floors and the 61-total floor,
+eight basenames plus the 8/16/4/3/20 per-spec floors and the 63-total floor,
 so the same rename/removal drill still fails. Before Playwright starts, its
 `globalSetup` performs a real Keycloak login and writes a synthetic session to
-the ignored `front/.auth/smoke.json`. The auth spec separately verifies login,
-unauthenticated API rejection and logout. Configure the local realm with
-`just auth-stand`; the two test accounts are listed in `docs/KEYCLOAK.md`.
+the ignored `front/.auth/smoke.json`. The auth spec signs in a second user,
+submits identical inputs to `/api/jobs` and compares cross-account status,
+result and cancellation with a missing UUID. Both owners must still download
+their own ZIP. Use `E2E_AUTH_SECOND_USERNAME` and `E2E_AUTH_SECOND_PASSWORD`
+to override the second fixture. Start the local realm with `just auth-stand`.
+The two test accounts are listed in `docs/KEYCLOAK.md`.
 `front/local.playwright.config.ts` is
 the local-only Chrome-on-PATH helper; it now derives `testDir`, `testIgnore`,
 project names and `testMatch` from the committed config and overrides only the

@@ -1,22 +1,13 @@
 "use client";
 
-import {
-    Button,
-    ButtonGroup,
-    InputGroup,
-    Label,
-    Modal,
-    Spinner,
-    TextField,
-    ToggleButton,
-    ToggleButtonGroup,
-} from "@heroui/react";
-import { Check, Computer, HalfMoon, LogOut, SunLight, User } from "iconoir-react";
+import { Button, ButtonGroup, InputGroup, Label, Modal, Spinner, TextField } from "@heroui/react";
+import { Check, LogOut, User } from "iconoir-react";
 import { useTheme } from "next-themes";
-import { useEffect, useMemo, useState, type Key } from "react";
+import { useEffect, useState } from "react";
 
 import { updateUserTheme } from "@/shared/api/profile";
-import { isThemePreference, type ThemePreference } from "@/shared/theme-preference";
+import type { ThemePreference } from "@/shared/theme-preference";
+import { ThemeSwitcher } from "@/shared/ui/theme-switcher";
 
 import { LogoutConfirmationDialog } from "./logout-confirmation-dialog";
 
@@ -28,17 +19,6 @@ type ProfileModalProps = {
     onThemeSaved: (theme: ThemePreference) => void;
     theme: ThemePreference;
 };
-
-const THEME_OPTIONS = [
-    { id: "system", label: "Системная тема", shortLabel: "Системная", Icon: Computer },
-    { id: "light", label: "Светлая тема", shortLabel: "Светлая", Icon: SunLight },
-    { id: "dark", label: "Тёмная тема", shortLabel: "Тёмная", Icon: HalfMoon },
-] as const satisfies ReadonlyArray<{
-    id: ThemePreference;
-    label: string;
-    shortLabel: string;
-    Icon: typeof Computer;
-}>;
 
 export function ProfileModal({
     email,
@@ -60,13 +40,11 @@ export function ProfileModal({
             setError(null);
             setConfirmLogout(false);
         }
-    }, [isOpen, setTheme, theme]);
+    }, [isOpen, theme]);
 
     const hasChanges = selectedTheme !== theme;
 
-    function handleThemeChange(key: Key) {
-        const next = String(key);
-        if (!isThemePreference(next)) return;
+    function handleThemeChange(next: ThemePreference) {
         setSelectedTheme(next);
         setError(null);
     }
@@ -103,9 +81,13 @@ export function ProfileModal({
                             <Modal.Heading className="profile-modal__title">Профиль</Modal.Heading>
                         </Modal.Header>
                         <Modal.Body className="profile-modal__body">
-                            <ThemeSelector value={selectedTheme} onChange={handleThemeChange} />
+                            <ThemeSwitcher
+                                theme={selectedTheme}
+                                onThemeChange={handleThemeChange}
+                                isDisabled={isPending}
+                            />
                             <TextField fullWidth value={name.trim() || email} isDisabled>
-                                <Label>Имя</Label>
+                                <Label>ФИО</Label>
                                 <InputGroup fullWidth variant="secondary">
                                     <InputGroup.Input autoComplete="name" />
                                 </InputGroup>
@@ -159,47 +141,5 @@ export function ProfileModal({
                 onOpenChange={setConfirmLogout}
             />
         </>
-    );
-}
-
-function ThemeSelector({
-    value,
-    onChange,
-}: {
-    value: ThemePreference;
-    onChange: (key: Key) => void;
-}) {
-    const selectedKeys = useMemo(() => new Set([value]), [value]);
-
-    return (
-        <div className="theme-selector">
-            <Label>Тема оформления</Label>
-            <ToggleButtonGroup
-                className="theme-selector__group"
-                fullWidth
-                selectionMode="single"
-                selectedKeys={selectedKeys}
-                onSelectionChange={(keys) => {
-                    const selected = [...keys][0];
-                    if (selected !== undefined) onChange(selected);
-                }}
-            >
-                {THEME_OPTIONS.map((option, index) => {
-                    const Icon = option.Icon;
-                    return (
-                        <ToggleButton
-                            aria-label={option.label}
-                            data-theme={option.id}
-                            id={option.id}
-                            key={option.id}
-                        >
-                            {index > 0 ? <ToggleButtonGroup.Separator /> : null}
-                            <Icon className="size-4" aria-hidden="true" />
-                            {option.shortLabel}
-                        </ToggleButton>
-                    );
-                })}
-            </ToggleButtonGroup>
-        </div>
     );
 }

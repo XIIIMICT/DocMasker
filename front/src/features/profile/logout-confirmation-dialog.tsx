@@ -41,7 +41,7 @@ export function LogoutConfirmationDialog({
                             Отмена
                         </Button>
                         <Button
-                            className="logout-confirmation__confirm profile-modal__logout-confirm"
+                            className="profile-modal__logout-confirm"
                             slot="close"
                             variant="danger"
                             isDisabled={isDisabled}
