@@ -301,8 +301,8 @@ Body (`MaskRequest`): `{"text": "..."}`. Response (`MaskResponse`, 200):
 Body (`UnmaskRequest`): `{"text": "<masked>", "keys": "<YAML>"}`.
 Response (`UnmaskResponse`, 200): `{"text": "<restored>"}`.
 
-Restoration is a plain placeholder→value `str.replace` per `[LABEL_N]`
-(self-delimiting, order-independent). Unknown placeholders stay as-is. Keys are
+Restoration scans the masked input once. Replacement values are never
+reinterpreted as placeholders. Unknown placeholders stay as-is. Keys are
 validated by `validate_keys_yaml` first (see `docs/MASKING_CONFIGURATION.md`): invalid →
 422 with a Russian `detail`. Oversized text/keys → 413. Over
 `SYNC_MAX_TEXT_CHARS` → `202 + JobAccepted`.

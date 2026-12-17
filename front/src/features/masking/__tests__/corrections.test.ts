@@ -63,6 +63,15 @@ describe("deriveEntities", () => {
     it("refuses to offer corrections when the result cannot be aligned", () => {
         expect(deriveEntities(INPUT, "совершенно другой текст", KEYS)).toBeNull();
     });
+
+    it("refuses gaps before a repeated value or a literal even if the suffix aligns", () => {
+        const keys = "Физлица:\n  - Иван Петров\n";
+        expect(deriveEntities("пропуск Иван Петров", "[PERSON_1]", keys)).toBeNull();
+        expect(deriveEntities("Иван Петров и ещё текст", "[PERSON_1] текст", keys)).toBeNull();
+        expect(
+            deriveEntities("Иван Петров и Иван Петров", "[PERSON_1] Иван Петров", keys),
+        ).toBeNull();
+    });
 });
 
 describe("remask", () => {

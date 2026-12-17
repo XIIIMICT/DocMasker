@@ -119,6 +119,9 @@ TypeScript indexing"). Durable coding rules:
    **longest-match-first at the earliest position** (keys order never decides
    an overlap); matching may span neighbouring text nodes of one paragraph but
    never crosses paragraphs. Every pass removes previous marks first.
+   When reconstructing text offsets, `corrections.ts::deriveEntities` must
+   consume the original contiguously. A later matching substring cannot
+   justify silently skipping an unmatched span.
 3. The two panes scroll by **ratio** (`useSyncedScroll`), not pixels. Narrow
    screens (`<64rem`) stack them; only `.editor-pane__label--mask-input` drops
    its desktop `min-height`. Keep `overflow-y: auto` but hide the scrollbar;

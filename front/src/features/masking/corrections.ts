@@ -71,24 +71,20 @@ export function deriveEntities(input: string, result: string, keys: string): Mas
     let cursor = 0;
     for (const token of tokens) {
         if (token.placeholder === null) {
-            if (token.literal.length === 0) continue;
-            const found = input.indexOf(token.literal, cursor);
-            if (found === -1) return null;
-            cursor = found + token.literal.length;
+            if (!input.startsWith(token.literal, cursor)) return null;
+            cursor += token.literal.length;
             continue;
         }
         const entry = values.get(token.placeholder);
-        if (entry === undefined) return null;
-        const found = input.indexOf(entry.value, cursor);
-        if (found === -1) return null;
+        if (!entry?.value || !input.startsWith(entry.value, cursor)) return null;
         entities.push({
             id: `e${entities.length}`,
             label: entry.label,
             value: entry.value,
-            start: found,
-            end: found + entry.value.length,
+            start: cursor,
+            end: cursor + entry.value.length,
         });
-        cursor = found + entry.value.length;
+        cursor += entry.value.length;
     }
     return cursor === input.length ? entities : null;
 }
