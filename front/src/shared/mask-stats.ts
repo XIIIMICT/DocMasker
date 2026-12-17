@@ -4,6 +4,7 @@ import { createElement } from "react";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 import { ManifestValidationError, type ResultManifest } from "@/shared/api/manifest-validation";
 import { parseKeys, type MaskStatsPayload, type ParsedKeysDocument } from "@/shared/api/mask";
+import { parsePlaceholder, PLACEHOLDER_CANDIDATE } from "@/shared/masking/placeholders";
 
 /**
  * Masking / demasking totals for the result-label tooltip.
@@ -29,6 +30,13 @@ const LABEL_LABELS: Record<string, [one: string, few: string, many: string]> = {
     address: ["адрес", "адреса", "адресов"],
     organization: ["организация", "организации", "организаций"],
 };
+
+Object.assign(LABEL_LABELS, {
+    snils: ["СНИЛС", "СНИЛС", "СНИЛС"],
+    passport_ru: ["паспорт РФ", "паспорта РФ", "паспортов РФ"],
+    bank_details: ["реквизит", "реквизита", "реквизитов"],
+    amount: ["сумма", "суммы", "сумм"],
+});
 
 /** Section titles for the tooltip lines (canonical, generated from labels.yaml). */
 const LABEL_TITLES: Record<string, string> = Object.fromEntries(
@@ -124,7 +132,7 @@ export function statsFromManifest(manifest: ResultManifest): MaskStats {
 }
 
 /** Placeholder-shaped tokens in a masked document (`[PERSON_1]`, `[PHONE_2]`, …). */
-const PLACEHOLDER_TOKEN = /\[[A-Z][A-Z0-9]*_\d+\]/g;
+const PLACEHOLDER_TOKEN = PLACEHOLDER_CANDIDATE;
 
 /**
  * Build demasking stats from the keys and the placeholders they are applied to.
@@ -169,6 +177,7 @@ export function statsFromParsedKeys(
     if (documentText !== null && known.size > 0) {
         for (const match of documentText.matchAll(PLACEHOLDER_TOKEN)) {
             const token = match[0];
+            if (parsePlaceholder(token) === null) continue;
             if (known.has(token)) occurrences[token] = (occurrences[token] ?? 0) + 1;
         }
     }

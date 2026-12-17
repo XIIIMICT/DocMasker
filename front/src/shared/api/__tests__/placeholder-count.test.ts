@@ -96,7 +96,7 @@ describe("countPlaceholdersInDocx", () => {
         expect(await countPlaceholdersInDocx(blob)).toEqual({});
     });
 
-    it("keeps raw-XML meaning without inferring from keys, filenames or binary payloads", async () => {
+    it("counts only known markers in XML and ignores filenames or binary payloads", async () => {
         const blob = await zipBlob({
             "word/document.xml": "<w:t>[CUSTOM_7]</w:t>",
             // Declared as XML but not markup: must not be regex-scanned.
@@ -104,10 +104,17 @@ describe("countPlaceholdersInDocx", () => {
             "word/styles.xml": '<w:style w:styleId="[PHONE_8]"/>',
         });
         expect(await countPlaceholdersInDocx(blob)).toEqual({
-            custom: 1,
-            // An attribute value is still a literal placeholder in an XML part:
-            // the existing raw-XML meaning is preserved, not narrowed by keys.
             phone: 1,
+        });
+    });
+
+    it("counts known compound labels and ignores unknown ids", async () => {
+        const blob = await zipBlob({
+            "word/document.xml": "<w:t>[PASSPORT_RU_1] [BANK_DETAILS_2] [CUSTOM_7]</w:t>",
+        });
+        expect(await countPlaceholdersInDocx(blob)).toEqual({
+            passport_ru: 1,
+            bank_details: 1,
         });
     });
 

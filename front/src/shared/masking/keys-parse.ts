@@ -196,11 +196,16 @@ export function parseSimpleYaml(text: string): Record<string, unknown> | unknown
 
 /** Strip a single pair of matching quotes from a YAML scalar. */
 function unquote(value: string): string {
-    if (
-        value.length >= 2 &&
-        ((value.startsWith('"') && value.endsWith('"')) ||
-            (value.startsWith("'") && value.endsWith("'")))
-    ) {
+    if (value.length >= 2 && value.startsWith('"') && value.endsWith('"')) {
+        try {
+            const parsed: unknown = JSON.parse(value);
+            if (typeof parsed === "string") return parsed;
+        } catch {
+            // The backend remains authoritative for YAML syntax validation.
+        }
+        return value.slice(1, -1);
+    }
+    if (value.length >= 2 && value.startsWith("'") && value.endsWith("'")) {
         return value.slice(1, -1);
     }
     return value;

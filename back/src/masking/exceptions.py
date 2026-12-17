@@ -98,7 +98,11 @@ def _suppressed(entity: Entity, patterns: dict[str, _ExceptionPattern]) -> bool:
 _DETECTOR_PRECONDITIONS: dict[str, Callable[[str], bool]] = {
     "email": lambda text: "@" in text,
     "link": lambda text: "://" in text,
+    "bank_details": lambda text: any(char.isdigit() for char in text),
     "phone": lambda text: any(char.isdigit() for char in text),
+    "snils": lambda text: any(char.isdigit() for char in text),
+    "passport_ru": lambda text: any(char.isdigit() for char in text),
+    "amount": lambda text: any(char.isdigit() for char in text),
     "person": lambda text: any(char.isupper() for char in text),
     # Use the same validated, anchored marker matcher as the expensive address
     # extractor; one-letter abbreviations never match loose substrings.

@@ -1,3 +1,5 @@
+import { parsePlaceholder, PLACEHOLDER_CANDIDATE } from "@/shared/masking/placeholders";
+
 /**
  * Narrow, read-only ZIP walker used **only** by the pre-operation placeholder
  * scan. It reads the central directory and one local header at a time, never
@@ -47,7 +49,7 @@ const FLAG_STRONG_ENCRYPTION = 0x0040;
 const METHOD_STORED = 0;
 const METHOD_DEFLATE = 8;
 const CONTENT_TYPES_ENTRY = "[Content_Types].xml";
-const PLACEHOLDER = /\[([A-Z]+)_\d+\]/g;
+const PLACEHOLDER = PLACEHOLDER_CANDIDATE;
 /** Bounded match carry: far above any configured label/counter length. */
 const MAX_CARRY_CHARS = 512;
 /** Stored entries are views over the same buffer, never a copied full entry. */
@@ -208,10 +210,9 @@ function makeMarkerScanner(counts: Record<string, number>) {
         for (const match of combined.matchAll(PLACEHOLDER)) {
             const end = (match.index ?? 0) + match[0].length;
             if (end <= carry.length) continue; // already counted in a prior chunk
-            const label = match[1];
-            if (label === undefined) continue;
-            const key = label.toLowerCase();
-            counts[key] = (counts[key] ?? 0) + 1;
+            const parsed = parsePlaceholder(match[0]);
+            if (parsed === null) continue;
+            counts[parsed.label] = (counts[parsed.label] ?? 0) + 1;
         }
         carry = combined.length > MAX_CARRY_CHARS ? combined.slice(-MAX_CARRY_CHARS) : combined;
     };

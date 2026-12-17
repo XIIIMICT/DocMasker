@@ -1,17 +1,18 @@
 # Keys, configuration and extension recipes
 
-Phase 4 replaced the profile system with **one immutable masking configuration**
-plus validated exception/lexicon files. The canonical label catalogue, every
-curated vocabulary list and all `always_mask`/`never_mask` exceptions live in
-`back/config/masking/`; Python keeps only algorithms, normalization, span
-merging and safe matching. Decisions: `docs/adr/0001-masking-profiles.md`
-(historical, superseded), `docs/adr/0003-postgres-job-foundation.md`.
+The detector rules remain in **one immutable masking configuration**, separate
+from format-aware category-selection presets and their review snapshots. The
+canonical label catalogue, every curated vocabulary list and all
+`always_mask`/`never_mask` exceptions live in `back/config/masking/`; Python
+keeps only algorithms, normalization, span merging and safe matching. The
+selection decision is recorded in `docs/adr/0007-review-selection-presets.md`.
 
 ## Configuration layout
 
 ```text
 back/config/masking/
   labels.yaml                 # canonical catalogue; sequence = keys-section order
+  review_types.yaml           # supported/default detector categories by format
   lexicons/
     organizations.yaml        # legal-form abbreviations/phrases, lead words
     persons.yaml              # role/greeting exclusions
@@ -65,6 +66,14 @@ labels:
     title: Организации
   - id: address
     title: Адреса
+  - id: snils
+    title: СНИЛС
+  - id: passport_ru
+    title: Паспорт РФ
+  - id: bank_details
+    title: Банковские реквизиты
+  - id: amount
+    title: Суммы
 ```
 
 It is published as `GET /api/labels` and compiled into
@@ -73,6 +82,32 @@ It is published as `GET /api/labels` and compiled into
 `KEYS_SECTION_TITLES` / `KEYS_TITLE_LABELS` and the tooltip titles in the
 frontend come from that generated file — no independently maintained hardcoded
 lists. Backend validation remains authoritative.
+
+## Format-aware review selection
+
+`review_types.yaml` declares supported and default category IDs for DOCX and
+XLSX. `GET /api/masking-profiles?format=docx|xlsx|pdf` projects that policy into
+the format-specific catalogue and provides the three built-in presets. The
+«Передача в нейросеть» preset excludes `amount`; «Передача третьим лицам»
+excludes `organization` and `amount`; «Публичное размещение» includes all
+categories supported for that format. These presets choose categories only;
+they do not edit the detector configuration or the later export-protection
+tier.
+
+`POST /api/masking-profiles/snapshot` validates the registry version, format,
+preset version and selected IDs, then returns their canonical ordering and a
+non-reversible snapshot ID. `review_types.analysis_context` binds a review to
+the source hash, format, selected categories, policy, ruleset and snapshot
+context. A category change therefore produces a different analysis identity.
+The snapshot endpoint receives configuration metadata only, never source text
+or key values. The mask endpoints continue to use their configured default
+detection behavior; selected review categories are consumed by the review
+workflow.
+
+`amount` is deliberately review-only: the ordinary `detect()`/mask path does
+not invoke the money detector. Review code must explicitly opt in after the
+user selects the category. Its detector carries amount precision and contextual
+warnings rather than treating every numeric value as money.
 
 ## Keys file format
 
@@ -292,7 +327,6 @@ fingerprint (they are HMAC'd so predictable PII cannot be guessed).
 
 ## Deferred (do not implement without an ADR / maintainer decision)
 
-- User-editable configuration CRUD, DB-stored rules (would require auth —
-  `TODO.md`), profile selector, hot reload.
+- User-editable detector configuration CRUD, DB-stored rules, and hot reload.
 - Generated TypeScript types for the whole API from OpenAPI (Phase 6).
 - A broad precision/recall corpus instead of focused exception regressions.

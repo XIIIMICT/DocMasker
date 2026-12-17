@@ -2,6 +2,7 @@ schema_version: 1
 # Literal vocabulary only. Never regex/code.
 legal_form_abbreviations:
   - ООО
+  - АОЗТ
   - ОАО
   - ЗАО
   - ПАО

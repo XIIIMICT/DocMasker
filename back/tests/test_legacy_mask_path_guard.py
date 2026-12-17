@@ -23,6 +23,7 @@ class _StubMasker(RuleBasedMasker):
         *,
         checkpoint: Callable[[], None] | None = None,
         prefilter: bool = False,
+        include_amounts: bool = False,
     ) -> list[Entity]:
         return []
 

@@ -155,9 +155,13 @@ TypeScript indexing"). Durable coding rules:
    file is `.yaml` (read also `.yml`), with the `Профиль` marker. Never edit
    `labels.generated.ts` by hand; regenerate with
    `bun run --cwd front gen:labels` when the backend catalogue changes.
+   Placeholder parsing splits the index at the **last underscore** and accepts
+   only IDs in the generated catalogue; this is required for compound IDs such
+   as `[PASSPORT_RU_1]` and `[BANK_DETAILS_1]`. Unknown marker-like strings stay
+   literal in counts, highlighting and correction previews.
 6. Every proxied `/api/*` response keeps the backend's `Cache-Control: no-store`
    and `Pragma: no-cache` (`proxy.ts::passThrough`,
-   `mask.ts::passJsonHeaders`) — PII JSON and ZIPs must never be cached. The
+   `mask-proxy.ts::passJsonHeaders`) — PII JSON and ZIPs must never be cached. The
    typed `queue_full` 429 also forwards `Retry-After` verbatim (jobs, file and
    JSON proxies); no client auto-retry is added.
 7. Route timeouts are canonical in `shared/api/timeouts.ts` (15 s JSON/job,

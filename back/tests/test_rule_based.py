@@ -173,10 +173,11 @@ def test_organisation_quoting_and_separator_variants() -> None:
 
 
 def test_digit_only_sequences_are_not_addresses() -> None:
-    # `natasha` emits digit-only AddrParts for passport/index-like numbers; a
-    # bare number must not be masked (and passport numbers are out of scope).
+    # `natasha` can emit digit-only AddrParts, while the passport detector now
+    # identifies the complete ten-digit shape independently of address logic.
     for text in ["Паспорт РФ №6402 270023", "Паспорт РФ № 6402 270023", "код 6402 270023"]:
-        assert _masker().mask(text) == text
+        entities = _masker().detect(text)
+        assert [(entity.label, entity.text) for entity in entities] == [("passport_ru", "6402 270023")]
 
 
 def test_address_still_masks_letters_with_digits() -> None:
@@ -262,4 +263,14 @@ def test_duplicate_labels_are_rejected() -> None:
 
 def test_default_labels_come_from_the_canonical_catalogue() -> None:
     assert RuleBasedMasker().labels == get_config().label_ids()
-    assert DETECTOR_ORDER == ("email", "link", "phone", "person", "address", "organization")
+    assert DETECTOR_ORDER == (
+        "email",
+        "link",
+        "bank_details",
+        "phone",
+        "snils",
+        "passport_ru",
+        "person",
+        "address",
+        "organization",
+    )

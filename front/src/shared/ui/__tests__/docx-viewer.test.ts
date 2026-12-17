@@ -10,6 +10,16 @@ function host(html: string): HTMLElement {
 }
 
 describe("highlightTexts", () => {
+    it("highlights known markers with compound label ids", () => {
+        const root = document.createElement("div");
+        root.textContent = "[PASSPORT_RU_1] [BANK_DETAILS_1]";
+        highlightTexts(root, ["[PASSPORT_RU_1]", "[BANK_DETAILS_1]"]);
+
+        expect(
+            [...root.querySelectorAll("mark.docx-marker")].map((mark) => mark.textContent),
+        ).toEqual(["[PASSPORT_RU_1]", "[BANK_DETAILS_1]"]);
+    });
+
     it("wraps a marker exactly once", () => {
         const root = host("<span>Привет, [PERSON_1]!</span>");
         const marks = root.querySelectorAll("mark.docx-marker");

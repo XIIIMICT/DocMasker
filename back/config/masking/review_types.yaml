@@ -1,0 +1,10 @@
+schema_version: 1
+# UI defaults are separate from legacy API defaults (include_amounts).
+personal_types: [person, phone, email, link, address, snils, passport_ru, bank_details]
+formats:
+  docx:
+    supported: [person, phone, email, link, organization, address, amount, snils, passport_ru, bank_details]
+    default: [person, phone, email, link, organization, address, snils, passport_ru, bank_details]
+  xlsx:
+    supported: [person, phone, email, link, organization, address, amount, snils, passport_ru, bank_details]
+    default: [person, phone, email, link, organization, address, snils, passport_ru, bank_details]
