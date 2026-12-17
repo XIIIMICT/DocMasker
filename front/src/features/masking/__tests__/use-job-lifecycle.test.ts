@@ -386,6 +386,50 @@ describe("useJobLifecycle — reload-resume", () => {
         expect(window.sessionStorage.getItem(ACTIVE_JOB_KEY)).toBeNull();
     });
 
+    it("keeps polling and progress in the owning mode and stops a resumed job on cancellation", async () => {
+        mockJobStatus("running");
+        const { hook } = setup({ mode: "mask", accepted: ACCEPTED, reviewTxt: true });
+        await waitFor(() =>
+            expect(hook.result.current.drafts.state.jobProgress).toEqual({
+                phase: "detection",
+                progress: 0,
+            }),
+        );
+        const controller = hook.result.current.jobs.pollingController.current;
+        expect(controller).not.toBeNull();
+        act(() => hook.result.current.drafts.onModeChange("unmask"));
+        expect(hook.result.current.drafts.state.jobProgress).toBeNull();
+        expect(hook.result.current.jobs.pollingController.current).toBeNull();
+        act(() => hook.result.current.jobs.finish());
+        expect(window.sessionStorage.getItem(ACTIVE_JOB_KEY)).not.toBeNull();
+        act(() => hook.result.current.drafts.onModeChange("mask"));
+        mockCancel(204);
+        await act(async () => hook.result.current.jobs.onCancelJob());
+        expect(controller?.signal.aborted).toBe(true);
+        expect(hook.result.current.drafts.state.jobProgress).toBeNull();
+        expect(hook.result.current.drafts.state.error).toBe("Задание отменено.");
+        expect(window.sessionStorage.getItem(ACTIVE_JOB_KEY)).toBeNull();
+    });
+
+    it("ignores a foreign polling URL or mode in a persisted handle", () => {
+        let requests = 0;
+        globalThis.fetch = (async () => {
+            requests++;
+            return new Response(null, { status: 404 });
+        }) as unknown as typeof fetch;
+        for (const raw of [
+            { mode: "mask", accepted: { ...ACCEPTED, status_url: "https://example.test/invalid" } },
+            { mode: "mask", accepted: { ...ACCEPTED, result_url: "/api/unmask" } },
+            { mode: "unknown", accepted: ACCEPTED },
+            { mode: "unmask", accepted: ACCEPTED, reviewTxt: true },
+        ]) {
+            const { hook } = setup(undefined, JSON.stringify(raw));
+            expect(hook.result.current.drafts.state.activeJob).toBeNull();
+            hook.unmount();
+        }
+        expect(requests).toBe(0);
+    });
+
     it("ignores malformed sessionStorage payloads", () => {
         const { hook } = setup(undefined, "{ not json");
         expect(hook.result.current.drafts.state.activeJob).toBeNull();

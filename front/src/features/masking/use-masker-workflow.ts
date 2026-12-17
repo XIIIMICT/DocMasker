@@ -182,7 +182,10 @@ export function useMaskerWorkflow() {
     // keys tab / downloads stay disabled.
     const maskedNothing = error === null && stats !== null && stats.total === 0;
     const needsTextReview =
-        inMaskMode && !inFileMode && textBaseName !== null && !textReview?.confirmed;
+        inMaskMode &&
+        !inFileMode &&
+        textBaseName !== null &&
+        (!textReview?.confirmed || state.reviewDraft !== null);
     // The result tab holds the masked artifact once a run has produced one.
     const canDownloadResult =
         error === null &&
@@ -195,7 +198,7 @@ export function useMaskerWorkflow() {
         error === null &&
         (inFileMode ? restoredFile !== null && !state.restoredFileStale : restored.length > 0);
 
-    const editorVisible = format === "office" && !preview && !state.reviewOpen;
+    const editorVisible = format === "office" && !preview && !state.reviewDraft;
     useSyncedScroll(
         inputTextRef,
         resultTextRef,
@@ -281,7 +284,7 @@ export function useMaskerWorkflow() {
                 mask: {
                     ...mask,
                     ...outcome,
-                    reviewOpen: false,
+                    reviewDraft: null,
                     resultTab: "result",
                     textReview: { ...draft, confirmed: true },
                 },
@@ -407,6 +410,7 @@ export function useMaskerWorkflow() {
         inFileMode,
         busy,
         activeJob,
+        jobProgress: activeJob ? state.jobProgress : null,
         maskEnabled,
         textReview: busy || error || inFileMode ? null : textReview,
         needsTextReview,
@@ -427,7 +431,7 @@ export function useMaskerWorkflow() {
         textBaseName,
         textFile: state.textFile,
         keysFile: state.keysFile,
-        reviewOpen: state.reviewOpen,
+        reviewDraft: state.reviewDraft,
         onDemaskKeysChange,
         onTextChange,
         onMaskFileActionPress,

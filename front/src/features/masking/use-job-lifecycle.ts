@@ -5,7 +5,14 @@ import { useEffect, useRef, type Dispatch, type SetStateAction } from "react";
 import type { JobSession } from "@/features/masking/mask-requests";
 import { restoreReviewInput, textMaskResult } from "@/features/masking/text-review";
 import type { ModeState, StateByMode } from "@/features/masking/types";
-import { ACTIVE_JOB_KEY, cancelJob, type JobAccepted, waitForJob } from "@/shared/api/jobs";
+import {
+    ACTIVE_JOB_KEY,
+    cancelJob,
+    type JobAccepted,
+    type JobStatus,
+    JobFailedError,
+    waitForJob,
+} from "@/shared/api/jobs";
 import type { MaskResponse } from "@/shared/api/mask";
 import { statsFromAggregate } from "@/shared/mask-stats";
 import type { AppMode } from "@/shared/ui/brand";
@@ -38,12 +45,25 @@ export function useJobLifecycle({
     update,
     setStateByMode,
 }: JobLifecycleInput): JobLifecycle {
-    const pollingController = useRef<AbortController | null>(null);
+    const maskPolling = useRef<AbortController | null>(null);
+    const unmaskPolling = useRef<AbortController | null>(null);
+    const pollingController = mode === "mask" ? maskPolling : unmaskPolling;
+
+    function reportProgress(jobMode: AppMode, status: JobStatus) {
+        setStateByMode((current) => {
+            const slice = current[jobMode];
+            if (!slice.activeJob || slice.activeJob.job_id !== status.job_id) return current;
+            const { phase, progress } = status;
+            if (slice.jobProgress?.phase === phase && slice.jobProgress.progress === progress)
+                return current;
+            return { ...current, [jobMode]: { ...slice, jobProgress: { phase, progress } } };
+        });
+    }
 
     /** Remember the active job so Cancel and reload-resume can find it. */
     async function trackAccepted(response: Response): Promise<JobAccepted> {
         const accepted = (await response.json()) as JobAccepted;
-        update({ activeJob: accepted });
+        update({ activeJob: accepted, jobProgress: null });
         try {
             window.sessionStorage.setItem(
                 ACTIVE_JOB_KEY,
@@ -61,12 +81,8 @@ export function useJobLifecycle({
 
     /** Drop the active job after a terminal state or explicit dismissal. */
     function endJob() {
-        update({ activeJob: null });
-        try {
-            window.sessionStorage.removeItem(ACTIVE_JOB_KEY);
-        } catch {
-            /* ignore */
-        }
+        update({ activeJob: null, jobProgress: null });
+        clearStoredJob(mode);
     }
 
     /** Release polling state after any run (success, failure or cancellation). */
@@ -98,20 +114,10 @@ export function useJobLifecycle({
         update({ error: "Не удалось подтвердить отмену задания. Повторите попытку." });
     }
 
-    // Resume an active job after a reload in the same tab (§3.11). Only the
-    // opaque job id lives in sessionStorage — never input documents, keys or
-    // PII. A 404/expired/failed/cancelled job is handled by waitForJob.
-    // The stored mode is the mode the operation started in, so the result is
-    // restored into that draft even if the user has switched tabs meanwhile.
+    // Never follow a URL supplied by browser storage. Only the authenticated
+    // job result can restore a review, and it belongs to its original mode.
     useEffect(() => {
-        type StoredJob = { mode: AppMode; accepted: JobAccepted; reviewTxt?: boolean };
-        let stored: StoredJob | null = null;
-        try {
-            const raw = window.sessionStorage.getItem(ACTIVE_JOB_KEY);
-            if (raw) stored = JSON.parse(raw) as StoredJob;
-        } catch {
-            /* ignore malformed/private-mode storage */
-        }
+        const stored = readStoredJob();
         if (!stored) return;
         const { mode: jobMode, accepted, reviewTxt: resumeTxt } = stored;
         setStateByMode((current) => ({
@@ -119,8 +125,11 @@ export function useJobLifecycle({
             [jobMode]: { ...current[jobMode], activeJob: accepted, busy: true },
         }));
         const controller = new AbortController();
-        void waitForJob(accepted, controller.signal)
+        const owner = jobMode === "mask" ? maskPolling : unmaskPolling;
+        owner.current = controller;
+        void waitForJob(accepted, controller.signal, (status) => reportProgress(jobMode, status))
             .then(async (result) => {
+                if (controller.signal.aborted) return;
                 // File jobs return a ZIP without result.json; resume can only
                 // repopulate text results — clear the active job and let the
                 // user download from the result URL if they need the file.
@@ -131,18 +140,17 @@ export function useJobLifecycle({
                         [jobMode]: {
                             ...current[jobMode],
                             activeJob: null,
+                            jobProgress: null,
                             busy: false,
                             error: "Задание завершено. Повторите операцию, чтобы скачать файл.",
                         },
                     }));
-                    try {
-                        window.sessionStorage.removeItem(ACTIVE_JOB_KEY);
-                    } catch {
-                        /* ignore */
-                    }
+                    clearStoredJob(jobMode);
                     return;
                 }
-                const payload = JSON.parse(await jsonEntry.text()) as {
+                const json = await jsonEntry.text();
+                if (controller.signal.aborted) return;
+                const payload = JSON.parse(json) as {
                     text?: string;
                     keys?: string;
                     stats?: MaskResponse["stats"];
@@ -152,7 +160,12 @@ export function useJobLifecycle({
                 // The original file name was deliberately never persisted.
                 const resumedTxt = jobMode === "mask" && resumeTxt ? resumeTextFile(payload) : null;
                 setStateByMode((current) => {
-                    const slice = { ...current[jobMode], activeJob: null, busy: false };
+                    const slice = {
+                        ...current[jobMode],
+                        activeJob: null,
+                        busy: false,
+                        jobProgress: null,
+                    };
                     if (resumedTxt) return { ...current, mask: { ...slice, ...resumedTxt } };
                     if (jobMode === "mask" && payload.stats !== undefined) {
                         return {
@@ -167,47 +180,54 @@ export function useJobLifecycle({
                     }
                     return { ...current, [jobMode]: { ...slice, restored: payload.text ?? "" } };
                 });
-                try {
-                    window.sessionStorage.removeItem(ACTIVE_JOB_KEY);
-                } catch {
-                    /* ignore */
-                }
+                clearStoredJob(jobMode);
             })
             .catch((error: unknown) => {
+                if (controller.signal.aborted) return;
                 setStateByMode((current) => ({
                     ...current,
                     [jobMode]: {
                         ...current[jobMode],
                         activeJob: null,
+                        jobProgress: null,
                         busy: false,
                         error:
-                            error instanceof Error
+                            error instanceof JobFailedError
                                 ? error.message
-                                : "Не удалось обработать задание.",
+                                : resumeTxt
+                                  ? "Не удалось восстановить проверку TXT."
+                                  : "Не удалось обработать задание.",
                     },
                 }));
-                try {
-                    window.sessionStorage.removeItem(ACTIVE_JOB_KEY);
-                } catch {
-                    /* ignore */
-                }
+                clearStoredJob(jobMode);
             });
-        return () => controller.abort();
+        return () => {
+            controller.abort();
+            if (owner.current === controller) owner.current = null;
+        };
     }, [setStateByMode]);
 
     // A page unmount cannot wait for a running job. Stop local polling (and
     // any in-flight unpack/checks) without cancelling the server job: only a
-    // confirmed DELETE does that. The resume effect owns its own controller.
+    // confirmed DELETE does that. Each mode owns an independent controller.
     useEffect(
         () => () => {
-            const controller = pollingController.current;
-            pollingController.current = null;
-            controller?.abort();
+            for (const owner of [maskPolling, unmaskPolling]) {
+                owner.current?.abort();
+                owner.current = null;
+            }
         },
         [],
     );
 
-    return { trackAccepted, endJob, finish, pollingController, onCancelJob };
+    return {
+        trackAccepted,
+        endJob,
+        finish,
+        pollingController,
+        onCancelJob,
+        onStatus: (status) => reportProgress(mode, status),
+    };
 }
 
 function resumeTextFile(payload: Partial<MaskResponse>) {
@@ -216,4 +236,32 @@ function resumeTextFile(payload: Partial<MaskResponse>) {
         throw new Error("Не удалось восстановить проверку TXT.");
     const input = restoreReviewInput(text, keys);
     return { input, textBaseName: "текст", ...textMaskResult(input, { text, keys, stats }, true) };
+}
+
+type StoredJob = { mode: AppMode; accepted: JobAccepted; reviewTxt?: boolean };
+
+function readStoredJob(): StoredJob | null {
+    try {
+        const raw = window.sessionStorage.getItem(ACTIVE_JOB_KEY);
+        if (!raw) return null;
+        const { mode, accepted, reviewTxt } = JSON.parse(raw) as StoredJob;
+        if (mode !== "mask" && mode !== "unmask") return null;
+        if (reviewTxt !== undefined && (reviewTxt !== true || mode !== "mask")) return null;
+        const id = accepted?.job_id;
+        if (typeof id !== "string" || !/^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(id))
+            return null;
+        const path = "/api/jobs/" + id;
+        if (accepted.status_url !== path || accepted.result_url !== path + "/result") return null;
+        return { mode, accepted, ...(reviewTxt ? { reviewTxt: true } : {}) };
+    } catch {
+        return null;
+    }
+}
+
+function clearStoredJob(mode: AppMode) {
+    try {
+        if (readStoredJob()?.mode === mode) window.sessionStorage.removeItem(ACTIVE_JOB_KEY);
+    } catch {
+        /* Private browsing can block storage independently of job polling. */
+    }
 }

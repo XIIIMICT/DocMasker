@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 
 import { ACCEPT_BY_FORMAT, RECOVERY_ACCEPT } from "@/features/masking/document-formats";
 import { FormatEntry, FormatMenu } from "@/features/masking/format-menu";
+import { JobProgress } from "@/features/masking/job-progress";
 import { TextFileReview } from "@/features/masking/text-file-review";
 import { useMaskerWorkflow } from "@/features/masking/use-masker-workflow";
 import { ProfileModal } from "@/features/profile/profile-modal";
@@ -30,10 +31,10 @@ export function MaskerPage({
     const reviewTrigger = useRef<HTMLButtonElement>(null);
     const returnToReviewTrigger = useRef(false);
     const reviewing =
-        !!w.textReview && w.reviewOpen && w.inMaskMode && w.format === "office" && !w.preview;
+        !!w.textReview && !!w.reviewDraft && w.inMaskMode && w.format === "office" && !w.preview;
     function closeReview() {
         returnToReviewTrigger.current = true;
-        w.update({ reviewOpen: false });
+        w.update({ reviewDraft: null });
     }
     useEffect(() => {
         if (reviewing || !returnToReviewTrigger.current) return;
@@ -90,6 +91,7 @@ export function MaskerPage({
             />
 
             <main className="masker-body">
+                {w.jobProgress ? <JobProgress status={w.jobProgress} /> : null}
                 {w.format !== "office" || w.preview ? (
                     <FormatEntry
                         format={w.format}
@@ -103,11 +105,12 @@ export function MaskerPage({
                             else w.selectFormat("office");
                         }}
                     />
-                ) : reviewing && w.textReview ? (
+                ) : reviewing && w.reviewDraft ? (
                     <TextFileReview
                         input={w.input}
                         fileName={w.textBaseName === null ? null : w.textBaseName + ".txt"}
-                        review={w.textReview}
+                        draft={w.reviewDraft}
+                        onDraftChange={(reviewDraft) => w.update({ reviewDraft })}
                         onApply={w.applyTextReview}
                         onClose={closeReview}
                     />
@@ -123,7 +126,7 @@ export function MaskerPage({
                                             ref={reviewTrigger}
                                             size="sm"
                                             variant={w.needsTextReview ? "primary" : "secondary"}
-                                            onPress={() => w.update({ reviewOpen: true })}
+                                            onPress={() => w.update({ reviewDraft: w.textReview })}
                                         >
                                             {w.textBaseName !== null && w.textReview.confirmed
                                                 ? "Вернуться к рецензии"

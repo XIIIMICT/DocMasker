@@ -76,9 +76,9 @@ Ten spec files, **70 tests** at the current `--list` run: 8 in
 `auth.spec.ts` (Keycloak login and return, signed session, browser origin, job ownership, profile-only logout and theme settings),
 16 in `smoke.spec.ts` (page/mode/layout and text mask+unmask), 4 in
 `smoke-file.spec.ts` (DOCX masking, placeholder highlighting, unused keys,
-stats parity), 3 in `smoke-job.spec.ts` (job submission, active-job cancel,
+stats parity), 3 in `smoke-job.spec.ts` (job submission, progress, reload and cancellation,
 result manifest), 4 in `smoke-intake.spec.ts` (format routing, paired uploads, mobile layout),
-3 in `smoke-review.spec.ts` (TXT round-trip, keyboard cancellation, manual masking), 20 in `smoke-a11y.spec.ts` (6 support-link/motion/focus,
+3 in `smoke-review.spec.ts` (TXT round-trip, mode switch, keyboard cancellation, manual masking), 20 in `smoke-a11y.spec.ts` (6 support-link/motion/focus,
 11 axe scans, 3 keyboard/perceivability), 10 hover, 1 rerender, 1 health:
 `front/e2e/health.spec.ts`, `front/e2e/auth.spec.ts`, `front/e2e/smoke.spec.ts`,
 `front/e2e/smoke-file.spec.ts`, `front/e2e/smoke-job.spec.ts`,

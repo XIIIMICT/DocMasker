@@ -189,7 +189,10 @@ TypeScript indexing"). Durable coding rules:
    `endJob()` clears the id on a terminal state or dismissal.
 8. Job cancel/resume stores the opaque job handle, mode and optional TXT review flag in
    `sessionStorage["docmasker.activeJob"]`; `DELETE /api/jobs/{id}` cancels the
-   server job, an `AbortController` only stops polling. `cancelJob()` returns
+   server job. Each mode owns an `AbortController` for local polling, including
+   after reload. Only resume a handle with same-origin relative URLs matching
+   its UUID. Display the server phase and percentage only for the matching
+   job. Switching modes retains in-memory review decisions. `cancelJob()` returns
    `accepted` / `already_terminal` / `failed` and never treats a non-2xx or
    network error as confirmed; the UI only clears active state on accepted or
    terminal, and leaves polling running when cancellation could not be

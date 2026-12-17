@@ -872,6 +872,19 @@
     flex-wrap: wrap;
 }
 
+.job-progress {
+    display: flex;
+    gap: 0.75rem;
+    align-items: center;
+    flex-wrap: wrap;
+    background: var(--surface);
+    border-radius: var(--field-radius);
+    padding: 0.75rem 1rem;
+    font-size: 0.875rem;
+    font-variant-numeric: tabular-nums;
+}
+
+.job-progress progress,
 .text-review__summary progress {
     min-width: 5rem;
     height: 0.6rem;

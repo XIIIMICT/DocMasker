@@ -52,7 +52,7 @@ export function textMaskResult(input: string, response: MaskResponse, isTxt: boo
         stats: statsFromAggregate(response.stats),
         resultTab: "result",
         textReview,
-        reviewOpen: isTxt,
+        reviewDraft: isTxt ? textReview : null,
     };
 }
 

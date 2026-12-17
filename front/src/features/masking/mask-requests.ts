@@ -1,6 +1,6 @@
 import type { RefObject } from "react";
 
-import type { JobAccepted } from "@/shared/api/jobs";
+import type { JobAccepted, JobStatus } from "@/shared/api/jobs";
 import { waitForJob } from "@/shared/api/jobs";
 import type { MaskResponse, UnmaskResponse } from "@/shared/api/mask";
 import {
@@ -20,6 +20,7 @@ import {
 export interface JobSession {
     trackAccepted(response: Response): Promise<JobAccepted>;
     endJob(): void;
+    onStatus?: (status: JobStatus) => void;
     pollingController: RefObject<AbortController | null>;
 }
 
@@ -78,7 +79,7 @@ export async function resolveMaskResponse(
     const accepted = await jobs.trackAccepted(response);
     const controller = new AbortController();
     jobs.pollingController.current = controller;
-    const data = await jobToMaskResponse(accepted, controller.signal);
+    const data = await jobToMaskResponse(accepted, controller.signal, jobs.onStatus);
     jobs.endJob();
     return data;
 }
@@ -92,7 +93,7 @@ export async function resolveMaskBundle(
     const accepted = await jobs.trackAccepted(response);
     const controller = new AbortController();
     jobs.pollingController.current = controller;
-    const jobResult = await waitForJob(accepted, controller.signal);
+    const jobResult = await waitForJob(accepted, controller.signal, jobs.onStatus);
     jobs.endJob();
     return jobBundle(jobResult);
 }
@@ -106,7 +107,7 @@ export async function resolveUnmaskResponse(
     const accepted = await jobs.trackAccepted(response);
     const controller = new AbortController();
     jobs.pollingController.current = controller;
-    const data = await jobToUnmaskResponse(accepted, controller.signal);
+    const data = await jobToUnmaskResponse(accepted, controller.signal, jobs.onStatus);
     jobs.endJob();
     return data;
 }
@@ -120,7 +121,7 @@ export async function resolveRestoreBundle(
     const accepted = await jobs.trackAccepted(response);
     const controller = new AbortController();
     jobs.pollingController.current = controller;
-    const bundle = await jobRestoreBundle(accepted, controller.signal);
+    const bundle = await jobRestoreBundle(accepted, controller.signal, jobs.onStatus);
     jobs.endJob();
     return bundle;
 }

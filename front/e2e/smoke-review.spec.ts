@@ -2,7 +2,7 @@ import { readFile } from "node:fs/promises";
 
 import { expect, test, type Page } from "@playwright/test";
 
-import { MASK_DATA } from "./_helpers";
+import { MASK_DATA, switchMode } from "./_helpers";
 import { expectNoWcagViolations } from "./helpers/a11y";
 
 const reviewName = "Проверить замены";
@@ -55,6 +55,10 @@ test("TXT требует решения по всем заменам, испра
     await expect(button(page, "Подтвердить документ")).toBeDisabled();
     await expectNoWcagViolations(page, "TXT review");
     await button(page, "Принять").click();
+    await expect(dialog.getByRole("status")).toHaveText("Осталось проверить 1 из 3");
+    await switchMode(page, "Демаскировка");
+    await expect(dialog).toHaveCount(0);
+    await switchMode(page, "Маскировка");
     await expect(dialog.getByRole("status")).toHaveText("Осталось проверить 1 из 3");
     await button(page, "Отклонить").click();
     await dialog.getByRole("searchbox").fill("A+B");

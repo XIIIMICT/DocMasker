@@ -109,7 +109,14 @@ test("активное задание показывает «Отменить о
     const cancel = page.getByRole("button", { name: "Отменить операцию" });
     await expect(cancel).toBeVisible({ timeout: 15000 });
     await expect(page.getByRole("button", { name: "Выбрать файл" })).toHaveCount(0);
+    const progress = page.getByRole("progressbar", { name: "Обработка задания" });
+    await expect(progress).toHaveAttribute("value", "30");
+    await expect(page.getByRole("status")).toContainText("Поиск совпадений");
+    await page.reload();
+    await expect(progress).toHaveAttribute("value", "30");
+    await expect(cancel).toBeVisible();
     await cancel.click();
+    await expect(progress).toHaveCount(0);
     await expect(cancel).toHaveCount(0);
     expect(cancelled).toBe(true);
 });

@@ -6,7 +6,7 @@
  * during the stage-5 frontend decomposition.
  */
 
-import type { JobAccepted } from "@/shared/api/jobs";
+import type { JobAccepted, JobStatus } from "@/shared/api/jobs";
 import type { MaskStats } from "@/shared/mask-stats";
 import type { AppMode } from "@/shared/ui/brand";
 
@@ -43,7 +43,7 @@ export interface ModeState {
     textBaseName: string | null;
     textFile: FileInfo | null;
     keysFile: FileInfo | null;
-    reviewOpen: boolean;
+    reviewDraft: TextReview | null;
     // Masking result.
     result: string;
     keys: string;
@@ -69,6 +69,7 @@ export interface ModeState {
     error: string | null;
     // The 202 body of the job currently being polled (for Cancel / resume).
     activeJob: JobAccepted | null;
+    jobProgress: Pick<JobStatus, "phase" | "progress"> | null;
 }
 
 export function emptyModeState(): ModeState {
@@ -78,7 +79,7 @@ export function emptyModeState(): ModeState {
         textBaseName: null,
         textFile: null,
         keysFile: null,
-        reviewOpen: false,
+        reviewDraft: null,
         result: "",
         keys: "",
         stats: null,
@@ -96,6 +97,7 @@ export function emptyModeState(): ModeState {
         dragging: false,
         error: null,
         activeJob: null,
+        jobProgress: null,
     };
 }
 

@@ -20,7 +20,8 @@ import {
 
 interface ReviewProps {
     input: string;
-    review: TextReview;
+    draft: TextReview;
+    onDraftChange: (draft: TextReview) => void;
     onApply: (draft: TextReview) => boolean;
 }
 
@@ -29,7 +30,8 @@ const labelTitles = new Map(LABEL_CATALOGUE.map(({ id, title }) => [id, title]))
 /** Decisions remain a private draft until the entire result and its keys can be replaced together. */
 export function TextFileReview({
     input,
-    review,
+    draft,
+    onDraftChange,
     onApply,
     onClose,
     fileName,
@@ -39,7 +41,6 @@ export function TextFileReview({
     useEffect(() => {
         heading.current?.focus();
     }, []);
-    const [draft, setDraft] = useState(review);
     const [active, setActive] = useState<string | null>(null);
     const [query, setQuery] = useState("");
     const [selection, setSelection] = useState<TextRange | null>(null);
@@ -69,7 +70,7 @@ export function TextFileReview({
     const rejected = decisions.size - accepted;
 
     function change(next: TextReview, id: string | null = null) {
-        setDraft(next);
+        onDraftChange(next);
         setActive(id);
         setLabel(null);
         setNotice("");
