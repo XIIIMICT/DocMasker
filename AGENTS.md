@@ -51,9 +51,12 @@ The browser only calls its own origin; Next proxies `/api/*` server-side.
   `back/config/masking/exceptions.yaml` is gitignored and mounted read-only.
   Never commit real PII or credentials; CI uses `exceptions.example.yaml`.
 - **Git:** check `git status` and branch before any operation; never discard
-  foreign or untracked work. No commit/push without explicit maintainer
-  instruction. Conventional `type(scope)` + Why/What/Verified body; task branch
-  per phase from `dev`, `git merge --no-ff`, no squash. `main`/`dev`/`feature/*`.
+  foreign or untracked work. The maintainer authorizes commits as needed on
+  task-specific `feature/*` branches created from `dev`, without per-commit
+  approval. This does not authorize push, publication or merging into `dev` or
+  `main`. Use a separate branch per direction/phase, conventional
+  `type(scope)` + Why/What/Verified body, `git merge --no-ff`, and no squash.
+  Branches are `main`/`dev`/`feature/*`.
 - **Seed opt-ins:** `ALLOW_SEED=1` is mandatory for any Docker seed, plus the
   preflight's `ALLOW_LOCAL_DB=1` for local targets. `ALLOW_SEED_RESET=1` and
   `SEED_BACKUP_VERIFIED=1` gate the separate destructive recipe only. Keep all

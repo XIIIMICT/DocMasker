@@ -209,11 +209,8 @@ passes, not target-hardware gates. Remaining, all OPEN in
 ## Process
 
 - Stack order: `just db-stand` → `just seed` → `just dev` / `just prod`.
-- One task branch per phase from current `dev`; `git merge --no-ff`, no squash;
-  `dev` → `main` only squash after release approval.
-- Before merge: `just lint`, `just typecheck`, `just test`, e2e, diff review,
-  no secrets/debug artifacts. No commit/push without explicit instruction;
-  never discard foreign or untracked work.
+- Follow the task-branch commit policy and merge checklist in
+  [Workflow](docs/WORKFLOW.md#branching-and-commits-git-flow-lite).
 - Ambiguous product/config/process decisions → ask the maintainer.
 - Docs are durable, not a changelog: state how things are now; dates and
   "removed on …" belong in commit messages (`docs/WORKFLOW.md`).

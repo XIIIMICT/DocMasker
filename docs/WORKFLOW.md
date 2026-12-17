@@ -73,7 +73,7 @@ local/disposable stands); every seed additionally needs the host-side
 ### Front
 
 - `oxlint --fix`, `oxfmt` (oxc formatter), `bun check` (Bun's built-in type checker — needs **bun ≥ 1.4.3**).
-- **Attention:** `bun format` (oxfmt) may rewrite line breaks in untouched files. After format, check `git status`/`git diff`; restore foreign files with `git checkout -- <file>`.
+- **Attention:** `bun format` (oxfmt) may rewrite line breaks in untouched files. Review `git status` and `git diff` and preserve unrelated edits.
 - Unit tests — `bun test` with happy-dom (`front/src/test-setup.ts`, wired via `bunfig.toml`); they live in `__tests__` next to the code and run from `src` only.
 - `bun run --cwd front gen:labels` regenerates `src/shared/api/labels.generated.ts` from the backend's canonical `back/config/masking/labels.yaml`; CI verifies the committed file is fresh. Never edit it by hand.
 - `bun run --cwd front gen:openapi` regenerates `src/shared/api/generated/openapi.d.ts` from the in-process `app.openapi()` export (`uv run --directory back python -m src.openapi_export`); `--check` verifies freshness in CI. The pinned generator is dev-only and emits types, never a client SDK or runtime dependency. Never edit the generated file by hand.
@@ -126,20 +126,24 @@ multi-run entity collapses to one [LABEL].
 Verified: pytest test_docx.py, ruff, ty.
 ```
 
-The user commits themselves; **never commit or push without an explicit request.** Before any git operation check `git status` and the current branch — this repo can hold foreign edits; never discard untracked or foreign work.
+Check `git status --short --branch` before working with Git. Preserve unrelated
+and untracked work. The maintainer authorizes local commits on task-specific
+`feature/*` branches created from `dev` without per-commit approval. Commit
+each coherent increment as it becomes reviewable. Pushing, publishing and
+merging into `dev` or `main` require separate instructions.
 
 ### Branching and commits (git-flow-lite)
 
 ```
 main        ← prod. squash-merge from dev + release tag vX.Y.Z; human documentation is updated here
-dev         ← integration. squash-merge from feature/*; agent documentation is updated here
+dev         ← integration. merge feature/* with --no-ff and keep the individual commits
 feature/*   ← from dev: granular conventional commits (Why/What/Verified)
 ```
 
-1. **Branches** — short-lived, from `dev`: `fix/<short>`, `feat/<short>`, `docs/<short>` (ASCII, lowercase). One logical task per branch; start the next task only after the previous one is merged into `dev`.
+1. **Branches** — start one short-lived `feature/<short>` branch from `dev` for each direction or phase (ASCII, lowercase).
 2. **Commits** — conventional commits: `type(scope): short English summary`. Scope — module (`masking`, `docx`, `front`, `api`, `ci`, `docs`, …). Body — three sections, enough context for an agent without token bloat (header ≤ ~72 chars, body 3–10 lines).
 3. **task/feature → dev:** only after green checks and user confirmation; merge with **`git merge --no-ff <branch>`** — a regular merge commit that keeps the branch's granular history (no squash). After the merge, run the integration checks affected by the change on `dev`, then delete the local branch; never delete a remote branch without permission.
-4. **Agent documentation** (`AGENTS.md` + `docs/*`) is updated at this step — not earlier. Exception: landmines in `AGENTS.md` are written down immediately when discovered.
+4. **Agent documentation** travels with the change. Update the matching area guide and durable specification on the task branch.
 5. **dev → main:** squash-merge (release boundary, clean changelog), tag `vX.Y.Z`; human documentation is updated here. Release promotion requires explicit release approval.
 
 ### Merge checklist (into dev)
