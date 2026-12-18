@@ -42,6 +42,11 @@ export interface BodyMaskFileEndpointApiMaskFilePost {
      * DOCX file to mask
      */
     file: File | Blob;
+    /**
+     * Profile Snapshot
+     * JSON category snapshot validated for DOCX
+     */
+    profile_snapshot?: string | null;
 }
 
 /** Body_submit_job_api_jobs_post */
@@ -67,6 +72,11 @@ export interface BodySubmitJobApiJobsPost {
      * @default "mask_text"
      */
     kind?: "mask_text" | "mask_file" | "unmask_text" | "unmask_file";
+    /**
+     * Profile Snapshot
+     * JSON category snapshot for mask operations only
+     */
+    profile_snapshot?: string | null;
     /**
      * Text
      * Text to mask/restore
@@ -202,6 +212,8 @@ export interface LabelsResponse {
  * Incoming text to mask.
  */
 export interface MaskRequest {
+    /** Validated category selection for text or TXT. */
+    profile_snapshot?: ProfileSnapshot | null;
     /**
      * Text
      * Source text to mask sensitive information in.
@@ -224,6 +236,8 @@ export interface MaskResponse {
      * Demasking keys as YAML (empty when nothing was masked).
      */
     keys: string;
+    /** Explicit selection for this analysis, including after a job is resumed. */
+    profile_snapshot?: ProfileSnapshot | null;
     /** Aggregate counts per label — the client never receives raw entity values. */
     stats: MaskStats;
     /** Text */
@@ -266,6 +280,42 @@ export interface NotReadyResponse {
     status: "not_ready";
 }
 
+/** ProfileSnapshot */
+export interface ProfileSnapshot {
+    /**
+     * Attribute Ids
+     * @maxItems 32
+     * @minItems 1
+     */
+    attribute_ids: string[];
+    /**
+     * Engine Version
+     * @maxLength 128
+     */
+    engine_version: string;
+    /** Format */
+    format: "text" | "docx" | "xlsx" | "pdf";
+    /**
+     * Profile Id
+     * @pattern ^(ai|external|public|custom-[0-9a-f-]{36})$
+     */
+    profile_id: string;
+    /**
+     * Profile Version
+     * @min 1
+     */
+    profile_version: number;
+    /** Registry Version */
+    registry_version: number;
+    /** Schema Version */
+    schema_version: number;
+    /**
+     * Snapshot Id
+     * @pattern ^[a-f0-9]{64}$
+     */
+    snapshot_id: string;
+}
+
 /**
  * ReadyResponse
  * Readiness body when PostgreSQL is reachable.
@@ -292,7 +342,7 @@ export interface SnapshotRequest {
      */
     attribute_ids: string[];
     /** Format */
-    format: "docx" | "xlsx" | "pdf";
+    format: "text" | "docx" | "xlsx" | "pdf";
     /**
      * Profile Id
      * @pattern ^(ai|external|public|custom-[0-9a-f-]{36})$

@@ -65,6 +65,7 @@ or axe dependency). See `front/AGENTS.md` for stack/command details.
 | Accessibility | `shared/ui/__tests__/pane-accessibility.test.tsx`, `brand-accessibility.test.tsx` | accessible names for text areas, file actions, tabs and downloads; `aria-describedby` for invalid keys and result errors; tab/menu keyboard operation; focus return after Escape |
 | Dropdown | `shared/ui/__tests__/hover-dropdown.test.ts` | geometry check, capture-phase scroll listener and disposer |
 | Document viewer | `shared/ui/__tests__/docx-viewer.test.ts`, `docx-viewer-lifecycle.test.tsx`, `docx-viewer-scheduling.test.ts` | marker highlighting, stale generation/render guards, debounce; injectable `DocxViewer.renderDocument` seam leaves the lazy default unchanged |
+| Masking selection | `features/masking-profiles/model.test.ts`, `storage-scope.test.ts`, `e2e/smoke-profiles.spec.ts` | Explicit categories, scoped browser templates, cancellation, reanalysis, DOCX and reload from a real worker result |
 | Header / profile | `support-button.test.ts`; `e2e/auth.spec.ts` | mailto parsing, profile identity, theme persistence across tabs and sign-ins, confirmation and cancellation of logout |
 | Text review | `text-review.test.ts`, `corrections.test.ts`, `use-masker-workflow-downloads.test.ts` | Exact ranges, repeats, compound markers, CRLF and Unicode, gated TXT download, edit and recovery parity |
 | Masking workflow | `features/masking/__tests__/use-mode-drafts.test.ts`, `use-masker-workflow-downloads.test.ts`, `use-job-lifecycle.test.ts`, `use-file-input.test.ts`, `result-download.test.ts`, `mask-requests.test.ts`, `keys-parse.test.ts`, `demask-guard.test.ts` | per-mode drafts, downloads, job lifecycle/cancellation, file input, request guards, YAML key parsing |
@@ -72,17 +73,19 @@ or axe dependency). See `front/AGENTS.md` for stack/command details.
 
 ### Browser smoke (Playwright, project `smoke`, needs the app and local Keycloak)
 
-Ten spec files, **70 tests** at the current `--list` run: 8 in
+The current `--list` run has **74 tests in eleven specs**, with 8 in
 `auth.spec.ts` (Keycloak login and return, signed session, browser origin, job ownership, profile-only logout and theme settings),
 16 in `smoke.spec.ts` (page/mode/layout and text mask+unmask), 4 in
 `smoke-file.spec.ts` (DOCX masking, placeholder highlighting, unused keys,
 stats parity), 3 in `smoke-job.spec.ts` (job submission, progress, reload and cancellation,
 result manifest), 4 in `smoke-intake.spec.ts` (format routing, paired uploads, mobile layout),
-3 in `smoke-review.spec.ts` (TXT round-trip, mode switch, keyboard cancellation, manual masking), 20 in `smoke-a11y.spec.ts` (6 support-link/motion/focus,
+3 in `smoke-review.spec.ts` (TXT round-trip, mode switch, keyboard cancellation, manual masking),
+4 in `smoke-profiles.spec.ts` (preset results, custom TXT selection, Word handoff and worker reload), 20 in `smoke-a11y.spec.ts` (6 support-link/motion/focus,
 11 axe scans, 3 keyboard/perceivability), 10 hover, 1 rerender, 1 health:
 `front/e2e/health.spec.ts`, `front/e2e/auth.spec.ts`, `front/e2e/smoke.spec.ts`,
 `front/e2e/smoke-file.spec.ts`, `front/e2e/smoke-job.spec.ts`,
 `front/e2e/smoke-intake.spec.ts`, `front/e2e/smoke-review.spec.ts`,
+`front/e2e/smoke-profiles.spec.ts`,
 `front/e2e/smoke-a11y.spec.ts`, `front/e2e/rerender-smoke.spec.ts`,
 `front/e2e/hover-smoke.spec.ts`. The split moved whole `test(...)` blocks with
 no assertion changes; shared constants (`MASK_DATA`, `DEMASK_DATA`, both DOCX
@@ -95,9 +98,9 @@ helper used only by the a11y spec (`focusByKeyboard`) stays local to it.
 `*-probe*` and `probe/` files are excluded. CI's `production` job first runs
 `bunx --no-install playwright test --project=smoke --list` and passes the
 listing to `bun e2e/check-smoke-discovery.mjs smoke-tests.txt`. That guard
-requires all ten exact spec basenames, at least 8 tests in the auth spec,
+requires all eleven exact spec basenames, at least 8 tests in the auth spec,
 16 in the main spec, 4 in the file spec, 3 in the job spec, 4 in intake, 3 in review,
-20 in the a11y spec and 70 in the
+4 in masking profiles, 20 in the a11y spec and 74 in the
 project — the per-spec floors preserve the old 43-test main-suite coverage
 (16+4+3+20) individually and require the eight authentication checks, so a broken
 `testMatch` or a rename cannot silently drop a suite (`.github/workflows/ci.yaml`, mirrored by
@@ -112,7 +115,7 @@ bun e2e/check-smoke-discovery.mjs smoke-tests.txt
 Historical negative proofs (recorded before the split, in **copies** of the
 listing — no committed spec was touched) renamed or removed the
 `smoke.spec.ts` entries and the guard exited 1. The current guard checks all
-ten basenames plus the 8/16/4/3/4/3/20 per-spec floors and the 70-total floor,
+eleven basenames plus the 8/16/4/3/4/3/4/20 per-spec floors and the 74-test floor,
 so the same rename/removal drill still fails. Before Playwright starts, its
 `globalSetup` performs a real Keycloak login and writes a synthetic session to
 the ignored `front/.auth/smoke.json`. The auth spec signs in a second user,

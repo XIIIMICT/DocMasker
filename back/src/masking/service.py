@@ -27,6 +27,7 @@ from .mapping import (
     placeholders_from_document,
     validate_keys_yaml,
 )
+from .review_types import scoped_masker
 from .rule_based import Entity, RuleBasedMasker, get_masker
 from .schemas import MaskedEntity, MaskRequest, MaskStats, UnmaskRequest
 
@@ -168,7 +169,8 @@ def mask_with(masker: RuleBasedMasker, text: str) -> tuple[str, list[MaskedEntit
 
 def mask_document(request: MaskRequest) -> tuple[str, list[MaskedEntity], MaskKeys]:
     """Run the full pipeline for a `/api/mask` request (one configuration)."""
-    return mask_with(get_masker(), request.text)
+    selected = request.profile_snapshot.attribute_ids if request.profile_snapshot else None
+    return mask_with(scoped_masker(get_masker(), selected), request.text)
 
 
 def unmask_document(request: UnmaskRequest) -> str:

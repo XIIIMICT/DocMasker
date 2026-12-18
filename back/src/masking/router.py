@@ -31,7 +31,9 @@ from .file_result_cache import (
 )
 from .mapping import KeysValidationError, MaskKeys, placeholders_from_document, validate_keys_yaml
 from .ooxml.manifest import build_mask_manifest, build_unmask_manifest
+from .profiles import requested_snapshot
 from .profiles import router as profiles_router
+from .review_types import scoped_masker
 from .rule_based import get_masker
 from .schemas import (
     LabelsResponse,
@@ -45,6 +47,8 @@ from .service import mask_document, mask_stats, unmask_document
 
 if TYPE_CHECKING:
     from src.jobs.models import JobKind
+
+    from .profile_types import ProfileSnapshot
 
 router = APIRouter(tags=["masking"])
 router.include_router(profiles_router)
@@ -83,6 +87,7 @@ async def _admit_file(
     keys_bytes: bytes | None,
     filename: str | None,
     owner_sub: str,
+    selection: ProfileSnapshot | None = None,
 ) -> bytes | JSONResponse:
     """
     Stream, validate and route one DOCX upload (P1.1).
@@ -124,6 +129,7 @@ async def _admit_file(
                     keys_bytes=keys_bytes,
                     filename=filename or file.filename,
                     owner_sub=owner_sub,
+                    selection=selection,
                 )
             except JobQueueFullError as error:
                 raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(error)) from error
@@ -160,11 +166,26 @@ def _manifest_ctx() -> tuple[int, str, int]:
     )
 
 
-def _cache_key(kind: str, *, input_bytes: bytes, keys_bytes: bytes | None, filename: str, owner_sub: str) -> str:
+def _cache_key(
+    kind: str,
+    *,
+    input_bytes: bytes,
+    keys_bytes: bytes | None,
+    filename: str,
+    owner_sub: str,
+    selection: ProfileSnapshot | None = None,
+) -> str:
     """Versioned HMAC key for a fully validated synchronous operation."""
     return build_cache_key(
         get_settings(),
-        fingerprint_for(kind, input_bytes=input_bytes, keys_bytes=keys_bytes, filename=filename, owner_sub=owner_sub),
+        fingerprint_for(
+            kind,
+            input_bytes=input_bytes,
+            keys_bytes=keys_bytes,
+            filename=filename,
+            owner_sub=owner_sub,
+            snapshot_id=selection.snapshot_id if selection else None,
+        ),
     )
 
 
@@ -219,6 +240,7 @@ async def _job_overflow_async(
     keys_bytes: bytes | None,
     filename: str,
     owner_sub: str,
+    selection: ProfileSnapshot | None = None,
 ) -> JSONResponse:
     """Enqueue off the event loop (DB + staged artifact writes)."""
     try:
@@ -229,6 +251,7 @@ async def _job_overflow_async(
             keys_bytes=keys_bytes,
             filename=filename,
             owner_sub=owner_sub,
+            selection=selection,
         )
     except JobQueueFullError as error:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(error)) from error
@@ -296,6 +319,7 @@ def _busy() -> HTTPException:
 @router.post(
     "/mask",
     response_model=MaskResponse,
+    response_model_exclude_none=True,
     responses={
         200: {"description": "Masked text, aggregate stats and demasking keys (YAML)."},
         202: {"model": JobAccepted, "description": "Oversized input accepted as a durable job."},
@@ -315,6 +339,7 @@ async def mask_text_endpoint(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"Текст больше допустимого ({limit} символов).",
         )
+    selection = await run_blocking(requested_snapshot, request.profile_snapshot, "text")
     input_bytes = request.text.encode("utf-8")
     if needs_job(text=request.text):
         return await _job_overflow_async(
@@ -323,8 +348,11 @@ async def mask_text_endpoint(
             keys_bytes=None,
             filename="",
             owner_sub=identity.sub,
+            selection=selection,
         )
-    key = _cache_key("mask_text", input_bytes=input_bytes, keys_bytes=None, filename="", owner_sub=identity.sub)
+    key = _cache_key(
+        "mask_text", input_bytes=input_bytes, keys_bytes=None, filename="", owner_sub=identity.sub, selection=selection
+    )
     cached = await _cache_get_async(key)
     if cached is not None:
         try:
@@ -335,8 +363,8 @@ async def mask_text_endpoint(
         masked, entities, keys = await run_cpu(mask_document, request)
     except ExecutorBusyError as error:
         raise _busy() from error
-    response = MaskResponse(text=masked, stats=mask_stats(entities), keys=keys.to_yaml())
-    await _cache_put_async(key, response.model_dump_json().encode("utf-8"))
+    response = MaskResponse(text=masked, stats=mask_stats(entities), keys=keys.to_yaml(), profile_snapshot=selection)
+    await _cache_put_async(key, response.model_dump_json(exclude_none=True).encode("utf-8"))
     return response
 
 
@@ -352,6 +380,7 @@ async def mask_text_endpoint(
 async def mask_file_endpoint(
     file: Annotated[UploadFile, File(description="DOCX file to mask")],
     identity: Annotated[UserIdentity, Depends(require_authenticated_user)],
+    profile_snapshot: Annotated[str | None, Form(description="JSON category snapshot validated for DOCX")] = None,
 ) -> Response:
     """Upload a .docx, mask PII in place (formatting preserved), return a ZIP of result + keys."""
     if not file.filename or not file.filename.lower().endswith(".docx"):
@@ -360,15 +389,23 @@ async def mask_file_endpoint(
             detail="Файл должен иметь расширение .docx.",
         )
 
+    selection = await run_blocking(requested_snapshot, profile_snapshot, "docx")
     admitted = await _admit_file(
-        file, kind="mask_file", keys_bytes=None, filename=file.filename, owner_sub=identity.sub
+        file, kind="mask_file", keys_bytes=None, filename=file.filename, owner_sub=identity.sub, selection=selection
     )
     if isinstance(admitted, JSONResponse):
         return admitted
     source = admitted
 
     # Validate the package BEFORE a cache lookup (a hit must not bypass validation).
-    key = _cache_key("mask_file", input_bytes=source, keys_bytes=None, filename=file.filename, owner_sub=identity.sub)
+    key = _cache_key(
+        "mask_file",
+        input_bytes=source,
+        keys_bytes=None,
+        filename=file.filename,
+        owner_sub=identity.sub,
+        selection=selection,
+    )
     cached = await _cache_get_async(key)
     if cached is not None:
         unpacked = _unpack_file_result(cached)
@@ -378,7 +415,7 @@ async def mask_file_endpoint(
         await _invalidate_async(key)
 
     def _mask_file() -> tuple[bytes, list[MaskedEntity], MaskKeys, CoverageReport]:
-        return mask_docx_in_memory(source, get_masker())
+        return mask_docx_in_memory(source, scoped_masker(get_masker(), selection.attribute_ids if selection else None))
 
     try:
         masked_bytes, entities, keys, coverage = await run_cpu(_mask_file)

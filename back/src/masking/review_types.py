@@ -19,7 +19,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
 
 
-Format = Literal["docx", "xlsx"]
+Format = Literal["text", "docx", "xlsx"]
 SELECTION_VERSION = 1
 
 
@@ -68,7 +68,7 @@ def policy() -> ReviewPolicy:
         formats = raw["formats"]
         if not isinstance(formats, dict):
             raise TypeError  # noqa: TRY301 - configuration failure
-        for kind in ("docx", "xlsx"):
+        for kind in ("text", "docx", "xlsx"):
             entry = cast("FormatPolicy", formats[kind])
             for field in ("supported", "default"):
                 value = entry[field]
@@ -159,6 +159,7 @@ class SelectedReviewMasker(RuleBasedMasker):
         # neither shared configuration nor the original masker is mutated.
         self.__dict__.update(base.__dict__)
         self.labels = tuple(labels)
+        self.include_selected_amounts = "amount" in self.labels
 
 
 def scoped_masker(masker: RuleBasedMasker, labels: Sequence[str] | None) -> RuleBasedMasker:

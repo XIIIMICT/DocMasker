@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+    choiceFromSnapshot,
     freezeSnapshot,
     readStore as readScopedStore,
     sameAttributes,
@@ -27,6 +28,26 @@ function at<T>(values: readonly T[], index: number): T {
     return value;
 }
 describe("browser selection profiles", () => {
+    test("a resumed result keeps the analyzed selection when the local template changes", () => {
+        const snapshot = {
+            format: "text" as const,
+            profile_id: builtin.id,
+            schema_version: 1,
+            profile_version: 1,
+            registry_version: 1,
+            engine_version: "test",
+            snapshot_id: "a".repeat(64),
+            attribute_ids: ["person"],
+        };
+        const choice = choiceFromSnapshot(snapshot, [builtin]);
+        expect(choice.attributes).toEqual(["person"]);
+        expect(choice.profile).toEqual(builtin);
+        expect(sameAttributes(choice.attributes, choice.profile.attribute_ids)).toBe(false);
+        const missing = choiceFromSnapshot(snapshot, [{ ...builtin, profile_version: 2 }]);
+        expect(missing.profile.name).toBe("Профиль задания");
+        expect(missing.profile.attribute_ids).toEqual(["person"]);
+        expect(missing.snapshot?.attribute_ids).toEqual(["person"]);
+    });
     test("manual state is derived from sets, including return to original", () => {
         expect(sameAttributes(["amount", "person"], builtin.attribute_ids)).toBe(true);
         expect(sameAttributes(["person"], builtin.attribute_ids)).toBe(false);
@@ -80,6 +101,7 @@ describe("browser selection profiles", () => {
             registry_version: 1,
             attribute_ids: attributes,
             schema_version: 1,
+            engine_version: "test",
             snapshot_id: "synthetic",
         });
         attributes.push("amount");

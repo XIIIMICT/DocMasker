@@ -11,8 +11,8 @@ by maintainer decision (2026-11-28); automated axe scans and manual
 keyboard/focus review are the agreed coverage. Do not claim a screen-reader
 audit. The 11 axe scans and
 the keyboard/focus outcomes below are the landed evidence; they live in the
-`smoke` spec, whose current inventory is **70 tests / 10 specs**, including
-eight Keycloak, ownership and profile checks and seven format and text review scenarios. The new checks include axe scans of PDF selection and text review, keyboard navigation of formats and Escape with focus return from review. The recorded **55/55** browser run predates those
+`smoke` spec, whose current inventory is **74 tests / 11 specs**, including
+eight Keycloak, ownership and account checks, seven format and text review scenarios and four masking-profile checks. The new checks include axe scans of the category editor, PDF selection and text review, keyboard navigation of formats and Escape with focus return from review. The recorded **55/55** browser run predates those
 authentication tests and is not evidence for the current inventory. No screen
 reader was performed — see §4.
 
@@ -96,7 +96,7 @@ These scenarios were walked in a real browser against the dev stack at
 
 | Scenario | Outcome | Evidence |
 |---|---|---|
-| Tab order reaches every enabled control once, in DOM order | Pass — brand mode button → format selection (masking) → profile → support link → input pane → result pane; disabled keys tab/download buttons are skipped by Tab but remain focusable-by-code and guarded | `клавиатура: логичный порядок фокуса, видимый индикатор и выход из страницы`; pre-existing `визуально неактивная кнопка …` |
+| Tab order reaches every enabled control once, in DOM order | Pass — brand mode button → format selection (masking) → profile → support link → masking profile settings (masking) → input pane → result pane; disabled keys tab/download buttons are skipped by Tab but remain focusable-by-code and guarded | `клавиатура: логичный порядок фокуса, видимый индикатор и выход из страницы`; pre-existing `визуально неактивная кнопка …` |
 | Visible focus indicator | Pass after fix — Chromium showed no ring from HeroUI's Tailwind ring variables; an explicit `:focus-visible` outline (`2px solid var(--focus)`, 2 px offset) now applies to buttons, links, textareas, tabs and menu items | Same test asserts `outlineStyle === "solid"` at every stop |
 | No keyboard trap | Pass — the last control releases focus on the next Tab; no element captures it | Same test |
 | Escape closes the mode menu; focus returns to the trigger | Pass — Enter focuses the selected menu item, ArrowDown moves to «Демаскировка», Escape closes the menu and returns focus to the brand button | `клавиатура: Enter открывает список режимов, Escape закрывает и возвращает фокус`; also `hover-smoke.spec.ts` Escape cases |

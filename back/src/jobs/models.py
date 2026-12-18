@@ -63,6 +63,7 @@ class Job:
     expires_at: float
     result_key: str | None
     owner_sub: str | None = None
+    processing_policy: dict | None = None
     #: Ownership of the *current* claim; empty for non-running rows.
     worker_id: str | None = None
     lease_token: str | None = None

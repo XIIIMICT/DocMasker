@@ -168,6 +168,7 @@ class RuleBasedMasker:
     def __init__(self, labels: Iterable[str] | None = None) -> None:
         cfg = _cfg()
         self.config = cfg
+        self.include_selected_amounts = False
         all_labels = cfg.label_ids()
         if labels is None:
             self.labels = all_labels
@@ -405,6 +406,7 @@ class RuleBasedMasker:
         detectors whose input cannot possibly match. Larger text uses bounded
         overlapping windows. `checkpoint` is invoked between windows (§9.1).
         """
+        include_amounts = include_amounts or self.include_selected_amounts
         if len(text) > get_settings().detection_min_chars:
             merged = self._detect_long(text, checkpoint, include_amounts=include_amounts)
         else:

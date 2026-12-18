@@ -3,6 +3,9 @@
 import { Avatar, Button } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
 
+import { ProfileScreen } from "@/features/masking-profiles/profile-screen";
+import { ProfileSummary } from "@/features/masking-profiles/profile-summary";
+import { useProfileSetup } from "@/features/masking-profiles/use-profile-setup";
 import { ACCEPT_BY_FORMAT, RECOVERY_ACCEPT } from "@/features/masking/document-formats";
 import { FormatEntry, FormatMenu } from "@/features/masking/format-menu";
 import { JobProgress } from "@/features/masking/job-progress";
@@ -32,6 +35,11 @@ export function MaskerPage({
     const returnToReviewTrigger = useRef(false);
     const reviewing =
         !!w.textReview && !!w.reviewDraft && w.inMaskMode && w.format === "office" && !w.preview;
+    const profiles = useProfileSetup(
+        w.inFileMode ? "docx" : "text",
+        w.inMaskMode && w.format === "office" && !w.preview,
+        w.resumedProfile,
+    );
     function closeReview() {
         returnToReviewTrigger.current = true;
         w.update({ reviewDraft: null });
@@ -59,8 +67,14 @@ export function MaskerPage({
     return (
         <div className="app-shell">
             <header className="app-header app-header--upload">
-                <Brand mode={w.mode} onModeChange={w.onModeChange} />
-                {w.inMaskMode && !reviewing ? (
+                <Brand
+                    mode={w.mode}
+                    onModeChange={(mode) => {
+                        if (profiles.open && mode !== w.mode) profiles.close();
+                        w.onModeChange(mode);
+                    }}
+                />
+                {w.inMaskMode && !reviewing && !profiles.open ? (
                     <FormatMenu value={w.format} onChange={w.selectFormat} disabled={w.busy} />
                 ) : null}
                 <div className="app-header__end">
@@ -105,6 +119,27 @@ export function MaskerPage({
                             else w.selectFormat("office");
                         }}
                     />
+                ) : profiles.open && profiles.catalogue && profiles.choice ? (
+                    <ProfileScreen
+                        catalogue={profiles.catalogue}
+                        initialChoice={profiles.choice}
+                        fileName={
+                            w.selectedFile?.name ??
+                            (w.textBaseName !== null
+                                ? w.textBaseName + ".txt"
+                                : w.maskEnabled
+                                  ? "Введённый текст"
+                                  : "Выбор для следующего документа")
+                        }
+                        configureOnly={!w.maskEnabled}
+                        hasReview={w.stats !== null && w.maskEnabled}
+                        onBack={profiles.close}
+                        onAnalyze={async (choice) => {
+                            profiles.apply(choice);
+                            if (w.maskEnabled)
+                                await w.handleProfileMask(async () => choice.snapshot);
+                        }}
+                    />
                 ) : reviewing && w.reviewDraft ? (
                     <TextFileReview
                         input={w.input}
@@ -120,6 +155,18 @@ export function MaskerPage({
                             <MaskInputPane
                                 textName={w.textBaseName}
                                 textFile={w.textFile}
+                                profileAction={
+                                    profiles.enabled && !w.activeJob ? (
+                                        <ProfileSummary
+                                            trigger={profiles.trigger}
+                                            catalogue={profiles.catalogue}
+                                            choice={profiles.choice}
+                                            error={profiles.error}
+                                            busy={w.busy}
+                                            onConfigure={profiles.configure}
+                                        />
+                                    ) : null
+                                }
                                 reviewAction={
                                     w.textReview ? (
                                         <Button
@@ -140,12 +187,18 @@ export function MaskerPage({
                                 selectedFile={w.selectedFile}
                                 inFileMode={w.inFileMode}
                                 busy={w.busy}
-                                maskEnabled={w.maskEnabled}
+                                maskEnabled={
+                                    w.maskEnabled && (!profiles.enabled || !!profiles.choice)
+                                }
                                 activeJob={w.activeJob !== null}
                                 drag={w.drag}
                                 onTextChange={w.onTextChange}
                                 onFileActionPress={w.onMaskFileActionPress}
-                                onMask={w.handleMask}
+                                onMask={() => {
+                                    if (!profiles.enabled) void w.handleMask();
+                                    else if (profiles.choice)
+                                        void w.handleProfileMask(profiles.resolveSnapshot);
+                                }}
                             />
                         ) : (
                             <DemaskInputPane

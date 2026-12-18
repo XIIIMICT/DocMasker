@@ -20,6 +20,8 @@ from .repository import IllegalTransitionError
 from .schemas import JobAccepted
 
 if TYPE_CHECKING:
+    from src.masking.profile_types import ProfileSnapshot
+
     from .cache import CacheFingerprint
     from .repository import JobRepository
     from .storage import ArtifactStore
@@ -63,6 +65,7 @@ def _enqueue(
     kind: JobKind,
     *,
     fingerprint: CacheFingerprint,
+    selection: ProfileSnapshot | None,
     keys_bytes: bytes | None,
     filename: str,
     owner_sub: str | None,
@@ -90,6 +93,7 @@ def _enqueue(
         max_active=settings.jobs_max_active,
         max_attempts=settings.jobs_max_attempts,
         cache_key=cache_key,
+        processing_policy={"masking_snapshot": selection.model_dump()} if selection else None,
         owner_sub=owner_sub,
     )
     if not created:
@@ -128,6 +132,7 @@ def enqueue(
     keys_bytes: bytes | None = None,
     filename: str = "",
     owner_sub: str | None = None,
+    selection: ProfileSnapshot | None = None,
 ) -> JobAccepted:
     """Enqueue an in-memory (small text / sync-overflow) operation."""
     from .cache import fingerprint_for
@@ -138,10 +143,12 @@ def enqueue(
         keys_bytes=keys_bytes,
         filename=filename,
         owner_sub=owner_sub,
+        snapshot_id=selection.snapshot_id if selection else None,
     )
     return _enqueue(
         kind,
         fingerprint=key_material,
+        selection=selection,
         keys_bytes=keys_bytes,
         filename=filename,
         owner_sub=owner_sub,
@@ -157,6 +164,7 @@ def enqueue_from_path(
     keys_bytes: bytes | None = None,
     filename: str = "",
     owner_sub: str | None = None,
+    selection: ProfileSnapshot | None = None,
 ) -> JobAccepted:
     """
     Enqueue a large staged upload without ever loading it into one `bytes`.
@@ -173,10 +181,12 @@ def enqueue_from_path(
         keys_bytes=keys_bytes,
         filename=filename,
         owner_sub=owner_sub,
+        snapshot_id=selection.snapshot_id if selection else None,
     )
     return _enqueue(
         kind,
         fingerprint=key_material,
+        selection=selection,
         keys_bytes=keys_bytes,
         filename=filename,
         owner_sub=owner_sub,

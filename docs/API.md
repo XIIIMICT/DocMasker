@@ -248,19 +248,22 @@ keys-section order). Response (`LabelsResponse`):
 
 The immutable detector configuration remains the source of labels and rules.
 The separate format-aware review-selection catalogue is exposed by
-`GET /api/masking-profiles?format=docx|xlsx|pdf`; its templates select detector
+`GET /api/masking-profiles?format=text|docx|xlsx|pdf`; its templates select detector
 categories and do not mutate that configuration. The frontend consumes the
 generated label catalogue (`gen:labels`, CI freshness check).
 
 ## Review-selection catalogue and snapshot
 
-`GET /api/masking-profiles?format=docx|xlsx|pdf` returns supported attributes,
+`GET /api/masking-profiles?format=text|docx|xlsx|pdf` returns supported attributes,
 groups, preset selections, registry/schema versions and format limitations.
 Built-in presets are `ai` («Передача в нейросеть»), `external` («Передача
 третьим лицам») and `public` («Публичное размещение»). The first excludes
 `amount`; the second excludes `organization` and `amount`; the third includes
-every category supported by the selected format. Money amounts are review-only
-and do not run in the default mask pipeline.
+every category supported by the selected format. Money amounts run only when
+the selection includes `amount`. Pasted text and TXT share the `text` catalogue.
+The Next proxy adds an opaque, account-scoped `storage_scope` for local
+preferences. Catalogue availability for XLSX and PDF does not imply execution
+support.
 
 `POST /api/masking-profiles/snapshot` accepts a strict JSON object with
 `format`, `profile_id`, `profile_version`, `registry_version` and
@@ -271,9 +274,20 @@ document values. Review analysis identity additionally binds the source hash,
 format, selected categories, immutable rule/configuration version and supplied
 snapshot context.
 
+A mask request may include the complete returned `profile_snapshot`. For
+`/api/mask` it is a nested JSON object. For `/api/mask-file` and mask jobs it
+is a JSON-encoded multipart field. The server verifies format, versions,
+canonical attribute order and digest before cache access. A stale, altered or
+incompatible snapshot yields 422. Omitting it retains legacy detection.
+The ID contributes to the owner- and input-specific cache and deduplication
+key. Workers validate the stored selection again before reading a cached result.
+
 ## `POST /api/mask`
 
-Body (`MaskRequest`): `{"text": "..."}`. Response (`MaskResponse`, 200):
+The `MaskRequest` body requires `text` and accepts a `text` snapshot. The
+200 `MaskResponse` includes `profile_snapshot` only for an explicitly selected
+profile. The same field in a job's `result.json` restores the selection after
+reload. A request without a profile returns the following shape.
 
 ```json
 {
@@ -309,7 +323,8 @@ validated by `validate_keys_yaml` first (see `docs/MASKING_CONFIGURATION.md`): i
 
 ## `POST /api/mask-file`
 
-Multipart: `file` (`.docx`). Response is a **flat ZIP** (200,
+The multipart body contains `file` (`.docx`) and an optional `profile_snapshot`
+for the `docx` format. The response is a **flat ZIP** (200,
 `application/zip`, `Content-Disposition: attachment`, `Cache-Control: no-store`)
 — not a bare `.docx` — containing the same entries for sync and job paths (§7):
 
@@ -427,6 +442,7 @@ polls and downloads the result with the *same* result panes/download UX.
 | `file` | `.docx` for `*_file` kinds |
 | `keys` | demasking keys YAML for `unmask_*` kinds |
 | `filename` | original file name for the result archive |
+| `profile_snapshot` | Optional JSON string for `mask_text` (text or TXT) and `mask_file` (DOCX). Restoration jobs reject this field. |
 
 Response 202 (`JobAccepted`):
 

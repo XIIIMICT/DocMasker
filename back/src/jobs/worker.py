@@ -24,11 +24,13 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.app_logging import configure_application_logging, log_error, log_event, log_warning
 from src.config import Settings, get_settings
 from src.masking.archives import mark_cache_hit_file, write_archive_to_path
+from src.masking.profiles import checked_snapshot
+from src.masking.review_types import ReviewTypesError
 from src.metrics import (
     inc_lease_renew_failure,
     mark_worker_heartbeat,
@@ -52,6 +54,24 @@ from .operations import JobExecutionError, execute
 from .readiness import ArtifactStorageError, check_artifact_storage
 from .repository import OWNERSHIP_LOST, JobRepository
 from .storage import ArtifactStore
+
+if TYPE_CHECKING:
+    from src.masking.profile_types import ProfileSnapshot
+
+    from .models import Job
+
+
+def _job_selection(current: Job) -> ProfileSnapshot | None:
+    policy = current.processing_policy
+    if policy is None:
+        return None
+    if current.kind not in {"mask_text", "mask_file"} or not isinstance(policy, dict):
+        raise JobExecutionError("invalid_configuration")
+    try:
+        return checked_snapshot(policy.get("masking_snapshot"), "text" if current.kind == "mask_text" else "docx")
+    except ReviewTypesError as error:
+        raise JobExecutionError("invalid_configuration") from error
+
 
 LOGGER = logging.getLogger("docmasker.worker")
 
@@ -189,6 +209,7 @@ class Worker(WorkerMaintenanceMixin):
                 attempt=current.attempt,
                 outcome="ok",
             )
+            selection = _job_selection(current)
             cache_key = current.cache_key
             result_path = _temp_result_path(self._store.root)
             from_cache = bool(cache_key and cache.get_to_path(cache_key, result_path))
@@ -202,6 +223,7 @@ class Worker(WorkerMaintenanceMixin):
                     self._store,
                     job_id,
                     progress=self._progress(job_id, claim, heartbeat),
+                    selection=selection,
                     checkpoint=lambda: self._checkpoint(job_id, claim, heartbeat),
                 )
                 self._checkpoint(job_id, claim, heartbeat)

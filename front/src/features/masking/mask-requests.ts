@@ -1,5 +1,6 @@
 import type { RefObject } from "react";
 
+import type { ProfileSnapshot } from "@/features/masking-profiles/model";
 import type { JobAccepted, JobStatus } from "@/shared/api/jobs";
 import { waitForJob } from "@/shared/api/jobs";
 import type { MaskResponse, UnmaskResponse } from "@/shared/api/mask";
@@ -35,17 +36,18 @@ export function operationError(error: unknown, fallback: string): string {
     return error instanceof Error ? error.message : fallback;
 }
 
-export function postMaskText(text: string): Promise<Response> {
+export function postMaskText(text: string, snapshot?: ProfileSnapshot): Promise<Response> {
     return fetch("/api/mask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, profile_snapshot: snapshot }),
     });
 }
 
-export function postMaskFile(file: File): Promise<Response> {
+export function postMaskFile(file: File, snapshot?: ProfileSnapshot): Promise<Response> {
     const formData = new FormData();
     formData.append("file", file, file.name);
+    if (snapshot) formData.append("profile_snapshot", JSON.stringify(snapshot));
     return fetch("/api/mask-file", { method: "POST", body: formData });
 }
 

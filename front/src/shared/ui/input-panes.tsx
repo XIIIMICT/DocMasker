@@ -11,6 +11,7 @@ import { UploadDropzone } from "@/shared/ui/upload-dropzone";
 
 /** The masking input pane: text or `.docx`, and the mask action. */
 export function MaskInputPane({
+    profileAction,
     reviewAction,
     textFile,
     textName,
@@ -27,6 +28,7 @@ export function MaskInputPane({
     onFileActionPress,
     onMask,
 }: {
+    profileAction?: ReactNode;
     reviewAction?: ReactNode;
     textFile?: FileInfo | null;
     textName?: string | null;
@@ -53,6 +55,7 @@ export function MaskInputPane({
                 </span>
                 {reviewAction}
             </div>
+            {profileAction}
             {!inFileMode && !activeJob ? (
                 <UploadDropzone
                     label="Перетащите документ сюда"

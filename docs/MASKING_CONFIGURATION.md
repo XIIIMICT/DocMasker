@@ -85,8 +85,8 @@ lists. Backend validation remains authoritative.
 
 ## Format-aware review selection
 
-`review_types.yaml` declares supported and default category IDs for DOCX and
-XLSX. `GET /api/masking-profiles?format=docx|xlsx|pdf` projects that policy into
+`review_types.yaml` declares supported and default category IDs for text,
+TXT, DOCX and XLSX. `GET /api/masking-profiles?format=text|docx|xlsx|pdf` projects that policy into
 the format-specific catalogue and provides the three built-in presets. The
 «Передача в нейросеть» preset excludes `amount`; «Передача третьим лицам»
 excludes `organization` and `amount`; «Публичное размещение» includes all
@@ -100,14 +100,15 @@ non-reversible snapshot ID. `review_types.analysis_context` binds a review to
 the source hash, format, selected categories, policy, ruleset and snapshot
 context. A category change therefore produces a different analysis identity.
 The snapshot endpoint receives configuration metadata only, never source text
-or key values. The mask endpoints continue to use their configured default
-detection behavior; selected review categories are consumed by the review
-workflow.
+or key values. Text, TXT and DOCX requests can supply the validated
+`profile_snapshot`. Each analysis uses a scoped view of the configured
+detectors. A request without a snapshot retains the existing defaults.
 
-`amount` is deliberately review-only: the ordinary `detect()`/mask path does
-not invoke the money detector. Review code must explicitly opt in after the
-user selects the category. Its detector carries amount precision and contextual
-warnings rather than treating every numeric value as money.
+Selecting `amount` opts into money detection, including precision ranges and
+context checks. The `public` preset enables it. Both other presets skip it.
+Custom templates are saved by the browser under a key scoped to the signed
+account. Their names and descriptions stay local. The server sees only the
+template ID, versions, format and selected category IDs.
 
 ## Keys file format
 

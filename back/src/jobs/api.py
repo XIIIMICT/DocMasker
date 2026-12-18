@@ -14,6 +14,8 @@ from src.errors import ApiError, error_responses
 from src.masking.docx_validation import DocxValidationError, upload_limits, validate_docx_package_path
 from src.masking.executor import run_blocking
 from src.masking.mapping import KeysValidationError, validate_keys_yaml
+from src.masking.profile_types import ProfileSnapshot
+from src.masking.profiles import requested_snapshot
 from src.uploads import UploadTooLargeError, cleanup, stage_upload
 
 from .dependencies import artifact_store, job_repository
@@ -61,6 +63,7 @@ def _enqueue_safe(
     keys_bytes: bytes | None,
     filename: str,
     owner_sub: str,
+    selection: ProfileSnapshot | None,
 ) -> JobAccepted:
     """Enqueue, translating the bounded-queue overflow into an HTTP 429."""
     try:
@@ -70,6 +73,7 @@ def _enqueue_safe(
             keys_bytes=keys_bytes,
             filename=filename,
             owner_sub=owner_sub,
+            selection=selection,
         )
     except JobQueueFullError as error:
         raise ApiError("queue_full", str(error), status.HTTP_429_TOO_MANY_REQUESTS) from error
@@ -100,6 +104,7 @@ async def submit_job(
     file: Annotated[UploadFile | None, File(description="DOCX file to mask/restore")] = None,
     text: Annotated[str | None, Form(description="Text to mask/restore")] = None,
     keys: Annotated[str | None, Form(description="Demasking keys YAML (unmask only)")] = None,
+    profile_snapshot: Annotated[str | None, Form(description="JSON category snapshot for mask operations only")] = None,
     # `str` + a JSON-Schema-only enum keeps the existing 422 unknown_kind error
     # untouched; a runtime Literal would change its code/detail to validation_error.
     kind: Annotated[
@@ -126,6 +131,9 @@ async def submit_job(
             f"Ключи больше допустимых ({get_settings().max_keys_chars} символов).",
             status.HTTP_413_CONTENT_TOO_LARGE,
         )
+    if kind.startswith("unmask_") and profile_snapshot is not None:
+        raise _unprocessable("unexpected_profile", "Профиль маскировки не применяется при демаскировке.")
+    selection = await run_blocking(requested_snapshot, profile_snapshot, "text" if kind.endswith("_text") else "docx")
     keys_bytes = await run_blocking(_validated_keys, keys)
 
     if kind.endswith("_text"):
@@ -140,6 +148,7 @@ async def submit_job(
             keys_bytes=keys_bytes,
             filename="",
             owner_sub=identity.sub,
+            selection=selection,
         )
 
     if file is None or not file.filename or not file.filename.lower().endswith(".docx"):
@@ -166,6 +175,7 @@ async def submit_job(
                 keys_bytes=keys_bytes,
                 filename=filename or file.filename,
                 owner_sub=identity.sub,
+                selection=selection,
             )
         except JobQueueFullError as error:
             raise ApiError("queue_full", str(error), status.HTTP_429_TOO_MANY_REQUESTS) from error

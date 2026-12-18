@@ -23,5 +23,10 @@ export async function POST(request: Request) {
         return proxyError(422, "empty_text", "Текст пуст.");
     }
 
-    return proxyMaskRequest(body.text, request.signal, request);
+    return proxyMaskRequest(
+        body.text,
+        request.signal,
+        request,
+        "profile_snapshot" in body ? body.profile_snapshot : undefined,
+    );
 }

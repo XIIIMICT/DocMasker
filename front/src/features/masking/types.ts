@@ -6,6 +6,7 @@
  * during the stage-5 frontend decomposition.
  */
 
+import type { ProfileSnapshot } from "@/features/masking-profiles/model";
 import type { JobAccepted, JobStatus } from "@/shared/api/jobs";
 import type { MaskStats } from "@/shared/mask-stats";
 import type { AppMode } from "@/shared/ui/brand";
@@ -49,6 +50,7 @@ export interface ModeState {
     keys: string;
     stats: MaskStats | null;
     textReview: TextReview | null;
+    resumedProfile: ProfileSnapshot | null;
     maskedFile: MaskedFileResult | null;
     resultTab: string;
     // Demasking input and result.
@@ -84,6 +86,7 @@ export function emptyModeState(): ModeState {
         keys: "",
         stats: null,
         textReview: null,
+        resumedProfile: null,
         maskedFile: null,
         resultTab: "result",
         demaskKeys: "",

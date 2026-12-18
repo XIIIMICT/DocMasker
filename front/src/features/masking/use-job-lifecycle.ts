@@ -150,12 +150,7 @@ export function useJobLifecycle({
                 }
                 const json = await jsonEntry.text();
                 if (controller.signal.aborted) return;
-                const payload = JSON.parse(json) as {
-                    text?: string;
-                    keys?: string;
-                    stats?: MaskResponse["stats"];
-                    kind?: string;
-                };
+                const payload = JSON.parse(json) as Partial<MaskResponse>;
                 // Rebuild the review from the owner's authenticated job result.
                 // The original file name was deliberately never persisted.
                 const resumedTxt = jobMode === "mask" && resumeTxt ? resumeTextFile(payload) : null;
@@ -165,6 +160,8 @@ export function useJobLifecycle({
                         activeJob: null,
                         busy: false,
                         jobProgress: null,
+                        resumedProfile:
+                            jobMode === "mask" ? (payload.profile_snapshot ?? null) : null,
                     };
                     if (resumedTxt) return { ...current, mask: { ...slice, ...resumedTxt } };
                     if (jobMode === "mask" && payload.stats !== undefined) {

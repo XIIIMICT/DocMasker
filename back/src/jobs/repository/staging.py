@@ -31,6 +31,7 @@ class StagingMixin(RepositoryBase):
         max_attempts: int,
         cache_key: str,
         owner_sub: str | None = None,
+        processing_policy: dict | None = None,
     ) -> tuple[Job, bool]:
         """
         Insert a `staging` row, or attach to an identical active job (§4.5).
@@ -72,6 +73,7 @@ class StagingMixin(RepositoryBase):
                     jobs.insert().values(
                         id=job_id,
                         owner_sub=owner_sub,
+                        processing_policy=processing_policy,
                         kind=kind,
                         status="staging",
                         phase="queued",

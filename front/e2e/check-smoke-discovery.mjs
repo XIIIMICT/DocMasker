@@ -19,12 +19,13 @@ const REQUIRED_SPECS = [
     "smoke-job.spec.ts",
     "smoke-intake.spec.ts",
     "smoke-review.spec.ts",
+    "smoke-profiles.spec.ts",
     "smoke-a11y.spec.ts",
     "rerender-smoke.spec.ts",
     "hover-smoke.spec.ts",
 ];
-// The original 55 scenarios plus 8 auth, 4 format intake and 3 review scenarios.
-const MIN_TOTAL_TESTS = 70;
+// The original 55 scenarios plus 8 auth, 4 format intake, 3 reviews and 4 profile scenarios.
+const MIN_TOTAL_TESTS = 74;
 const MIN_MAIN_SPEC_TESTS = 16;
 const MIN_SPEC_TESTS = {
     "auth.spec.ts": 8,
@@ -32,6 +33,7 @@ const MIN_SPEC_TESTS = {
     "smoke-job.spec.ts": 3,
     "smoke-intake.spec.ts": 4,
     "smoke-review.spec.ts": 3,
+    "smoke-profiles.spec.ts": 4,
     "smoke-a11y.spec.ts": 20,
 };
 // Match the `file.spec.ts:line:col` token itself rather than Playwright's

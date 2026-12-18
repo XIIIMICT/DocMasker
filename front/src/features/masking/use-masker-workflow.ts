@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef } from "react";
 
+import type { ProfileSnapshot } from "@/features/masking-profiles/model";
 import { canDemask } from "@/features/masking/demask-guard";
 import {
     operationError,
@@ -236,24 +237,36 @@ export function useMaskerWorkflow() {
         });
     }
 
-    async function handleMask() {
+    async function runMask(resolveSnapshot?: () => Promise<ProfileSnapshot>) {
         if (busy || format !== "office" || preview) return;
         cancelRead();
         update({ error: null });
         if (!hasText && !hasFile) return;
 
+        update({ busy: true });
+        let snapshot: ProfileSnapshot | undefined;
+        if (resolveSnapshot) {
+            try {
+                snapshot = await resolveSnapshot();
+            } catch (requestError) {
+                update({
+                    error: operationError(requestError, "Не удалось проверить профиль маскировки."),
+                });
+                finish();
+                return;
+            }
+        }
+        resetResult();
         if (hasFile) {
-            await handleFileMask();
+            await handleFileMask(snapshot);
         } else {
-            await handleTextMask();
+            await handleTextMask(snapshot);
         }
     }
 
-    async function handleTextMask() {
-        resetResult();
-        update({ busy: true });
+    async function handleTextMask(snapshot?: ProfileSnapshot) {
         try {
-            const response = await postMaskText(input);
+            const response = await postMaskText(input, snapshot);
             if (!response.ok) {
                 throw new Error(await readErrorDetail(response));
             }
@@ -293,14 +306,13 @@ export function useMaskerWorkflow() {
         return true;
     }
 
-    async function handleFileMask() {
+    async function handleFileMask(snapshot?: ProfileSnapshot) {
         // Use the selected file from state so a dropped file (which never lands
         // in the hidden input) masks just like a picked one.
         const file = selectedFile;
         if (!file) return;
-        update({ busy: true });
         try {
-            const response = await postMaskFile(file);
+            const response = await postMaskFile(file, snapshot);
             if (!response.ok) {
                 throw new Error(await readErrorDetail(response));
             }
@@ -431,6 +443,7 @@ export function useMaskerWorkflow() {
         textBaseName,
         textFile: state.textFile,
         keysFile: state.keysFile,
+        resumedProfile: state.resumedProfile,
         reviewDraft: state.reviewDraft,
         onDemaskKeysChange,
         onTextChange,
@@ -438,7 +451,8 @@ export function useMaskerWorkflow() {
         onDataFileActionPress,
         onKeysFileActionPress,
         onCancelJob,
-        handleMask,
+        handleMask: () => runMask(),
+        handleProfileMask: runMask,
         handleUnmask,
         update,
         onKeysDrop,

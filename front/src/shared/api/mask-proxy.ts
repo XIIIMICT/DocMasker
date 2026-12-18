@@ -56,13 +56,14 @@ export async function proxyMaskRequest(
     text: string,
     signal?: AbortSignal,
     request?: Request,
+    profileSnapshot?: unknown,
 ): Promise<Response> {
     const response = await postToBackend(
         "/api/mask",
         {
             method: "POST",
             headers: { "Content-Type": "application/json; charset=utf-8" },
-            body: JSON.stringify({ text }),
+            body: JSON.stringify({ text, profile_snapshot: profileSnapshot }),
         },
         "mask",
         signal,

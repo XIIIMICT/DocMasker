@@ -66,6 +66,7 @@ def _row_to_job(row: Any) -> Job:  # noqa: ANN401 (SQLAlchemy Row is dynamically
     return Job(
         id=str(m["id"]),
         owner_sub=m["owner_sub"],
+        processing_policy=m["processing_policy"],
         kind=m["kind"],
         status=m["status"],
         phase=m["phase"],
@@ -114,6 +115,7 @@ class RepositoryBase:
             max_attempts: int,
             cache_key: str,
             owner_sub: str | None = None,
+            processing_policy: dict | None = None,
         ) -> tuple[Job, bool]: ...
 
         def publish_staging(

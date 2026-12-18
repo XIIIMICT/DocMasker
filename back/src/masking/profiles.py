@@ -4,18 +4,17 @@ from __future__ import annotations
 
 import hashlib
 import json
-from typing import Annotated, Literal
+from typing import Annotated
 
 from fastapi import APIRouter, HTTPException, Query
-from pydantic import BaseModel, ConfigDict, Field
 
 from src.config import get_settings
-from src.errors import error_responses
+from src.errors import ApiError, error_responses
 
 from .executor import run_blocking
+from .profile_types import Format, ProfileSnapshot, SnapshotRequest
 from .review_types import ReviewTypesError, catalogue, selected_types
 
-Format = Literal["docx", "xlsx", "pdf"]
 REGISTRY_VERSION = 1
 PROFILE_SCHEMA_VERSION = 1
 # Grouping metadata references existing catalogue IDs, never localized duplicates.
@@ -38,9 +37,9 @@ GROUP_BY_ID = {
     "link": "contacts",
 }
 BUILTINS = (
-    ("ai", "Передача в нейросеть", "Скрыть конфиденциальные сведения, сохранив смысл документа"),
-    ("external", "Передача третьим лицам", "Защитить персональные и конфиденциальные данные"),
-    ("public", "Публичное размещение", "Максимально ограничить раскрытие информации"),
+    ("ai", "Передача в нейросеть", "Все категории, кроме сумм"),
+    ("external", "Передача третьим лицам", "Все категории, кроме организаций и сумм"),
+    ("public", "Публичное размещение", "Все доступные категории, включая организации и суммы"),
 )
 
 # Selection presets changed by the maintainer; version 1 snapshots stay historical.
@@ -71,7 +70,7 @@ def profile_catalogue(kind: Format) -> dict:
                 "detector_version": f"ruleset-{get_settings().masking_ruleset_version}",
                 "supported_formats": [
                     fmt
-                    for fmt in ("docx", "xlsx", "pdf")
+                    for fmt in ("text", "docx", "xlsx", "pdf")
                     if item["id"] in {row["id"] for row in catalogue("docx" if fmt == "pdf" else fmt)["labels"]}
                 ],
             }
@@ -98,17 +97,6 @@ def profile_catalogue(kind: Format) -> dict:
             else result["limitations"]
         ),
     }
-
-
-class SnapshotRequest(BaseModel):
-    """No document values, profile names or free-text descriptions enter session snapshots."""
-
-    model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
-    format: Format
-    profile_id: str = Field(pattern=r"^(ai|external|public|custom-[0-9a-f-]{36})$")
-    profile_version: int = Field(ge=1)
-    registry_version: int
-    attribute_ids: list[str] = Field(min_length=1, max_length=32)
 
 
 def snapshot(request: SnapshotRequest) -> dict:
@@ -150,6 +138,32 @@ def parse_snapshot(raw: str | None, kind: Format, chosen: tuple[str, ...] | None
     return canonical
 
 
+def checked_snapshot(value: object, kind: Format) -> ProfileSnapshot:
+    """Revalidate the complete snapshot at admission and again before worker cache access."""
+    try:
+        if isinstance(value, str):
+            if len(value.encode("utf-8")) > 8192:
+                raise ValueError  # noqa: TRY301 - mapped to a fixed public message below
+            parsed = ProfileSnapshot.model_validate_json(value)
+        else:
+            parsed = ProfileSnapshot.model_validate(value)
+        parse_snapshot(parsed.model_dump_json(), kind, tuple(parsed.attribute_ids))
+    except (ValueError, TypeError) as error:
+        raise ReviewTypesError(
+            "Профиль не соответствует формату или версии анализа. Выберите профиль заново."
+        ) from error
+    return parsed
+
+
+def requested_snapshot(value: object, kind: Format) -> ProfileSnapshot | None:
+    if value is None:
+        return None
+    try:
+        return checked_snapshot(value, kind)
+    except ReviewTypesError as error:
+        raise ApiError("invalid_profile", str(error), 422) from error
+
+
 router = APIRouter(tags=["masking"])
 
 
@@ -165,8 +179,8 @@ async def profiles_endpoint(kind: Annotated[Format, Query(alias="format")]) -> d
     "/masking-profiles/snapshot",
     responses={200: {"description": "Validated immutable review-selection snapshot."}, **error_responses(422)},
 )
-async def snapshot_endpoint(request: SnapshotRequest) -> dict:
+async def snapshot_endpoint(request: SnapshotRequest) -> ProfileSnapshot:
     try:
-        return await run_blocking(snapshot, request)
+        return ProfileSnapshot.model_validate(await run_blocking(snapshot, request))
     except ReviewTypesError as error:
         raise HTTPException(status_code=422, detail=str(error)) from error

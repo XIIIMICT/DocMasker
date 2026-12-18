@@ -27,8 +27,10 @@ from src.masking.ooxml.manifest import (
     build_mask_manifest,
     build_unmask_manifest,
 )
+from src.masking.profile_types import ProfileSnapshot
+from src.masking.review_types import scoped_masker
 from src.masking.rule_based import get_masker
-from src.masking.schemas import MaskRequest, UnmaskRequest
+from src.masking.schemas import MaskRequest, MaskResponse, UnmaskRequest
 from src.masking.service import mask_document, mask_stats, unmask_document
 
 from .models import JobPhase
@@ -92,6 +94,7 @@ def execute(
     job_id: str,
     *,
     progress: Callable[[JobPhase, int], None],
+    selection: ProfileSnapshot | None = None,
     checkpoint: Callable[[], None] | None = None,
 ) -> dict[str, bytes | Path]:
     """
@@ -112,24 +115,19 @@ def execute(
             raise JobExecutionError("artifact_io", retryable=True) from error
 
     kind = safe_read("kind").decode("utf-8")
-    masker = get_masker()
 
     progress("validation", 10)
 
     if kind == "mask_text":
         text = safe_read("input").decode("utf-8")
-        request = MaskRequest(text=text)
+        request = MaskRequest(text=text, profile_snapshot=selection)
         masked, entities, keys = mask_document(request)
         check()
         progress("detection", 60)
         progress("rewrite", 85)
-        payload: dict[str, Any] = {
-            "text": masked,
-            "keys": keys.to_yaml(),
-            "stats": mask_stats(entities).model_dump(),
-        }
+        payload = MaskResponse(text=masked, stats=mask_stats(entities), keys=keys.to_yaml(), profile_snapshot=selection)
         progress("archive", 95)
-        return {"result.json": json.dumps(payload, ensure_ascii=False).encode("utf-8")}
+        return {"result.json": payload.model_dump_json(exclude_none=True).encode("utf-8")}
 
     if kind == "unmask_text":
         text = safe_read("input").decode("utf-8")
@@ -145,6 +143,7 @@ def execute(
         return {"result.json": json.dumps({"text": restored}, ensure_ascii=False).encode("utf-8")}
 
     if kind == "mask_file":
+        masker = scoped_masker(get_masker(), selection.attribute_ids if selection else None)
         source_path = store.path_for(job_id, "input")
         try:
             validate_docx_package_path(source_path, upload_limits())

@@ -1,5 +1,7 @@
+import type { ProfileSnapshot as ApiSnapshot } from "@/shared/api/generated/openapi";
+
 /** Selection templates contain configuration only, never document values or decisions. */
-export type DocumentFormat = "docx" | "xlsx" | "pdf";
+export type DocumentFormat = ApiSnapshot["format"];
 export type Profile = {
     id: string;
     name: string;
@@ -21,17 +23,13 @@ export type ProfileCatalogue = {
     profiles: Profile[];
     limitations: string[];
 };
-export type ProfileSnapshot = Readonly<{
-    format: DocumentFormat;
-    profile_id: string;
-    profile_version: number;
-    registry_version: number;
-    attribute_ids: readonly string[];
-    schema_version: number;
-    snapshot_id: string;
-    engine_version?: string;
-}>;
+export type ProfileSnapshot = Readonly<
+    Omit<ApiSnapshot, "attribute_ids"> & {
+        attribute_ids: readonly string[];
+    }
+>;
 export type ProfileChoice = { profile: Profile; attributes: string[]; snapshot?: ProfileSnapshot };
+export type ValidatedChoice = ProfileChoice & { snapshot: ProfileSnapshot };
 export const profilesEnabled = process.env.NEXT_PUBLIC_MASKING_PROFILES !== "false";
 export const STORAGE_KEY = "docmasker.masking-profiles.v1";
 export function storageKey(scope: string) {
@@ -43,6 +41,14 @@ export type ProfileStore = { schema_version: 1; profiles: Profile[]; lastProfile
 export function sameAttributes(a: readonly string[], b: readonly string[]) {
     return a.length === b.length && a.every((id) => b.includes(id));
 }
+export function browserStore(scope: string): ProfileStore {
+    try {
+        return readStore(window.localStorage, scope);
+    } catch {
+        return { schema_version: 1, profiles: [], lastProfileId: "ai" };
+    }
+}
+
 export function readStore(storage: Pick<Storage, "getItem">, scope: string): ProfileStore {
     const empty: ProfileStore = { schema_version: 1, profiles: [], lastProfileId: "ai" };
     try {
@@ -87,6 +93,23 @@ export function readStore(storage: Pick<Storage, "getItem">, scope: string): Pro
         return empty;
     }
 }
+/** A completed job owns the selection even if its local template was edited or removed. */
+export function choiceFromSnapshot(snapshot: ProfileSnapshot, profiles: Profile[]): ProfileChoice {
+    const profile = profiles.find(
+        (item) =>
+            item.id === snapshot.profile_id && item.profile_version === snapshot.profile_version,
+    ) ?? {
+        id: snapshot.profile_id,
+        name: "Профиль задания",
+        description: "",
+        schema_version: snapshot.schema_version,
+        profile_version: snapshot.profile_version,
+        attribute_ids: [...snapshot.attribute_ids],
+        builtin: true,
+    };
+    return { profile, attributes: [...snapshot.attribute_ids], snapshot: freezeSnapshot(snapshot) };
+}
+
 export function saveProfile(
     choice: ProfileChoice,
     name: string,

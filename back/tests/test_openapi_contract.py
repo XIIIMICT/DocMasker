@@ -119,7 +119,7 @@ def test_job_submit_multipart_and_kind_enum_without_runtime_literal(schema: dict
     body_name = request["multipart/form-data"]["schema"]["$ref"].rsplit("/", 1)[-1]
     body = schema["components"]["schemas"][body_name]
     kind = body["properties"]["kind"]
-    assert set(body["properties"]) == {"file", "text", "keys", "kind", "filename"}
+    assert set(body["properties"]) == {"file", "text", "keys", "kind", "filename", "profile_snapshot"}
     assert kind["type"] == "string"
     assert kind["default"] == "mask_text"
     # Documented literal; the endpoint still validates `str` itself so the
@@ -163,7 +163,8 @@ def test_internal_pii_bearing_models_are_not_exposed(schema: dict[str, Any]) -> 
     assert "MaskedEntity" not in components
     assert "JobSubmitText" not in components
     assert "JobKindInfo" not in components
-    assert set(components["MaskResponse"]["properties"]) == {"text", "stats", "keys"}
+    assert set(components["MaskRequest"]["properties"]) == {"text", "profile_snapshot"}
+    assert set(components["MaskResponse"]["properties"]) == {"text", "stats", "keys", "profile_snapshot"}
     assert set(components["MaskStats"]["properties"]) == {
         "total",
         "occurrences_by_label",

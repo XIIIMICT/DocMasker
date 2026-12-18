@@ -24,8 +24,9 @@ protection tier must not silently change which categories were analyzed.
   organizations and amounts, and `public` includes every supported category.
   Users may adjust the category selection and save preferences in the
   browser-scoped UI store; those preferences contain no document values.
-- Keep money detection opt-in and review-only. The ordinary mask pipeline does
-  not run the amount detector.
+- Keep money detection opt-in. The default pipeline skips amounts. A validated
+  selection that includes `amount` enables the detector for that analysis
+  in text, TXT and DOCX, including durable jobs.
 - Return a versioned selection snapshot tied to format, registry, preset and
   engine versions. Review analysis identity also binds the source hash,
   selected categories, policy, immutable rules/configuration and snapshot
@@ -47,4 +48,5 @@ section titles and generated frontend label IDs.
 Selection policy, preset exclusions, format support, stale snapshots and
 analysis identity are covered by `back/tests/test_profile_policy.py`. The
 frontend store, scope isolation and snapshot model are covered by tests under
-`front/src/features/masking-profiles/`.
+`front/src/features/masking-profiles/`. `front/e2e/smoke-profiles.spec.ts` exercises
+preset changes, manual selection, saved templates and job recovery.

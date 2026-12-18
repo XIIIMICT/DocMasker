@@ -69,7 +69,10 @@ trees above. Tests: `back/tests/` (see `docs/TESTING.md`).
    `JOBS_CONCURRENCY=4`, `JOBS_MAX_ACTIVE=32`, `JOBS_RETRY_AFTER_SECONDS=45`
    are measurement-derived (`docs/PERFORMANCE.md`); `test_settings_validation.py`
    pins them. Never relax them.
-7. **`MASK_LABELS` fails startup**; masking-profile APIs/fields were removed.
+7. **`MASK_LABELS` fails startup**. The former deployment profile registry
+   remains retired. `/api/masking-profiles` provides category choices for
+   individual analyses. Verify the complete snapshot before cache lookup,
+   admission or detection. Keep its IDs separate from export protection.
    `GET /api/labels` is the single canonical catalogue. `/ready` checks
    PostgreSQL; `/metrics` exposes only the `dm_*` Prometheus exposition (the
    legacy JSON answer was removed without a compatibility window).

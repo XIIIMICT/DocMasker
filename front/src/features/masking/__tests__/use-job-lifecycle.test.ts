@@ -255,8 +255,19 @@ describe("useJobLifecycle — active job handle", () => {
 
 describe("useJobLifecycle — reload-resume", () => {
     it("rebuilds an unconfirmed TXT review from the authenticated result only", async () => {
+        const profile = {
+            format: "text" as const,
+            profile_id: "ai",
+            profile_version: 2,
+            schema_version: 1,
+            registry_version: 1,
+            engine_version: "test",
+            attribute_ids: ["person"],
+            snapshot_id: "a".repeat(64),
+        };
         mockSucceededJob({
             "result.json": JSON.stringify({
+                profile_snapshot: profile,
                 text: "[PERSON_1]",
                 keys: "Физлица:\n  - VALUE-A",
                 stats: AGGREGATE,
@@ -269,6 +280,7 @@ describe("useJobLifecycle — reload-resume", () => {
         );
         expect(hook.result.current.drafts.state.input).toBe("VALUE-A");
         expect(hook.result.current.drafts.state.textBaseName).toBe("текст");
+        expect(hook.result.current.drafts.state.resumedProfile).toEqual(profile);
         expect(hook.result.current.drafts.state.textReview?.decisions.size).toBe(0);
         expect(window.sessionStorage.getItem(ACTIVE_JOB_KEY)).toBeNull();
     });

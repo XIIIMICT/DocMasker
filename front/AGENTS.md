@@ -27,17 +27,17 @@ container. **Exact versions are in `bun.lock`**, not in `package.json` ranges.
 `bun run format` can rewrite line breaks in untouched files — check `git status`
 and `git diff` afterwards. The current unit inventory and the Playwright `smoke`
 discovery guard live in `docs/TESTING.md` §1. The `smoke`
-project currently lists 70 tests in ten spec files: `health`, `auth` (8 —
+project currently lists 74 tests in eleven spec files including `health`, `auth` (8 —
 Keycloak login/return, session and origin checks, two-user job isolation,
 profile-only theme and logout controls), `smoke` (16 —
 page/mode/layout and text mask+unmask), `smoke-file` (4 — DOCX masking,
 placeholders, unused keys, stats parity), `smoke-job` (3 — job submission,
-cancel, result manifest), `smoke-intake` (4) and `smoke-review` (3), `smoke-a11y` (20 — support motion/focus, axe scans,
+cancel, result manifest), `smoke-intake` (4) and `smoke-review` (3), `smoke-profiles` (4), `smoke-a11y` (20 — support motion/focus, axe scans,
 keyboard), `rerender-smoke` and `hover-smoke`; it needs a prepared stack and
 probe files are excluded. CI pipes `playwright test --project=smoke --list`
-into `bun e2e/check-smoke-discovery.mjs`, which requires all ten exact
+into `bun e2e/check-smoke-discovery.mjs`, which requires all eleven exact
 basenames, ≥8 in the auth spec, ≥16 in the main spec, ≥4 in the file spec,
-≥3 jobs, ≥4 intake, ≥3 review, ≥20 a11y and ≥70 overall — the per-spec floors keep the split's
+≥3 jobs, ≥4 intake, ≥3 review, ≥4 masking profiles, ≥20 a11y and ≥74 overall — the per-spec floors keep the split's
 coverage individually guarded. `playwright.config.ts` `testMatch` covers every
 `smoke-*` name. The listing needs no running stack:
 
@@ -265,6 +265,21 @@ This version has breaking changes — APIs, conventions, and file structure may 
 This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
 
 <!-- END:nextjs-agent-rules -->
+
+## Masking profiles
+
+- The workspace summary and editor in `features/masking-profiles/` select
+  categories for text, TXT and DOCX. Keep the editor draft separate from the
+  last applied choice. Back and Escape preserve the original result. Rerunning
+  uses the original input and replaces the previous review.
+- Load presets and the account-specific storage scope from the signed
+  catalogue route. Only local templates and the last preset ID belong in
+  that scope. Never send names, descriptions or document values to the
+  snapshot endpoint. Switching between text and Word requires validation
+  for the new format, even when category IDs are unchanged.
+- Pass the full snapshot to mask requests. Resume from the authenticated
+  result, never from mutable browser preferences. Category presets do not
+  control the security tier, account settings or demasking.
 
 ## Authentication
 
