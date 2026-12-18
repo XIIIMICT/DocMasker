@@ -39,6 +39,7 @@ describe("DocMasker OIDC session", () => {
     test("signed session round-trips and rejects expired or tampered values", () => {
         const encoded = encodeSession(session);
         expect(decodeSession(encoded)).toEqual(session);
+        expect(decodeSession(encoded + "=")).toBeNull();
         const replacement = encoded.endsWith("x") ? "y" : "x";
         expect(decodeSession(`${encoded.slice(0, -1)}${replacement}`)).toBeNull();
         expect(decodeSession(encodeSession({ ...session, expiresAt: Date.now() - 1 }))).toBeNull();

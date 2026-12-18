@@ -21,7 +21,9 @@ same Authorization Code + PKCE S256 flow.
 3. The front upserts the user's profile through the signed internal
    `/api/auth/session` endpoint, then sets the `dm_session` cookie. The cookie
    is HttpOnly, SameSite=Lax and Secure when `AUTH_APP_ORIGIN` is HTTPS. Its
-   HMAC-SHA256 signature uses `AUTH_SECRET`; the configured session lifetime is
+   HMAC-SHA256 signature uses `AUTH_SECRET` and canonical unpadded base64url.
+   The verifier rejects padding and alternate representations of the same MAC.
+   The configured session lifetime is
    independent of the short ID-token lifetime and Keycloak SSO session. Logging
    out clears the DocMasker cookie; it does not end the Keycloak SSO session.
 4. The Next server proxy rejects writes unless the browser supplied the exact

@@ -148,8 +148,11 @@ export function decodeSession(value: string): AuthSession | null {
     const [payload, signature, extra] = value.split(".");
     if (!payload || !signature || extra !== undefined) return null;
     try {
-        const expected = createHmac("sha256", getSessionConfig().secret).update(payload).digest();
-        const actual = Buffer.from(signature, "base64url");
+        // Compare the canonical encoding. Permissive base64 decoders ignore padding and spare bits.
+        const expected = Buffer.from(
+            createHmac("sha256", getSessionConfig().secret).update(payload).digest("base64url"),
+        );
+        const actual = Buffer.from(signature);
         if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return null;
         const parsed: unknown = JSON.parse(Buffer.from(payload, "base64url").toString("utf8"));
         if (!isAuthSession(parsed) || parsed.expiresAt <= Date.now()) return null;

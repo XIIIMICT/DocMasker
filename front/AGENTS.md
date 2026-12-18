@@ -272,7 +272,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 visitors to `/api/auth/login`. `shared/auth/` owns the HMAC session and signed
 identity headers. Routes under `app/api/auth/` own OIDC and profile updates. Never store
 tokens, claims, inputs, keys or passwords in browser storage or logs. API route
-handlers fail closed without `dm_session`; the central backend proxy signs the
+handlers require a canonical unpadded base64url signature on `dm_session`.
+Compare the encoded HMAC in constant time to reject alternate byte-equivalent
+representations. Without a verified session the request fails closed; the central backend proxy signs the
 identity after validating the browser's original `Origin` against
 `AUTH_APP_ORIGIN` on writes. E2E auth tests use the real
 local Keycloak flow, not a password bypass. See `docs/KEYCLOAK.md`.
