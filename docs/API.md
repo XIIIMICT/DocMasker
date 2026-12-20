@@ -12,8 +12,10 @@ in `back/src/masking/file_result_cache.py` and is re-exported by `router.py`;
 the HTTP routes and cache access stay in `router.py`.
 
 The **browser never calls the backend directly**: `front/src/app/api/*/route.ts`
-proxies each path server-side to `BACKEND_INTERNAL_URL`. CORS is enabled on the
-backend only for direct dev access (curl/tools); there is no browser CORS hop.
+proxies each data path server-side to `BACKEND_INTERNAL_URL`. All `/api/*`
+routes require a signed identity from the Next proxy. CORS allows only the
+canonical `AUTH_APP_ORIGIN`; there is no browser CORS hop. OIDC setup and the
+local Keycloak realm are documented in `docs/KEYCLOAK.md`.
 
 Interactive OpenAPI docs: `/docs`, `/redoc`, `/openapi.json` (FastAPI defaults).
 The schema is an **explicit contract**: response models and status codes are
@@ -30,7 +32,8 @@ below. Generated types provide **no runtime validation**.
 | Content types | JSON bodies for text endpoints; `multipart/form-data` for file endpoints; `application/zip` for all file responses |
 | Filenames | RFC 5987 `Content-Disposition`: ASCII fallback + `filename*=UTF-8''…` for Cyrillic names |
 | Errors | one stable envelope (below): Russian user-facing `detail` + machine `code` + `request_id` |
-| PII | Raw entity values/offsets never leave the API in JSON (`stats` is aggregate-only); keys files are the only carrier of originals. Error bodies never contain tracebacks, paths, DB messages, submitted PII or keys |
+| PII | `stats` is aggregate-only; owner-scoped reviews intentionally return fragments, OCR and coordinates. Error bodies never contain tracebacks, paths, DB messages, submitted PII or keys |
+| Authentication | Required Keycloak session; the Next proxy signs identity headers, and FastAPI verifies them. Job status/result/cancel use the authenticated user's OIDC `sub`; profile theme uses the same identity (`docs/KEYCLOAK.md`) |
 | Caching | Every `/api/*` response sends `Cache-Control: no-store` and `Pragma: no-cache` (ASGI middleware); per-route `Content-Disposition`/`Content-Type` are preserved. Proxies use `cache: "no-store"` and forward both headers |
 
 ### Stable error contract (Phase 6, §8.1)
@@ -53,7 +56,9 @@ rounded up from `JOBS_RETRY_AFTER_SECONDS`). The envelope, the localized Russian
 receives this header. The Next proxies forward it verbatim. There is no
 server-side automatic retry: the client resubmits after the hint.
 
-`code` is stable and machine-readable (`empty_text`, `text_too_large`,
+`code` is stable and machine-readable (`unauthorized`, `origin_forbidden`,
+`authentication_failed`, `identity_unavailable`, `too_many_requests`,
+`empty_text`, `text_too_large`,
 `invalid_keys`, `invalid_extension`, `invalid_package`, `encrypted_package`,
 `zip_bomb`, `unsafe_xml`, `executor_busy`, `queue_full`, `result_not_ready`,
 `result_expired`, `job_not_found`, `validation_error`, `bad_request`,
@@ -94,7 +99,9 @@ Non-HTTP contracts are explicitly *not* covered: the ZIP-internal
 | `200` | success | all |
 | `202` | accepted as a durable job (`JobAccepted`) | oversized sync input, `POST /api/jobs` |
 | `204` | cancelled (no response body) | `DELETE /api/jobs/{id}` |
-| `404` | unknown job id or expired result artifact | `/api/jobs/{id}`, `/result` |
+| `401` | missing, invalid or stale signed identity | every `/api/*` route |
+| `403` | write request has an unexpected Origin | write endpoints |
+| `404` | unknown, other user's, ownerless or expired job/result | `/api/jobs/{id}`, `/result` |
 | `409` | job not ready yet | `/api/jobs/{id}/result` |
 | `413` | text/keys over `MAX_TEXT_CHARS`/`MAX_KEYS_CHARS`, or upload size/entry/zip-bomb limits | text + file endpoints |
 | `415` | malformed / non-Word / encrypted OPC-ZIP package | file endpoints |
@@ -132,6 +139,25 @@ default `UPLOAD_MAX_MB`, checked before reading the Blob), 10,000 entries and
 `bounded-zip-scan.ts`). These are usability limits pinned to the backend
 defaults by a front-end drift test, not alternative validation; a deployment
 that changes `UPLOAD_MAX_MB` must revisit them.
+
+## Authentication profile endpoints
+
+The browser-facing Next route and the protected FastAPI route share the path
+`/api/auth/profile`. The Next route verifies the signed application session,
+forwards the request to FastAPI and refreshes the theme in the signed session
+cookie after a successful update. FastAPI persists the preference in
+`users.theme`; the database is canonical and the session cookie is a cache for
+the current page render.
+
+| Method / path | Request | Success | Notes |
+|---|---|---|---|
+| `POST /api/auth/session` | No body; signed identity headers | `200 UserProfileResponse` | Login upsert; returns the stored theme, defaulting to `system` for a new user |
+| `PATCH /api/auth/profile` | `ThemeUpdateRequest` with `theme: system \| light \| dark` | `200 UserProfileResponse` | Updates only the current authenticated user's theme |
+
+Both backend routes require a fresh signed identity and an allowed `Origin`.
+They are uncacheable. Invalid theme values return the standard sanitized
+`422` error; missing identity returns `401` and a disallowed origin returns
+`403`. The response contains only the theme preference, not profile claims.
 
 ## `GET /health`
 
@@ -220,13 +246,193 @@ keys-section order). Response (`LabelsResponse`):
 }
 ```
 
-`GET /api/profiles` and `profile_id` were removed; setting `MASK_LABELS` in the
-environment still fails backend startup. The frontend consumes a generated
-copy of this catalogue (`gen:labels`, CI freshness check).
+The immutable detector configuration remains the source of labels and rules.
+The separate format-aware review-selection catalogue is exposed by
+`GET /api/masking-profiles?format=text|docx|xlsx|pdf`; its templates select detector
+categories and do not mutate that configuration. The frontend consumes the
+generated label catalogue (`gen:labels`, CI freshness check).
+
+## Review-selection catalogue and snapshot
+
+`GET /api/masking-profiles?format=text|docx|xlsx|pdf` returns supported attributes,
+groups, preset selections, registry/schema versions and format limitations.
+Built-in presets are `ai` («Передача в нейросеть»), `external` («Передача
+третьим лицам») and `public` («Публичное размещение»). The first excludes
+`amount`; the second excludes `organization` and `amount`; the third includes
+every category supported by the selected format. Money amounts run only when
+the selection includes `amount`. Pasted text and TXT share the `text` catalogue.
+The Next proxy adds an opaque, account-scoped `storage_scope` for local
+preferences. Category selection is separate from the processing-protection
+profile; availability of each handler is reported by the feature endpoints.
+
+`POST /api/masking-profiles/snapshot` accepts a strict JSON object with
+`format`, `profile_id`, `profile_version`, `registry_version` and
+`attribute_ids`. It returns the canonical attribute order plus
+`schema_version`, `engine_version` and a non-reversible `snapshot_id`. A stale
+registry or incompatible format/selection returns 422. The snapshot contains no
+document values. Review analysis identity additionally binds the source hash,
+format, selected categories, immutable rule/configuration version and supplied
+snapshot context.
+
+A mask request may include the complete returned `profile_snapshot`. For
+`/api/mask` it is a nested JSON object. For `/api/mask-file` and mask jobs it
+is a JSON-encoded multipart field. The server verifies format, versions,
+canonical attribute order and digest before cache access. A stale, altered or
+incompatible snapshot yields 422. Omitting it retains legacy detection.
+The ID contributes to the owner- and input-specific deduplication key. Workers
+revalidate the stored selection before execution. Personal-result cache access
+is disabled pending end-to-end isolation verification.
+
+## Office review and original recovery
+
+All Office endpoints require the authenticated identity and the normal Origin
+check for writes. `GET /api/office/features` reports readiness for each of
+`docx`, `xlsx`, `xlsm` and `rtf`. RTF is available only when the isolated
+converter passes its readiness probe.
+
+`POST /api/office/documents` accepts one multipart `file`, a JSON-encoded
+`profile_snapshot` and `processing_profile` (`basic`, `enhanced`, `strict`,
+default `basic`). It returns 202 with an opaque document id, revision and
+state. The snapshot format must be `docx` for DOCX/RTF or `xlsx` for
+XLSX/XLSM. `GET /api/office/documents/{id}` reports processing progress and,
+when ready, the review fragments and proposals for that owner. The review JSON
+contains document content and has the usual `no-store` headers. A different
+owner receives 404. RTF inputs are limited to 8 MiB; the configured upload
+limit also applies when it is lower.
+
+`PATCH /api/office/documents/{id}` takes the current `revision` and a bounded
+`decisions` array. Every accepted or rejected proposal has an `id` and
+boolean `accepted`; manual ranges also carry their exact source coordinates,
+category and text. The request stream is capped at 4 MiB plus 8 KiB of JSON
+envelope before parsing, independently of `Content-Length`. The serialized
+decisions have a 4 MiB limit. A successful edit increments the revision and revokes an
+earlier result. Stale revisions return 409.
+
+`POST /api/office/documents/{id}/confirm` accepts `revision` and the optional
+boolean `allow_no_matches`. It returns 202 while the worker verifies the
+decisions and creates the result. Unresolved or overlapping decisions and
+unsupported content prevent publication. Zero proposals require explicit
+`allow_no_matches=true`. `GET /api/office/documents/{id}/artifacts/result`
+and `/artifacts/keys` serve only the current confirmed revision. `/artifacts/pair`
+returns its bound document and keys together for browser-side packaging.
+`DELETE /api/office/documents/{id}` revokes the review and requests
+cancellation. Internal Office job results are not exposed by the generic job
+result endpoint. `POST /api/office/documents/{id}/retry` restarts a failed
+analysis only while the original is still available; a failed confirmation
+must be reopened and confirmed from its review instead.
+
+`POST /api/office/recover` accepts multipart `file`, separate `keys` and
+`processing_profile`; it returns 202 `{job_id, status_url}`. Poll the generic
+job status, then `GET /api/office/recover/{job_id}` streams the recovered
+original DOCX, RTF, XLSX or XLSM for that owner. The result bytes must match the
+pair exactly; saving them elsewhere can break the binding. An XLSM result is
+an XLSX without macros, while its recovered original can contain macros.
+Re-uploading a valid pair in another authenticated session is supported. See
+`docs/DOCX_SUPPORT.md` and `docs/XLSX_SUPPORT.md` for admission and limitations.
+
+`POST /api/office/batches` accepts a ZIP and a DOCX `profile_snapshot`. Before
+submitting any review it validates all archive paths, duplicate names,
+compression methods, declared and actual sizes, CRCs and supported file
+signatures. The bounds are 20 entries, 20 MiB compressed, 100 MiB expanded,
+25 MiB per file and 8 MiB per RTF; a lower configured upload limit also applies
+to the ZIP. Nested ZIPs and encrypted members are
+rejected. Unsupported files are reported as skipped. Each supported DOCX,
+RTF, XLSX or XLSM becomes a separate owner-scoped Office review in the queue;
+Excel receives a newly validated snapshot of the same selected categories.
+The 202 response reports acceptance or a safe error for each entry, including
+when queue admission or RTF availability fails for an individual file. The
+browser can package confirmed results and bound keys into numbered pairs and
+recover all of them before offering an originals-only ZIP. Recovery accepts at
+most 20 pairs and 100 MiB, rejects unexpected paths, duplicates and nested
+entries, and does not publish an archive if any pair fails.
+
+## PDF review and conversion (`/api/pdf`)
+
+`GET /api/pdf/features` reports handler readiness. `POST /api/pdf/reviews`
+accepts multipart `file`, `mode` (`mask` or `convert`), the applicable category
+snapshot and `processing_profile`; it returns 202 `{job_id, status_url}`.
+`GET /api/pdf/jobs/{id}` reports status, phase, progress, safe error details,
+the bound profile and the review when ready. Each id and artifact is scoped to
+the authenticated owner. Upload, page, raster, OCR and result limits are in
+`docs/PDF_OCR_MVP.md`.
+
+`POST /api/pdf/jobs/{id}/actions` submits `mask_export`, `mask_rotate`,
+`convert_docx`, `convert_xlsx`, `convert_rotate`, `convert_spelling` or
+`convert_reocr`; the 202 response names another job. Action requests bind to
+the review source and page hashes. Export also carries `draft_revision` and
+must match the saved draft; stale revisions and changed runtimes return 409.
+`GET`/`PUT /api/pdf/jobs/{id}/draft` reads or updates `{revision, draft}` with
+optimistic concurrency. JSON edits are limited to 4 MiB plus envelope.
+`GET /api/pdf/jobs/{id}/files/{name}` serves only a fixed set of owner-matched
+page images, export files, optional pixel keys and helper/handoff JSON.
+`POST /api/pdf/recover` accepts the masked PDF and pixel keys and returns a
+202 job; `restored.pdf` is downloaded from its file endpoint. A failed PDF job
+with retained input may be retried at `POST /api/pdf/jobs/{id}/retry`.
+
+Masking produces a flattened raster PDF; optional pixel keys recover the
+visible raster, not the original PDF bytes. Recognized DOCX/XLSX contain
+unmasked text until handed to Office review. Re-OCR and spelling suggestions
+require user approval. PDF formats and safety limitations are documented in
+`docs/PDF_OCR_MVP.md` and `docs/PDF_TO_DOCX_MVP.md`.
+
+## Protection and browser packages
+
+Processing protection is separate from category presets. Each Office or PDF
+review stores its selected profile; enhanced text uses the enhanced worker and
+strict operations use a one-shot handler. An unavailable or mismatched
+handler returns a safe 503/409 and is never replaced with a weaker profile.
+The browser uses the stronger of the document's recorded minimum and the
+current choice when offering keys. Basic keys may be plain or protected with a
+password of at least eight characters. Enhanced keys require at least eight;
+their ZIP leaves the document readable by default. Strict keys and ZIP require
+at least twelve. The optional whole-ZIP encryption is separate from protected
+YAML. Passwords and key encryption are handled in the browser and are never
+sent to the service. Document-only and originals-only ZIPs have no automatic
+password protection.
+
+## Personal queue (`/api/queue`)
+
+`GET /api/queue` returns this authenticated owner's Office reviews, PDF
+workflows, recovery operations and generic jobs in descending creation/id
+order. `category` accepts `all`, `active`,
+`review`, `done`, `error` or `cancelled`; `limit` is 1–50 (default 20) and
+`cursor` continues the current ordering. Counts cover all categories, not only
+the current page. Each request reconciles up to 50 finished Office operations
+independently of the current filter, so a larger backlog may take several
+refreshes to settle. Entries contain safe status, progress, deadline and a sanitized
+display name read from private artifacts; the name is never stored in SQL or
+logs. Missing names fall back to a format label. Internal Office jobs and their
+archives do not appear as generic entries.
+
+`DELETE /api/queue/jobs/{id}` revokes an owned terminal result (including PDF
+descendants) and
+returns 202; worker cleanup removes its files. Active generic jobs use the
+existing cancellation endpoint. Office entries use the Office delete endpoint.
+The queue and artifacts use the same authentication and no-store policy as the
+rest of the API.
+
+The queue can collect up to 20 confirmed Office results in a documents-only
+ZIP or a bound-pair ZIP, each limited to 100 MiB. Any failed or cancelled
+fetch prevents archive download. `POST /api/queue/jobs/{id}/retry` retries a
+failed Office recovery while its input and keys are retained; the profile and
+owner are preserved. Failed PDF and Office recovery inputs are retained only
+until job expiry or owner deletion for this retry.
+
+`DELETE /api/queue` revokes the owner's current database snapshot across all
+pages, marks running jobs for cancellation and returns `{deleted, pending,
+failed}`. Revocation is immediate; `pending` counts entries awaiting background
+artifact cleanup, and `deleted` is zero until that cleanup happens. Work
+inserted after the snapshot is not affected. The worker collects terminal
+jobs and deleted Office reviews in bounded batches. If a concurrent update
+prevents the snapshot from being revoked, the transaction rolls back and the
+endpoint returns `queue_changed` (409).
 
 ## `POST /api/mask`
 
-Body (`MaskRequest`): `{"text": "..."}`. Response (`MaskResponse`, 200):
+The `MaskRequest` body requires `text` and accepts a `text` snapshot. The
+200 `MaskResponse` includes `profile_snapshot` only for an explicitly selected
+profile. The same field in a job's `result.json` restores the selection after
+reload. A request without a profile returns the following shape.
 
 ```json
 {
@@ -246,23 +452,24 @@ Body (`MaskRequest`): `{"text": "..."}`. Response (`MaskResponse`, 200):
 - `stats` is **aggregates only** — no raw values/offsets (F-09).
 - `keys` is a YAML v2 string (empty when nothing was masked). See
   `docs/MASKING_CONFIGURATION.md`.
-- Empty/whitespace text → 422; over `MAX_TEXT_CHARS` → 413; unknown profile →
-  422. Over `SYNC_MAX_TEXT_CHARS` → `202 + JobAccepted` (below).
+- Empty/whitespace text → 422; over `MAX_TEXT_CHARS` → 413. Over
+  `SYNC_MAX_TEXT_CHARS` → `202 + JobAccepted` (below).
 
 ## `POST /api/unmask`
 
 Body (`UnmaskRequest`): `{"text": "<masked>", "keys": "<YAML>"}`.
 Response (`UnmaskResponse`, 200): `{"text": "<restored>"}`.
 
-Restoration is a plain placeholder→value `str.replace` per `[LABEL_N]`
-(self-delimiting, order-independent). Unknown placeholders stay as-is. Keys are
+Restoration scans the masked input once. Replacement values are never
+reinterpreted as placeholders. Unknown placeholders stay as-is. Keys are
 validated by `validate_keys_yaml` first (see `docs/MASKING_CONFIGURATION.md`): invalid →
 422 with a Russian `detail`. Oversized text/keys → 413. Over
 `SYNC_MAX_TEXT_CHARS` → `202 + JobAccepted`.
 
 ## `POST /api/mask-file`
 
-Multipart: `file` (`.docx`). Response is a **flat ZIP** (200,
+The multipart body contains `file` (`.docx`) and an optional `profile_snapshot`
+for the `docx` format. The response is a **flat ZIP** (200,
 `application/zip`, `Content-Disposition: attachment`, `Cache-Control: no-store`)
 — not a bare `.docx` — containing the same entries for sync and job paths (§7):
 
@@ -380,6 +587,7 @@ polls and downloads the result with the *same* result panes/download UX.
 | `file` | `.docx` for `*_file` kinds |
 | `keys` | demasking keys YAML for `unmask_*` kinds |
 | `filename` | original file name for the result archive |
+| `profile_snapshot` | Optional JSON string for `mask_text` (text or TXT) and `mask_file` (DOCX). Restoration jobs reject this field. |
 
 Response 202 (`JobAccepted`):
 
@@ -392,10 +600,13 @@ Response 202 (`JobAccepted`):
 }
 ```
 
-Inputs are spooled to the private `jobs-data` volume under the opaque id; only
-metadata goes into PostgreSQL (authoritative job state). No PII/keys in DB rows, logs or headers. Bounded
-queue (`JOBS_MAX_ACTIVE`) → 429. Opaque ids are the IDOR guard in this
-single-tenant/private deployment (no auth — see `TODO.md`).
+Inputs are spooled to the private `jobs-data` volume under the opaque id. The
+PostgreSQL row stores `owner_sub` and operational metadata, never input text,
+keys, entity values or filenames. Status, result and cancellation queries are
+filtered by the authenticated subject; a different user's UUID and a legacy
+ownerless job return the same 404 as a missing id. New cache keys and active-job
+deduplication include the owner scope. The global bounded queue
+(`JOBS_MAX_ACTIVE`) still returns 429.
 
 ### `GET /api/jobs/{id}`
 
@@ -434,8 +645,10 @@ One **flat ZIP** (200, `application/zip`, `Cache-Control: no-store`):
 | `mask_file` | masked `.docx` + keys `.yaml` + `manifest.json` (same as sync) |
 | `unmask_file` | restored `.docx` + `manifest.json` (same as sync) |
 
-409 while the job is not `succeeded`; 404 for an unknown id or when the result
-artifact expired (TTL `JOBS_TTL_SECONDS`). The front unpacks `result.json` via
+Only the four kinds above can expose a generic result. Internal workflow jobs
+have a null `result_url` and return 404 here, including for the owner. Public
+jobs return 409 before success and 404 for an unknown id, another user's id
+or an expired artifact (TTL `JOBS_TTL_SECONDS`). The front unpacks `result.json` via
 `jobToMaskResponse`/`jobToUnmaskResponse` and the file ZIPs via
 `jobBundle`/`jobRestoreBundle` (`front/src/shared/api/mask-helpers.ts`).
 

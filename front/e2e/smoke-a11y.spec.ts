@@ -20,6 +20,13 @@ async function focusByKeyboard(page: Page, locator: Locator, maxTabs = 20): Prom
 test("ссылка поддержки раскрывается с исходной длительностью 180/220 мс", async ({ page }) => {
     await page.goto("/");
     await expect(page.locator(".support-link")).toBeVisible();
+    await expect
+        .poll(() =>
+            page
+                .locator(".support-link")
+                .evaluate((link) => getComputedStyle(link).transitionProperty),
+        )
+        .toBe("gap, background-color");
     const styles = await page.evaluate(() => {
         const link = document.querySelector(".support-link");
         const label = document.querySelector(".support-link__label");
@@ -101,6 +108,13 @@ test("reduced-motion убирает переходы приложения, со�
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/");
     await expect(page.locator(".support-link")).toBeVisible();
+    await expect
+        .poll(() =>
+            page
+                .locator(".support-link")
+                .evaluate((link) => getComputedStyle(link).transitionProperty),
+        )
+        .toBe("gap, background-color");
     const styles = await page.evaluate(() => {
         const link = document.querySelector(".support-link");
         const label = document.querySelector(".support-link__label");
@@ -190,6 +204,22 @@ test("на узком экране подпись поддержки остаё�
     await page.setViewportSize({ width: 390, height: 844 });
     await page.goto("/");
     const link = page.locator(".support-link");
+    await expect(link).toBeInViewport({ ratio: 1 });
+    const controls = page.locator(".brand button, .profile-pill, .support-link");
+    await expect(controls).toHaveCount(3);
+    const fits = await controls.evaluateAll((elements) =>
+        elements.every((element, index) => {
+            const rect = element.getBoundingClientRect();
+            const next = elements[index + 1];
+            return (
+                element.scrollWidth <= element.clientWidth &&
+                rect.left >= 0 &&
+                rect.right <= window.innerWidth &&
+                (!next || rect.right <= next.getBoundingClientRect().left)
+            );
+        }),
+    );
+    expect(fits).toBe(true);
     await focusByKeyboard(page, link);
     await expect(page.getByRole("tooltip")).toContainText("Связаться с разработчиком");
     await expect(page.locator(".support-link__label")).toHaveCSS("max-width", "0px");
@@ -358,14 +388,14 @@ test.describe("axe WCAG 2/2.1 A/AA scans", () => {
         await expect(
             page.getByText("Файл замаскируется после нажатия «Замаскировать»"),
         ).toBeVisible();
-        await page.waitForFunction(
-            () => document.querySelectorAll(".docx-viewer__surface p").length > 0,
-        );
+        await expect(
+            page.frameLocator(".docx-viewer__surface iframe").locator("p").first(),
+        ).toBeVisible();
         await expectNoWcagViolations(page, "DOCX / preview + status");
     });
 
     test("axe: ошибка обработки DOCX", async ({ page }) => {
-        await page.route("**/api/mask-file", async (route) => {
+        await page.route("**/api/office/documents", async (route) => {
             await route.fulfill({
                 status: 422,
                 contentType: "application/json",
@@ -379,7 +409,9 @@ test.describe("axe WCAG 2/2.1 A/AA scans", () => {
         await page.goto("/");
         await page.setInputFiles(DATA_FILE_INPUT, SAMPLE_DOCX);
         await page.getByRole("button", { name: "Замаскировать" }).click();
-        await expect(page.getByRole("textbox", { name: "Ошибка" })).toHaveValue(/Ошибка:/);
+        await expect(
+            page.getByRole("alert").filter({ hasText: "Файл не прошёл проверку." }),
+        ).toBeVisible();
         await expectNoWcagViolations(page, "DOCX / error");
     });
 
@@ -397,19 +429,48 @@ test.describe("axe WCAG 2/2.1 A/AA scans", () => {
         await expectNoWcagViolations(page, "narrow / demask validation");
     });
 
-    test("axe: тёмная тема с активной кнопкой", async ({ page }) => {
+    test("axe: dark theme with an active button", async ({ page }) => {
         await page.goto("/");
-        await page.evaluate(() => localStorage.setItem("theme", "dark"));
-        await page.reload();
-        await expect(page.locator("html")).toHaveClass(/dark/);
-        await page
-            .getByRole("textbox", { name: MASK_DATA })
-            .fill("Иван Петров, тел +7 900 123-45-67");
-        await page.getByRole("button", { name: "Замаскировать" }).click();
-        await expect(page.getByRole("textbox", { name: "Результат" })).toHaveValue(/\[PERSON_1\]/, {
-            timeout: 30000,
-        });
-        await expectNoWcagViolations(page, "dark / populated");
+        await page.locator(".profile-pill").click();
+        const modal = page.locator(".profile-modal");
+        const selected = await modal
+            .locator(".theme-selector button[aria-checked=true]")
+            .getAttribute("data-preference");
+        let originalTheme: "system" | "light" | "dark" = "system";
+        if (selected === "light" || selected === "dark") originalTheme = selected;
+
+        try {
+            if (originalTheme !== "dark") {
+                await modal.locator('.theme-selector button[data-preference="dark"]').click();
+                await modal.locator(".profile-modal__save").click();
+                await expect(modal).toBeHidden();
+                await page.locator(".profile-pill").click();
+            }
+            await expect(page.locator("html")).toHaveClass(/dark/);
+            await expect(modal).toBeVisible();
+            await expectNoWcagViolations(page, "dark / profile");
+            await page.keyboard.press("Escape");
+            await expect(modal).toBeHidden();
+            await page
+                .getByRole("textbox", { name: MASK_DATA })
+                .fill("Иван Петров, тел +7 900 123-45-67");
+            await page.getByRole("button", { name: "Замаскировать" }).click();
+            await expect(page.getByRole("textbox", { name: "Результат" })).toHaveValue(
+                /\[PERSON_1\]/,
+                { timeout: 30000 },
+            );
+            await expectNoWcagViolations(page, "dark / populated");
+        } finally {
+            if (originalTheme !== "dark") {
+                await page.goto("/");
+                await page.locator(".profile-pill").click();
+                await modal
+                    .locator('.theme-selector button[data-preference="' + originalTheme + '"]')
+                    .click();
+                await modal.locator(".profile-modal__save").click();
+                await expect(modal).toBeHidden();
+            }
+        }
     });
 });
 
@@ -431,6 +492,9 @@ test("клавиатура: логичный порядок фокуса, вид
             .filter(
                 (element) =>
                     element.tabIndex >= 0 &&
+                    // A single-select group is one Tab stop. Arrow keys move
+                    // inside it, covered separately in smoke-intake.spec.ts.
+                    !element.matches('.format-menu [role="radio"][aria-checked="false"]') &&
                     !element.hasAttribute("disabled") &&
                     element.getAttribute("aria-disabled") !== "true",
             )

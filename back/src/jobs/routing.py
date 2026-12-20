@@ -7,19 +7,23 @@ create a cycle.
 """
 
 import hashlib
+import json
 from collections.abc import Callable
 from pathlib import Path
 from typing import IO, TYPE_CHECKING
 
 from src.config import Settings, get_settings
+from src.errors import ApiError
 
 from .dependencies import artifact_store, job_repository, should_use_job
 from .models import JobKind
 from .readiness import check_artifact_storage
-from .repository import IllegalTransitionError
+from .repository import IllegalTransitionError, JobNotFoundError
 from .schemas import JobAccepted
 
 if TYPE_CHECKING:
+    from src.masking.profile_types import ProfileSnapshot
+
     from .cache import CacheFingerprint
     from .repository import JobRepository
     from .storage import ArtifactStore
@@ -30,6 +34,17 @@ def _touch_or_raise(repo: JobRepository, job_id: str) -> None:
     if not repo.touch_staging(job_id):
         msg = "staging lease lost during upload"
         raise IllegalTransitionError(msg)
+
+
+def _raise_if_cleared(repo: JobRepository, job_id: str, error: Exception) -> None:
+    if not isinstance(error, IllegalTransitionError):
+        return
+    try:
+        cleared = repo.get(job_id).error_code == "queue_cleared"
+    except JobNotFoundError:
+        return
+    if cleared:
+        raise ApiError("queue_cleared", "Задание отменено при очистке очереди.", 409) from error
 
 
 def job_urls(job_id: str) -> tuple[str, str]:
@@ -63,9 +78,13 @@ def _enqueue(
     kind: JobKind,
     *,
     fingerprint: CacheFingerprint,
+    selection: ProfileSnapshot | None,
     keys_bytes: bytes | None,
     filename: str,
+    owner_sub: str | None,
     write_input: Callable[[ArtifactStore, str], None],
+    job_policy: dict | None = None,
+    processing_lane: str = "shared",
 ) -> JobAccepted:
     """
     Staged, atomic enqueue (brief §3.3), shared by the bytes and path paths.
@@ -89,6 +108,11 @@ def _enqueue(
         max_active=settings.jobs_max_active,
         max_attempts=settings.jobs_max_attempts,
         cache_key=cache_key,
+        processing_policy={**(job_policy or {}), "masking_snapshot": selection.model_dump()}
+        if selection
+        else job_policy,
+        processing_lane=processing_lane,
+        owner_sub=owner_sub,
     )
     if not created:
         # An identical job is already staging/queued/running: attach to it
@@ -101,9 +125,10 @@ def _enqueue(
         store.write(staged.id, "kind", kind.encode("ascii"))
         if keys_bytes is not None:
             store.write(staged.id, "keys", keys_bytes)
-    except Exception:
+    except Exception as error:
         repo.abort_staging(staged.id, "staging_failed")
         store.delete(staged.id)
+        _raise_if_cleared(repo, staged.id, error)
         raise
     try:
         repo.publish_staging(
@@ -112,9 +137,10 @@ def _enqueue(
             keys_artifact="keys" if keys_bytes is not None else None,
             ttl_seconds=settings.jobs_ttl_seconds,
         )
-    except Exception:
+    except Exception as error:
         repo.abort_staging(staged.id, "staging_failed")
         store.delete(staged.id)
+        _raise_if_cleared(repo, staged.id, error)
         raise
     return accepted(staged.id)
 
@@ -125,6 +151,10 @@ def enqueue(
     input_bytes: bytes,
     keys_bytes: bytes | None = None,
     filename: str = "",
+    owner_sub: str | None = None,
+    selection: ProfileSnapshot | None = None,
+    job_policy: dict | None = None,
+    processing_lane: str = "shared",
 ) -> JobAccepted:
     """Enqueue an in-memory (small text / sync-overflow) operation."""
     from .cache import fingerprint_for
@@ -134,12 +164,28 @@ def enqueue(
         input_bytes=input_bytes,
         keys_bytes=keys_bytes,
         filename=filename,
+        owner_sub=owner_sub,
+        snapshot_id=(
+            hashlib.sha256(
+                json.dumps(
+                    {"snapshot": selection.snapshot_id if selection else None, "policy": job_policy}, sort_keys=True
+                ).encode()
+            ).hexdigest()
+            if job_policy
+            else selection.snapshot_id
+            if selection
+            else None
+        ),
     )
     return _enqueue(
         kind,
         fingerprint=key_material,
+        selection=selection,
         keys_bytes=keys_bytes,
         filename=filename,
+        owner_sub=owner_sub,
+        job_policy=job_policy,
+        processing_lane=processing_lane,
         write_input=lambda store, job_id: store.write(job_id, "input", input_bytes),
     )
 
@@ -151,6 +197,10 @@ def enqueue_from_path(
     input_digest: str,
     keys_bytes: bytes | None = None,
     filename: str = "",
+    owner_sub: str | None = None,
+    selection: ProfileSnapshot | None = None,
+    job_policy: dict | None = None,
+    processing_lane: str = "shared",
 ) -> JobAccepted:
     """
     Enqueue a large staged upload without ever loading it into one `bytes`.
@@ -160,18 +210,27 @@ def enqueue_from_path(
     """
     from .cache import fingerprint_for
 
+    if job_policy is not None:
+        binding = json.dumps(job_policy, sort_keys=True, separators=(",", ":"))
+        input_digest = hashlib.sha256(f"{input_digest}\0{binding}".encode()).hexdigest()
     key_material = fingerprint_for(
         kind,
         input_bytes=None,
         input_digest=input_digest,
         keys_bytes=keys_bytes,
         filename=filename,
+        owner_sub=owner_sub,
+        snapshot_id=selection.snapshot_id if selection else None,
     )
     return _enqueue(
         kind,
         fingerprint=key_material,
+        selection=selection,
         keys_bytes=keys_bytes,
         filename=filename,
+        owner_sub=owner_sub,
+        job_policy=job_policy,
+        processing_lane=processing_lane,
         write_input=lambda store, job_id: store.copy_from(
             job_id,
             "input",

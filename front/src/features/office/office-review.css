@@ -1,0 +1,145 @@
+.office-review {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    gap: 0.75rem;
+}
+.office-review__heading,
+.office-review__row,
+.office-review__summary,
+.office-review__progress,
+.office-review__actions {
+    display: flex;
+    align-items: center;
+    flex-wrap: wrap;
+    gap: 0.5rem;
+}
+.office-review__heading,
+.office-review__row,
+.office-review__summary {
+    justify-content: space-between;
+}
+.office-review__heading h1 {
+    font-size: 1.25rem;
+    font-weight: 650;
+}
+.office-review__heading p,
+.office-review__hint,
+.office-review__summary {
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+.office-review__progress progress {
+    flex: 1;
+    min-width: 8rem;
+}
+.office-review__grid {
+    display: grid;
+    flex: 1;
+    min-height: 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
+    overflow-y: auto;
+}
+.office-review__pane {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+    gap: 0.75rem;
+    padding: 1rem;
+    border: 1px solid var(--border);
+    border-radius: var(--field-radius);
+    background: var(--surface);
+}
+.office-review__pane h2 {
+    font-size: 1rem;
+    font-weight: 650;
+}
+.office-review__pane textarea {
+    min-height: 12rem;
+    flex: 1;
+    font-family: inherit;
+    resize: vertical;
+}
+.office-review__select {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    min-width: 0;
+    font-size: 0.875rem;
+}
+.office-review__select select {
+    min-width: 0;
+    max-width: 100%;
+    padding: 0.4rem;
+    border: 1px solid var(--border);
+    border-radius: var(--field-radius);
+    background: var(--surface);
+}
+.office-review__candidates {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    gap: 0.5rem;
+    overflow-y: auto;
+}
+.office-review__candidate {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+    padding: 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: var(--field-radius);
+}
+.office-review__candidate p,
+.office-review__candidate span {
+    color: var(--muted);
+    font-size: 0.875rem;
+    overflow-wrap: anywhere;
+}
+.office-review__candidate-text {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    text-align: left;
+    overflow-wrap: anywhere;
+}
+.office-review__error {
+    color: var(--danger);
+}
+.office-review__footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+.office-review__footer p {
+    max-width: 44rem;
+    color: var(--muted);
+    font-size: 0.875rem;
+}
+@media (width < 64rem) {
+    .office-review__grid {
+        grid-template-columns: 1fr;
+        grid-auto-rows: min-content;
+        align-content: start;
+    }
+    .office-review__pane textarea {
+        min-height: 12rem;
+    }
+    .office-review__candidates {
+        overflow: visible;
+    }
+}
+.office-review__print-host {
+    position: fixed;
+    top: 0;
+    left: -10000px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}

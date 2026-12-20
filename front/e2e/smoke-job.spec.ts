@@ -1,6 +1,8 @@
+import { readFile } from "node:fs/promises";
+
 import { expect, test } from "@playwright/test";
 
-import { MASK_DATA, SAMPLE_DOCX } from "./_helpers";
+import { MASK_DATA, SAMPLE_DOCX, SAMPLE_MASKED_DOCX, switchMode } from "./_helpers";
 import { DATA_FILE_INPUT } from "./helpers/selectors";
 
 test("текстовая маскировка через job (202) показывает результат", async ({ page }) => {
@@ -109,31 +111,35 @@ test("активное задание показывает «Отменить о
     const cancel = page.getByRole("button", { name: "Отменить операцию" });
     await expect(cancel).toBeVisible({ timeout: 15000 });
     await expect(page.getByRole("button", { name: "Выбрать файл" })).toHaveCount(0);
+    const progress = page.getByRole("progressbar", { name: "Обработка задания" });
+    await expect(progress).toHaveAttribute("value", "30");
+    await expect(page.getByRole("status")).toContainText("Поиск совпадений");
+    await page.reload();
+    await expect(progress).toHaveAttribute("value", "30");
+    await expect(cancel).toBeVisible();
     await cancel.click();
+    await expect(progress).toHaveCount(0);
     await expect(cancel).toHaveCount(0);
     expect(cancelled).toBe(true);
 });
 
-test("результат маскировки файла требует manifest.json и берёт статистику из него", async ({
+test("демаскировка файла требует manifest.json и показывает неприменённые ключи", async ({
     page,
 }) => {
     const JSZip = (await import("jszip")).default;
     const manifest = {
         schema_version: 1,
-        operation: "mask_file",
+        operation: "unmask_file",
         status: "succeeded",
         complete: true,
         masking_ruleset_version: 1,
         exception_config_digest: "digest",
         input: { sha256: "abc", size_bytes: 12 },
         output: {
-            document_name: "doc (замаскированный).docx",
-            keys_name: "doc (ключи демаскировки).yaml",
+            document_name: "doc (восстановленный).docx",
         },
         statistics: {
-            total_occurrences: 2,
-            occurrences_by_label: { person: 1, email: 1 },
-            unique_by_label: { person: 1, email: 1 },
+            unused_keys: ["Учебное значение"],
         },
         coverage: {
             processed_parts: ["main_document", "footnotes"],
@@ -144,12 +150,11 @@ test("результат маскировки файла требует manifest
         cache: { hit: false, namespace_version: 1 },
     };
     const zip = new JSZip();
-    zip.file("doc (замаскированный).docx", "masked-docx");
-    zip.file("doc (ключи демаскировки).yaml", "Физлица:\n  - Иван Петров");
+    zip.file("doc (восстановленный).docx", await readFile(SAMPLE_DOCX));
     zip.file("manifest.json", JSON.stringify(manifest));
     const archive = Buffer.from(await zip.generateAsync({ type: "nodebuffer" }));
 
-    await page.route("**/api/mask-file", async (route) => {
+    await page.route("**/api/unmask-file", async (route) => {
         await route.fulfill({
             status: 200,
             contentType: "application/zip",
@@ -159,23 +164,29 @@ test("результат маскировки файла требует manifest
     });
 
     await page.goto("/");
-    await page.setInputFiles(DATA_FILE_INPUT, SAMPLE_DOCX);
-    await page.getByRole("button", { name: "Замаскировать" }).click();
-    // Statistics come from the manifest, not from headers.
-    await expect(page.locator(".editor-pane__stats")).toHaveText("2 фрагмента", { timeout: 15000 });
-    await expect(page.getByRole("button", { name: "Скачать ключи демаскировки" })).toBeEnabled();
+    await switchMode(page, "Демаскировка");
+    await page.setInputFiles(DATA_FILE_INPUT, SAMPLE_MASKED_DOCX);
+    await page.getByRole("tab", { name: "Ключи демаскировки" }).click();
+    await page
+        .getByRole("textbox", { name: "Ключи демаскировки" })
+        .fill("Физлица:\n  - Иван Петров\nНомера телефонов:\n  - '+7 900 123-45-67'");
+    await page.getByRole("button", { name: "Демаскировать", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Скачать файл" })).toBeEnabled({
+        timeout: 15000,
+    });
+    const stats = page.locator(".editor-pane__stats");
+    await expect(stats).toHaveText("2 фрагмента");
+    await stats.focus();
+    await expect(page.getByRole("tooltip")).toContainText("Учебное значение");
 
     // A missing/malformed manifest is a clear result error, never "0 entities".
     const badZip = new JSZip();
-    badZip.file("doc (замаскированный).docx", "masked-docx");
-    badZip.file("doc (ключи демаскировки).yaml", "Физлица:\n  - Иван Петров");
+    badZip.file("doc (восстановленный).docx", await readFile(SAMPLE_DOCX));
     const badArchive = Buffer.from(await badZip.generateAsync({ type: "nodebuffer" }));
-    await page.unroute("**/api/mask-file");
-    await page.route("**/api/mask-file", async (route) => {
+    await page.unroute("**/api/unmask-file");
+    await page.route("**/api/unmask-file", async (route) => {
         await route.fulfill({ status: 200, contentType: "application/zip", body: badArchive });
     });
-    await page.getByRole("button", { name: "Удалить файл" }).click();
-    await page.setInputFiles(DATA_FILE_INPUT, SAMPLE_DOCX);
-    await page.getByRole("button", { name: "Замаскировать" }).click();
+    await page.getByRole("button", { name: "Демаскировать", exact: true }).click();
     await expect(page.getByText(/отчёт о результате/i)).toBeVisible({ timeout: 15000 });
 });

@@ -11,8 +11,8 @@ import { useSyncExternalStore } from "react";
 export const SUPPORT_BODY_INTRO =
     "Здесь вы можете описать обнаруженные проблемы или пожелания по улучшению работы проекта. Если это возможно, прикрепите иллюстрационный материал (скриншоты, схемы) — это поможет лучше вас понять. Обращение будет направлено напрямую разработчику сайта, согласование с техподдержкой не требуется. Если проблема срочная, вы также можете позвонить по телефону.";
 
-/** Breakpoint below which the header name is hidden and the label becomes a Tooltip. */
-export const COMPACT_HEADER_QUERY = "(width < 40rem)";
+/** Show the support tooltip when the full label could crowd the profile. */
+export const COMPACT_HEADER_QUERY = "(width < 64rem)";
 
 /**
  * Build the `mailto:` a person opens to write to the developer.

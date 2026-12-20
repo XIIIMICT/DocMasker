@@ -1,4 +1,9 @@
 node_modules
 .next
+.auth
+coverage
+playwright-report
+test-results
+smoke-tests.txt
 .git
 *.tsbuildinfo

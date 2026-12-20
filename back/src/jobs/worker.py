@@ -24,11 +24,13 @@ from collections.abc import Callable
 from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.app_logging import configure_application_logging, log_error, log_event, log_warning
 from src.config import Settings, get_settings
 from src.masking.archives import mark_cache_hit_file, write_archive_to_path
+from src.masking.profiles import checked_snapshot
+from src.masking.review_types import ReviewTypesError
 from src.metrics import (
     inc_lease_renew_failure,
     mark_worker_heartbeat,
@@ -52,6 +54,72 @@ from .operations import JobExecutionError, execute
 from .readiness import ArtifactStorageError, check_artifact_storage
 from .repository import OWNERSHIP_LOST, JobRepository
 from .storage import ArtifactStore
+
+if TYPE_CHECKING:
+    from src.masking.profile_types import ProfileSnapshot
+
+    from .models import Job
+
+
+def _job_selection(current: Job) -> ProfileSnapshot | None:
+    policy = current.processing_policy
+    if policy is None:
+        return None
+    if current.kind in {"office_review", "office_confirm", "restore_original"}:
+        if (
+            not isinstance(policy, dict)
+            or set(policy) != {"processing_profile"}
+            or policy["processing_profile"] not in ("basic", "enhanced", "strict")
+        ):
+            raise JobExecutionError("invalid_configuration")
+        return None
+    if current.kind == "unmask_text" and isinstance(policy, dict) and set(policy) == {"processing_profile"}:
+        if policy["processing_profile"] not in ("enhanced", "strict"):
+            raise JobExecutionError("invalid_configuration")
+        return None
+    if current.kind in {"review_pdf", "review_pdf_docx", "apply_pdf", "restore_pdf"} and isinstance(policy, dict):
+        actions = {
+            "mask_analyze",
+            "mask_export",
+            "mask_rotate",
+            "convert_analyze",
+            "convert_docx",
+            "convert_xlsx",
+            "convert_rotate",
+            "convert_spelling",
+            "convert_reocr",
+            "restore",
+        }
+        if (
+            set(policy) != {"pdf_action", "pdf_parent", "pdf_root", "pdf_reversible", "processing_profile"}
+            or not isinstance(policy["pdf_action"], str)
+            or policy["pdf_action"] not in actions
+            or not isinstance(policy["pdf_reversible"], bool)
+            or policy["processing_profile"] not in ("basic", "enhanced", "strict")
+        ):
+            raise JobExecutionError("invalid_configuration")
+        for field in ("pdf_parent", "pdf_root"):
+            value = policy[field]
+            if value is not None:
+                try:
+                    if not isinstance(value, str) or str(uuid.UUID(value)) != value:
+                        raise ValueError  # noqa: TRY301
+                except ValueError as error:
+                    raise JobExecutionError("invalid_configuration") from error
+        return None
+    if current.kind not in {"mask_text", "mask_file"} or not isinstance(policy, dict):
+        raise JobExecutionError("invalid_configuration")
+    if "processing_profile" in policy and (
+        current.kind != "mask_text" or policy["processing_profile"] not in ("enhanced", "strict")
+    ):
+        raise JobExecutionError("invalid_configuration")
+    if "masking_snapshot" not in policy:
+        return None
+    try:
+        return checked_snapshot(policy.get("masking_snapshot"), "text" if current.kind == "mask_text" else "docx")
+    except ReviewTypesError as error:
+        raise JobExecutionError("invalid_configuration") from error
+
 
 LOGGER = logging.getLogger("docmasker.worker")
 
@@ -80,6 +148,7 @@ RETRYABLE_CODES = frozenset(
         "artifact_io",
         "worker_lost",
         "internal_error",
+        "native_unavailable",
     }
 )
 NON_RETRYABLE_CODES = frozenset(
@@ -189,7 +258,23 @@ class Worker(WorkerMaintenanceMixin):
                 attempt=current.attempt,
                 outcome="ok",
             )
-            cache_key = current.cache_key
+            selection = _job_selection(current)
+            cache_key = (
+                current.cache_key
+                if current.owner_sub is None
+                and (current.processing_policy or {}).get("processing_profile", "basic") == "basic"
+                and current.kind
+                not in {
+                    "office_review",
+                    "office_confirm",
+                    "restore_original",
+                    "review_pdf",
+                    "apply_pdf",
+                    "restore_pdf",
+                    "review_pdf_docx",
+                }
+                else None
+            )
             result_path = _temp_result_path(self._store.root)
             from_cache = bool(cache_key and cache.get_to_path(cache_key, result_path))
             if from_cache:
@@ -202,6 +287,7 @@ class Worker(WorkerMaintenanceMixin):
                     self._store,
                     job_id,
                     progress=self._progress(job_id, claim, heartbeat),
+                    selection=selection,
                     checkpoint=lambda: self._checkpoint(job_id, claim, heartbeat),
                 )
                 self._checkpoint(job_id, claim, heartbeat)
@@ -289,7 +375,8 @@ class Worker(WorkerMaintenanceMixin):
 
     def _fail(self, job_id: str, claim: Claim, error: ErrorClass, kind: object = None) -> None:
         kind_label = safe_kind(kind)
-        attempt = self._repo.get(job_id).attempt
+        job = self._repo.get(job_id)
+        attempt = job.attempt
         # First retry is immediate; subsequent ones use bounded exponential
         # backoff with a hard cap (§3.8). Jitter is omitted for determinism.
         backoff = min(2 ** (attempt - 2), 30.0) if error.retryable and attempt >= 2 else 0.0
@@ -340,8 +427,13 @@ class Worker(WorkerMaintenanceMixin):
                 attempt=attempt,
                 outcome="error",
             )
-            # Failed rows keep metadata for diagnostics, but never input/keys.
-            self._store.delete(job_id)
+            # User-visible document retries require the original private input.
+            # It remains subject to the same owner deletion and TTL as the job;
+            # partial attempt results are never retained after failure.
+            if job.kind in {"review_pdf", "review_pdf_docx", "apply_pdf", "restore_pdf", "restore_original"}:
+                self._store.delete_attempt_artifacts(job_id)
+            else:
+                self._store.delete(job_id)
 
     def run(self) -> None:
         """Poll loop until SIGTERM; bounded by JOBS_CONCURRENCY."""

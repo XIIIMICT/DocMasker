@@ -6,6 +6,8 @@ name: docmasker
 # infra/AGENTS.md.
 include:
   - path: ./infra/compose.db.yaml
+  - path: ./infra/compose.auth.yaml
+  - path: ./infra/compose.migrate.yaml
   # Monitoring services are profile-less; just monitoring[-stand] selects them.
   - path: ./infra/compose.monitoring.yaml
 
@@ -13,7 +15,21 @@ include:
 # override it with POSTGRES_HOST_DOCKER (the compose service name). Same pattern
 # as ReportCollector. Shared by back and both worker variants.
 x-db-env: &db-env
-  DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:?}:${POSTGRES_PASSWORD:?}@${POSTGRES_HOST_DOCKER:-postgres}:5432/${POSTGRES_DB:?}
+  DATABASE_URL: ""
+  POSTGRES_USER: ${POSTGRES_RUNTIME_USER:-docmasker_runtime}
+  POSTGRES_PASSWORD: ${POSTGRES_RUNTIME_PASSWORD:?}
+  POSTGRES_HOST: ${POSTGRES_HOST_DOCKER:-postgres}
+  POSTGRES_PORT: "5432"
+  POSTGRES_MIGRATOR_PASSWORD: ""
+  MIGRATOR_DATABASE_URL: ""
+  KEYCLOAK_ADMIN_PASSWORD: ""
+  OFFICE_RUNNER_SOCKET: /office-work/rtf.sock
+  BASIC_OFFICE_SOCKET: /office-work/engine.sock
+  BASIC_PDF_SOCKET: /pdf-work/pdf.sock
+  ENHANCED_OFFICE_SOCKET: /office-enhanced/engine.sock
+  STRICT_OFFICE_SOCKET: /office-once/once.sock
+  ENHANCED_PDF_SOCKET: /pdf-enhanced/pdf.sock
+  STRICT_PDF_SOCKET: /pdf-once/once.sock
   VALKEY_URL: redis://:${VALKEY_PASSWORD:?}@valkey:6379/0
 
 # Порты задаются один раз в корневом .env (BACKEND_PORT / FRONT_PORT)
@@ -21,6 +37,80 @@ x-db-env: &db-env
 # healthcheck. Все обязательные (:? — при отсутствии compose падает с понятной
 # ошибкой, а не молча подставляет дефолт).
 services:
+  pdf-basic:
+    profiles: [dev, prod]
+    build:
+      context: ./back
+      dockerfile: Dockerfile
+      target: pdf-runner
+    restart: unless-stopped
+    user: "100:101"
+    network_mode: none
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 2
+    mem_limit: 1536m
+    memswap_limit: 1536m
+    pids_limit: 64
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=805306368,mode=0700,uid=100,gid=101
+    volumes:
+      - pdf-work:/pdf-work
+
+  office-runner:
+    profiles: [dev, prod]
+    build:
+      context: ./back
+      dockerfile: Dockerfile
+      target: office-runner
+    restart: unless-stopped
+    user: "100:101"
+    network_mode: none
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 1.5
+    mem_limit: 1g
+    memswap_limit: 1g
+    pids_limit: 64
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,nodev,size=268435456,mode=0700,uid=100,gid=101
+    volumes:
+      - office-work:/office-work
+
+  office-enhanced:
+    extends: office-runner
+    profiles: !override [enhanced]
+    volumes: !override
+      - office-enhanced:/office-work
+
+  pdf-enhanced:
+    extends: pdf-basic
+    profiles: !override [enhanced]
+    volumes: !override
+      - pdf-enhanced:/pdf-work
+
+  office-once:
+    extends: office-runner
+    profiles: !override [strict]
+    restart: "no"
+    environment:
+      OFFICE_SINGLE_USE: "1"
+    volumes: !override
+      - office-once:/office-work
+
+  pdf-once:
+    extends: pdf-basic
+    profiles: !override [strict]
+    restart: "no"
+    environment:
+      PDF_SINGLE_USE: "1"
+    volumes: !override
+      - pdf-once:/pdf-work
+
   back:
     profiles: [prod]
     container_name: dm-back
@@ -36,7 +126,9 @@ services:
         required: true
     environment:
       <<: *db-env
-      BACKEND_CORS_ORIGINS: '${BACKEND_CORS_ORIGINS:-["http://localhost:5001","http://127.0.0.1:5001","${AUTH_APP_ORIGIN:?}"]}'
+      AUTH_APP_ORIGIN: ${AUTH_APP_ORIGIN:?}
+      AUTH_SECRET: ${AUTH_SECRET:?}
+      AUTH_IDENTITY_TTL_SECONDS: ${AUTH_IDENTITY_TTL_SECONDS:-60}
       CACHE_ENABLED: ${CACHE_ENABLED:-true}
       CACHE_KEY_SECRET: ${CACHE_KEY_SECRET:?}
       CACHE_TTL_SECONDS: ${CACHE_TTL_SECONDS:-86400}
@@ -59,6 +151,12 @@ services:
     volumes:
       # Private id-keyed artifact spool, shared with the worker (ADR-0003).
       - jobs-data:/app/jobs
+      - office-work:/office-work:ro
+      - pdf-work:/pdf-work:ro
+      - office-enhanced:/office-enhanced:ro
+      - office-once:/office-once:ro
+      - pdf-enhanced:/pdf-enhanced:ro
+      - pdf-once:/pdf-once:ro
       # Private runtime exceptions: mounted read-only, never baked into the image.
       - ./back/config/masking/exceptions.yaml:/app/config/masking/exceptions.yaml:ro
     networks: [net]
@@ -77,8 +175,16 @@ services:
     command: ["python", "-m", "src.jobs.worker"]
     environment:
       <<: *db-env
+      AUTH_APP_ORIGIN: ${AUTH_APP_ORIGIN:?}
+      AUTH_SECRET: ${AUTH_SECRET:?}
     volumes:
       - jobs-data:/app/jobs
+      - office-work:/office-work:ro
+      - pdf-work:/pdf-work:ro
+      - office-enhanced:/office-enhanced:ro
+      - office-once:/office-once:ro
+      - pdf-enhanced:/pdf-enhanced:ro
+      - pdf-once:/pdf-once:ro
       # Private runtime exceptions: mounted read-only, never baked into the image.
       - ./back/config/masking/exceptions.yaml:/app/config/masking/exceptions.yaml:ro
     depends_on:
@@ -99,14 +205,33 @@ services:
     command: ["python", "-m", "src.jobs.worker"]
     environment:
       <<: *db-env
+      AUTH_APP_ORIGIN: ${AUTH_APP_ORIGIN:?}
+      AUTH_SECRET: ${AUTH_SECRET:?}
+      WORKER_METRICS_HOST: worker-dev
     volumes:
       - jobs-data:/app/jobs
+      - office-work:/office-work:ro
+      - pdf-work:/pdf-work:ro
+      - office-enhanced:/office-enhanced:ro
+      - office-once:/office-once:ro
+      - pdf-enhanced:/pdf-enhanced:ro
+      - pdf-once:/pdf-once:ro
       # Private runtime exceptions: mounted read-only, never baked into the image.
       - ./back/config/masking/exceptions.yaml:/app/config/masking/exceptions.yaml:ro
     depends_on: !override
       back-dev:
         condition: service_started
     networks: !override [net-dev]
+
+  worker-enhanced:
+    extends: worker
+    profiles: !override [enhanced]
+    container_name: dm-worker-enhanced
+    environment:
+      WORKER_LANE: enhanced
+      WORKER_METRICS_HOST: worker-enhanced
+    depends_on: !override {}
+    networks: !override [net, net-dev]
 
   back-dev:
     profiles: !override [dev]
@@ -145,6 +270,24 @@ services:
     environment:
       # Адрес бэкенда для server-side прокси /api/mask (имя сервиса в compose-сети).
       BACKEND_INTERNAL_URL: http://back:${BACKEND_PORT:?}
+      AUTH_APP_ORIGIN: ${AUTH_APP_ORIGIN:?}
+      AUTH_SECRET: ${AUTH_SECRET:?}
+      AUTH_SESSION_MAX_AGE_SECONDS: ${AUTH_SESSION_MAX_AGE_SECONDS:-2592000}
+      AUTH_RATE_LIMIT_MAX: ${AUTH_RATE_LIMIT_MAX:-20}
+      AUTH_TRUSTED_PROXY_COUNT: ${AUTH_TRUSTED_PROXY_COUNT:-0}
+      AUTH_KEYCLOAK_PUBLIC_ISSUER: ${AUTH_KEYCLOAK_PUBLIC_ISSUER:?}
+      AUTH_KEYCLOAK_INTERNAL_ISSUER: ${AUTH_KEYCLOAK_INTERNAL_ISSUER:?}
+      AUTH_KEYCLOAK_TOKEN_ISSUER: ${AUTH_KEYCLOAK_TOKEN_ISSUER:?}
+      AUTH_KEYCLOAK_CLIENT_ID: ${AUTH_KEYCLOAK_CLIENT_ID:-DocMasker}
+      AUTH_KEYCLOAK_CLIENT_SECRET: ${AUTH_KEYCLOAK_CLIENT_SECRET:?}
+      AUTH_KEYCLOAK_SIGNING_ALGORITHMS: ${AUTH_KEYCLOAK_SIGNING_ALGORITHMS:-RS256}
+      AUTH_KEYCLOAK_TOKEN_ENDPOINT_AUTH_METHOD: ${AUTH_KEYCLOAK_TOKEN_ENDPOINT_AUTH_METHOD:-client_secret_basic}
+      DATABASE_URL: ""
+      POSTGRES_PASSWORD: ""
+      POSTGRES_RUNTIME_PASSWORD: ""
+      POSTGRES_MIGRATOR_PASSWORD: ""
+      MIGRATOR_DATABASE_URL: ""
+      KEYCLOAK_ADMIN_PASSWORD: ""
     ports:
       - "${FRONT_PORT:?}:${FRONT_PORT:?}"
     depends_on:
@@ -205,6 +348,13 @@ networks:
     name: dm-net-dev
 
 volumes:
+  pdf-work:
+  pdf-enhanced:
+  pdf-once:
+  office-enhanced:
+  office-once:
+  # Socket only. Each conversion uses the isolated runner's bounded tmpfs.
+  office-work:
   # Never published: job input/result artifacts stay on this private volume,
   # shared only by back and worker (ADR-0003).
   jobs-data:

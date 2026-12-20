@@ -88,10 +88,69 @@ from .exceptions import (  # noqa: F401 - re-exported for backwards compatibilit
     _ExceptionPattern,
     _suppressed,
 )
+from .money import detect_money
 from .windowed import dedupe_boundary_spans, iter_windows
 
-#: Stable detector run order (the profile abstraction was removed in Phase 4).
-DETECTOR_ORDER: tuple[str, ...] = ("email", "link", "phone", "person", "address", "organization")
+#: Stable detector order; review selection filters labels without mutating it.
+DETECTOR_ORDER: tuple[str, ...] = (
+    "email",
+    "link",
+    "bank_details",
+    "phone",
+    "snils",
+    "passport_ru",
+    "person",
+    "address",
+    "organization",
+)
+
+_SNILS_RE = re.compile(r"(?<![0-9])(?:[0-9][ \t\u00a0\u202f-]?){10}[0-9](?![0-9])")
+_PASSPORT_DIGIT_GAP = r"[ \t\u00a0\u202f-]?"
+_PASSPORT_SPACE = r"[ \t\u00a0\u202f]*"
+_PASSPORT_NUMBER_LABEL = (
+    rf"{_PASSPORT_SPACE}(?:[,;:]{_PASSPORT_SPACE})?"
+    rf"(?:номер{_PASSPORT_SPACE}(?::{_PASSPORT_SPACE})?(?:№{_PASSPORT_SPACE})?|№{_PASSPORT_SPACE})"
+)
+_PASSPORT_RE = re.compile(
+    rf"(?<![0-9])(?:[0-9]{_PASSPORT_DIGIT_GAP}){{3}}[0-9]"
+    rf"(?:{_PASSPORT_DIGIT_GAP}|{_PASSPORT_NUMBER_LABEL})"
+    rf"(?:[0-9]{_PASSPORT_DIGIT_GAP}){{5}}[0-9](?![0-9])",
+    re.IGNORECASE,
+)
+_PASSPORT_CONTEXT_RE = re.compile(r"паспорт|серия|номер|паспортные\s+данные", re.IGNORECASE)
+_BANK_DETAILS_PATTERNS: dict[str, re.Pattern[str]] = {
+    "БИК": re.compile(r"(?i)\bБИК\s*[:№]?\s*(\d{9})(?!\d)"),
+    "КПП": re.compile(r"(?i)\bКПП\s*[:№]?\s*(\d{9})(?!\d)"),
+    "Счёт": re.compile(
+        r"(?i)\b(?:р/с|к/с|расч[её]тный\s+сч[её]т|"
+        r"корреспондентский\s+сч[её]т)\s*[:№]?\s*(\d(?:[ \u00a0-]?\d){19})(?![ \u00a0-]?\d)"
+    ),
+    "Карта": re.compile(r"(?i)\b(?:номер\s+)?карт(?:а|ы|у|е)\s*[:№]?\s*(\d(?:[ \u00a0-]?\d){12,18})(?![ \u00a0-]?\d)"),
+    "ИНН": re.compile(r"(?i)\bИНН\s*[:№]?\s*(\d{10}|\d{12})(?!\d)"),
+}
+
+
+def passport_context_found(text: str, start: int, end: int) -> bool:
+    """Return whether passport-related words occur within 60 characters of a candidate."""
+    nearby = text[max(0, start - 60) : min(len(text), end + 60)]
+    return _PASSPORT_CONTEXT_RE.search(nearby) is not None
+
+
+def snils_checksum_is_valid(value: str) -> bool:
+    """Check the SNILS control number; validity does not prove issuance."""
+    digits = re.sub(r"[^0-9]", "", value)
+    if len(digits) != 11:
+        return False
+    total = sum(int(digit) * weight for digit, weight in zip(digits[:9], range(9, 0, -1), strict=True))
+    if total < 100:
+        expected = total
+    elif total in (100, 101):
+        expected = 0
+    else:
+        expected = total % 101
+        if expected == 100:
+            expected = 0
+    return int(digits[9:]) == expected
 
 
 def _cfg() -> MaskingConfig:
@@ -109,6 +168,7 @@ class RuleBasedMasker:
     def __init__(self, labels: Iterable[str] | None = None) -> None:
         cfg = _cfg()
         self.config = cfg
+        self.include_selected_amounts = False
         all_labels = cfg.label_ids()
         if labels is None:
             self.labels = all_labels
@@ -159,6 +219,53 @@ class RuleBasedMasker:
             return
         for match in phonenumbers.PhoneNumberMatcher(text, "RU"):
             yield Entity(PHONE, match.raw_string, match.start, match.end)
+
+    def _find_bank_details(self, text: str) -> Iterator[Entity]:
+        if "bank_details" not in self.labels:
+            return
+        for detail_kind, pattern in _BANK_DETAILS_PATTERNS.items():
+            for match in pattern.finditer(text):
+                start, end = match.span(1)
+                yield Entity("bank_details", match.group(1), start, end, detail_kind=detail_kind)
+
+    def _find_snils(self, text: str) -> Iterator[Entity]:
+        if "snils" not in self.labels:
+            return
+        for match in _SNILS_RE.finditer(text):
+            value = match.group(0)
+            yield Entity("snils", value, match.start(), match.end(), checksum_valid=snils_checksum_is_valid(value))
+
+    def _find_passports_ru(self, text: str) -> Iterator[Entity]:
+        if "passport_ru" not in self.labels:
+            return
+        for match in _PASSPORT_RE.finditer(text):
+            value = match.group(0)
+            yield Entity(
+                "passport_ru",
+                value,
+                match.start(),
+                match.end(),
+                context_found=passport_context_found(text, match.start(), match.end()),
+            )
+
+    def _find_amounts(self, text: str, *, table_header: str = "", table_context: str = "") -> Iterator[Entity]:
+        """Find review-only money candidates while preserving exact value ranges."""
+        if "amount" not in self.labels:
+            return
+        for candidate in detect_money(text, table_header=table_header, table_context=table_context):
+            yield Entity(
+                "amount",
+                text[candidate.start : candidate.end],
+                candidate.start,
+                candidate.end,
+                mask_ranges=candidate.mask_ranges,
+                money_reason=candidate.reason,
+                money_role=candidate.role,
+                money_status=candidate.status,
+                money_canonical=candidate.canonical,
+                money_currency=candidate.currency,
+                money_warning=candidate.warning,
+            )
 
     def _find_persons(self, text: str) -> Iterator[Entity]:
         if PERSON not in self.labels:
@@ -236,19 +343,34 @@ class RuleBasedMasker:
 
     # -- public API -----------------------------------------------------------
 
-    def _detect_window(self, text: str, allowed: frozenset[str] | None = None) -> list[Entity]:
+    def _detect_window(
+        self,
+        text: str,
+        allowed: frozenset[str] | None = None,
+        *,
+        include_amounts: bool = False,
+        amount_context: str = "",
+        amount_table_context: str = "",
+    ) -> list[Entity]:
         """Run the detector registry once over one window (local offsets)."""
         raw: list[Entity] = []
         for detector_id in DETECTOR_ORDER:
             if allowed is not None and detector_id not in allowed:
                 continue
             raw.extend(DETECTORS[detector_id].run(self, text))
+        # Spelled-out amounts need no digits, including in otherwise empty table cells.
+        if include_amounts:
+            raw.extend(self._find_amounts(text, table_header=amount_context, table_context=amount_table_context))
         return raw
 
     def _detect_long(
         self,
         text: str,
         checkpoint: Callable[[], None] | None,
+        *,
+        include_amounts: bool = False,
+        amount_context: str = "",
+        amount_table_context: str = "",
     ) -> list[Entity]:
         """
         Windowed detection for large text (Phase 7 §9.1).
@@ -268,8 +390,20 @@ class RuleBasedMasker:
         ):
             if checkpoint is not None:
                 checkpoint()
-            for entity in self._detect_window(window):
-                raw.append(replace(entity, start=entity.start + offset, end=entity.end + offset))
+            for entity in self._detect_window(
+                window,
+                include_amounts=include_amounts,
+                amount_context=amount_context,
+                amount_table_context=amount_table_context,
+            ):
+                raw.append(
+                    replace(
+                        entity,
+                        start=entity.start + offset,
+                        end=entity.end + offset,
+                        mask_ranges=tuple((start + offset, end + offset) for start, end in entity.mask_ranges),
+                    )
+                )
         unique = dedupe_boundary_spans(raw, lambda e: (e.label, e.start, e.end, e.text))
         return _merge_spans(unique)
 
@@ -279,6 +413,9 @@ class RuleBasedMasker:
         *,
         checkpoint: Callable[[], None] | None = None,
         prefilter: bool = False,
+        include_amounts: bool = False,
+        amount_context: str = "",
+        amount_table_context: str = "",
     ) -> list[Entity]:
         """
         Non-overlapping entities, with never_mask suppression and force-mask.
@@ -288,14 +425,59 @@ class RuleBasedMasker:
         detectors whose input cannot possibly match. Larger text uses bounded
         overlapping windows. `checkpoint` is invoked between windows (§9.1).
         """
+        include_amounts = include_amounts or self.include_selected_amounts
         if len(text) > get_settings().detection_min_chars:
-            merged = self._detect_long(text, checkpoint)
+            merged = self._detect_long(
+                text,
+                checkpoint,
+                include_amounts=include_amounts,
+                amount_context=amount_context,
+                amount_table_context=amount_table_context,
+            )
         else:
             allowed = _cheap_prefilter(text) if prefilter else None
-            merged = _merge_spans(self._detect_window(text, allowed))
+            merged = _merge_spans(
+                self._detect_window(
+                    text,
+                    allowed,
+                    include_amounts=include_amounts,
+                    amount_context=amount_context,
+                    amount_table_context=amount_table_context,
+                )
+            )
         kept = [entity for entity in merged if not _suppressed(entity, self._never_patterns)]
         # always_mask runs over the FULL text, never a window / prefiltered
         # subset: a configured value must never be suppressed by this shortcut.
+        return _merge_spans([*kept, *self._find_always_masked(text)])
+
+    def detect_field(self, text: str, label: str, *, value_start: int = 0) -> list[Entity] | None:
+        """Use the declared type for a full name or a whole identifier field."""
+        raw_value = text[value_start:]
+        value = raw_value.strip()
+        if not value or label not in self.labels:
+            return None
+        if label == PERSON:
+            if not any(character.isalpha() for character in value):
+                return None
+            match = Entity(PERSON, value, 0, len(value))
+        else:
+            if len(value) > 64:
+                return None
+            # The INN provider expects a signature. Use it only for matching.
+            prefix = "ИНН: " if label == "bank_details" else ""
+            match = next(
+                (
+                    candidate
+                    for candidate in DETECTORS[label].run(self, prefix + value)
+                    if candidate.start == len(prefix) and candidate.end == len(prefix) + len(value)
+                ),
+                None,
+            )
+            if match is None:
+                return None
+        start = value_start + len(raw_value) - len(raw_value.lstrip())
+        entity = replace(match, start=start, end=start + len(value))
+        kept = [] if _suppressed(entity, self._never_patterns) else [entity]
         return _merge_spans([*kept, *self._find_always_masked(text)])
 
     def mask(self, text: str, entities: list[Entity] | None = None) -> str:

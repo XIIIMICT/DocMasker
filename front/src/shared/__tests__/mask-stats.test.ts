@@ -70,6 +70,14 @@ describe("countKeysValues", () => {
         expect(stats.unused).toEqual([]);
     });
 
+    it("counts known markers when the label id contains underscores", () => {
+        const keys = "Паспорт РФ:\n  - серия и номер паспорта";
+        const stats = countKeysValues(keys, "[PASSPORT_RU_1] [PASSPORT_RU_1] [CUSTOM_1]");
+
+        expect(stats.byLabel).toEqual({ passport_ru: 2 });
+        expect(stats.uniqueByLabel).toEqual({ passport_ru: 1 });
+    });
+
     it("counts repeated placeholders and lists keys missing from the document", () => {
         const keys = "Физлица:\n  - ЗНАЧЕНИЕ-1\n  - ЗНАЧЕНИЕ-2\n  - ЗНАЧЕНИЕ-3";
         const stats = countKeysValues(

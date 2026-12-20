@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
 
-import { proxyMaskRequest, proxyUnmaskRequest } from "@/shared/api/mask";
+import { proxyMaskRequest, proxyUnmaskRequest } from "@/shared/api/mask-proxy";
 
-import { BACKEND_URL } from "./_fixtures";
+import { authenticatedRequest, BACKEND_URL } from "./_fixtures";
 
 const ORIGINAL_FETCH = globalThis.fetch;
 const ORIGINAL_URL = process.env.BACKEND_INTERNAL_URL;
@@ -17,6 +17,19 @@ afterEach(() => {
 });
 
 describe("proxyMaskRequest", () => {
+    it("rejects requests without the signed application session before contacting the backend", async () => {
+        const fetchMock = mock(async () => new Response("unexpected", { status: 500 }));
+        globalThis.fetch = fetchMock as unknown as typeof fetch;
+
+        const response = await proxyMaskRequest("synthetic input");
+
+        expect(response.status).toBe(401);
+        expect((await response.json()).code).toBe("unauthorized");
+        expect(response.headers.get("Cache-Control")).toBe("no-store");
+        expect(response.headers.get("X-Request-ID")).toBeTruthy();
+        expect(fetchMock).not.toHaveBeenCalled();
+    });
+
     it("forwards the text to the backend and passes the response through", async () => {
         process.env.BACKEND_INTERNAL_URL = BACKEND_URL;
         const fetchMock = mock(async (url: URL | RequestInfo, init?: RequestInit) => {
@@ -34,7 +47,7 @@ describe("proxyMaskRequest", () => {
         });
         globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-        const response = await proxyMaskRequest("Иван");
+        const response = await proxyMaskRequest("Иван", undefined, authenticatedRequest());
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({
             text: "[PERSON_1]",
@@ -54,7 +67,7 @@ describe("proxyMaskRequest", () => {
                 }),
         ) as unknown as typeof fetch;
 
-        const response = await proxyMaskRequest("");
+        const response = await proxyMaskRequest("", undefined, authenticatedRequest());
         expect(response.status).toBe(422);
         expect(await response.json()).toEqual({ detail: "Текст пуст." });
     });
@@ -69,7 +82,7 @@ describe("proxyMaskRequest", () => {
                 }),
         ) as unknown as typeof fetch;
 
-        const response = await proxyMaskRequest("Иван");
+        const response = await proxyMaskRequest("Иван", undefined, authenticatedRequest());
         expect(response.headers.get("X-Request-ID")).toBe("rid-42");
     });
 
@@ -94,7 +107,7 @@ describe("proxyMaskRequest", () => {
                 ),
         ) as unknown as typeof fetch;
 
-        const response = await proxyMaskRequest("Иван");
+        const response = await proxyMaskRequest("Иван", undefined, authenticatedRequest());
         expect(response.status).toBe(429);
         expect(response.headers.get("Retry-After")).toBe("45");
         expect(response.headers.get("X-Request-ID")).toBe("rid-43");
@@ -115,7 +128,7 @@ describe("proxyMaskRequest", () => {
                 }),
         ) as unknown as typeof fetch;
 
-        const response = await proxyMaskRequest("Иван");
+        const response = await proxyMaskRequest("Иван", undefined, authenticatedRequest());
         expect(response.headers.get("Cache-Control")).toBe("no-store");
         expect(response.headers.get("Pragma")).toBe("no-cache");
     });
@@ -147,7 +160,12 @@ describe("proxyUnmaskRequest", () => {
         });
         globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-        const response = await proxyUnmaskRequest("[PERSON_1]", "Физлица:");
+        const response = await proxyUnmaskRequest(
+            "[PERSON_1]",
+            "Физлица:",
+            undefined,
+            authenticatedRequest("/api/unmask"),
+        );
         expect(response.status).toBe(200);
         expect(await response.json()).toEqual({ text: "Иван" });
         expect(fetchMock).toHaveBeenCalledTimes(1);

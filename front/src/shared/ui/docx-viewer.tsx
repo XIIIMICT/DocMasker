@@ -11,6 +11,7 @@ import {
     highlightTexts,
     scheduleHighlightUpdate,
 } from "@/shared/ui/docx-highlight";
+import { sanitizeDocxPreview } from "@/shared/ui/docx-safety";
 
 // Re-exported for existing callers and tests; the implementations live in the
 // React-free highlight module, which never imports this file (no cycle).
@@ -27,6 +28,7 @@ export {
 /** Stable default so an unhighlighted viewer never re-schedules a pass. */
 const NO_HIGHLIGHTS: string[] = [];
 const RENDER_ERROR = "Не удалось отобразить предпросмотр документа.";
+const PREVIEW_DOCUMENT = `<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'none'; style-src 'unsafe-inline'; img-src blob: data:; font-src blob: data:; connect-src 'none'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'"><style>html,body{margin:0;padding:0}.docx-marker{background:#fff36b;color:inherit;padding:0}</style></head><body></body></html>`;
 
 /**
  * Injectable async renderer. `container` is a generation-private staging host:
@@ -46,13 +48,12 @@ export type DocxRender = (
 const defaultRenderDocument: DocxRender = async (blob, container, isCurrent) => {
     const { renderAsync } = await import("docx-preview");
     if (!isCurrent()) return;
-    await renderAsync(blob, container);
+    await renderAsync(blob, container, undefined, { renderAltChunks: false });
 };
 
 /**
- * Renders a .docx Blob into a scrollable pane via the `docx-preview` library.
- * The container is a live document surface: the user can scroll through the
- * rendered pages in the same place a TextArea would occupy.
+ * Renders a .docx Blob inside a sandboxed, script-free preview frame. The
+ * surrounding surface owns scrolling and can be paired with another pane.
  *
  * `surfaceRef` lets a parent observe the scrollable element (e.g. to keep two
  * previews in sync); when omitted, the viewer uses its own internal ref.
@@ -68,7 +69,7 @@ const defaultRenderDocument: DocxRender = async (blob, container, isCurrent) => 
  * deterministic lifecycle tests; production always uses the lazy default.
  *
  * Each generation renders into its own detached staging host. Only a still
- * current generation moves those nodes into the visible surface; an already
+ * current generation moves sanitized nodes into the frame; an already
  * started `renderAsync` therefore cannot overwrite a newer Blob, even if it
  * finishes late. Staging hosts are dropped on switch, unmount, success and
  * failure, so no obsolete DOM, timer or React state survives a generation.
@@ -86,6 +87,8 @@ export function DocxViewer({
 }) {
     const internalRef = useRef<HTMLDivElement>(null);
     const surfaceRef = externalRef ?? internalRef;
+    const frameRef = useRef<HTMLIFrameElement>(null);
+    const [frameDocument, setFrameDocument] = useState<Document | null>(null);
     // Keep the render effect keyed to the blob/surface only: swapping the
     // renderer or the highlight list must never re-parse the document.
     const renderDocumentRef = useRef(renderDocument);
@@ -107,7 +110,7 @@ export function DocxViewer({
     const stagingRef = useRef<Map<number, HTMLDivElement>>(new Map());
     // React detaches refs before passive cleanup on unmount; keep the element
     // so cleanup can still clear the surface it rendered into.
-    const surfaceElementRef = useRef<HTMLDivElement | null>(null);
+    const surfaceElementRef = useRef<HTMLElement | null>(null);
 
     /**
      * Clear one generation's host. The explicit reference matters: a renderer
@@ -133,11 +136,11 @@ export function DocxViewer({
     }, []);
 
     const applyHighlight = useCallback(() => {
-        const container = surfaceRef.current;
+        const container = frameDocument?.body;
         if (!container || !renderedRef.current) return;
         if (lastAppliedRef.current !== generationRef.current) return;
         highlightTexts(container, highlightRef.current);
-    }, [surfaceRef]);
+    }, [frameDocument]);
     const highlightIsCurrent = useCallback(
         () => renderedRef.current && lastAppliedRef.current === generationRef.current,
         [],
@@ -147,7 +150,7 @@ export function DocxViewer({
     // still current. A highlight change re-applies marks in place without
     // re-parsing the document or re-rendering this component.
     const render = useCallback(async () => {
-        const surface = surfaceRef.current;
+        const surface = frameDocument?.body;
         if (!surface) return;
         const generation = ++generationRef.current;
         surfaceElementRef.current = surface;
@@ -176,6 +179,7 @@ export function DocxViewer({
                 discardStaging(generation, staging);
                 return;
             }
+            sanitizeDocxPreview(staging);
             // Move the nodes out of staging; the host itself never becomes
             // the surface, so an obsolete cleanup cannot remove committed DOM.
             surface.replaceChildren(...Array.from(staging.childNodes));
@@ -192,9 +196,10 @@ export function DocxViewer({
             // error path — never a silent unhandled rejection.
             setLocalError(RENDER_ERROR);
         }
-    }, [blob, surfaceRef, discardStaging, discardObsoleteStaging]);
+    }, [blob, frameDocument, discardStaging, discardObsoleteStaging]);
 
     useEffect(() => {
+        if (!frameDocument) return;
         void render();
         const ownedSurface = surfaceElementRef.current;
         return () => {
@@ -209,7 +214,24 @@ export function DocxViewer({
                 ownedSurface.replaceChildren();
             }
         };
-    }, [render, surfaceRef, discardObsoleteStaging]);
+    }, [render, frameDocument, discardObsoleteStaging]);
+
+    useEffect(() => {
+        if (!frameDocument) return;
+        const resize = () => {
+            const frame = frameRef.current;
+            if (!frame) return;
+            frame.style.height = `${Math.max(frameDocument.body.scrollHeight, 1)}px`;
+        };
+        const observer = new ResizeObserver(resize);
+        observer.observe(frameDocument.body);
+        window.addEventListener("resize", resize);
+        resize();
+        return () => {
+            observer.disconnect();
+            window.removeEventListener("resize", resize);
+        };
+    }, [frameDocument]);
 
     // Coalesce rapid keys edits, but only once a render exists and only for
     // the generation currently on screen. Cleanup cancels a stale timer.
@@ -226,7 +248,20 @@ export function DocxViewer({
     return (
         <div className="docx-viewer">
             {localError ? <div className="docx-viewer__error">{localError}</div> : null}
-            <div ref={surfaceRef} className="docx-viewer__surface" />
+            <div ref={surfaceRef} className="docx-viewer__surface">
+                <iframe
+                    ref={frameRef}
+                    title="Предпросмотр документа"
+                    className="docx-viewer__frame"
+                    sandbox="allow-same-origin"
+                    srcDoc={PREVIEW_DOCUMENT}
+                    onLoad={() => {
+                        const next = frameRef.current?.contentDocument;
+                        if (next) setFrameDocument(next);
+                        else setLocalError(RENDER_ERROR);
+                    }}
+                />
+            </div>
         </div>
     );
 }

@@ -1,6 +1,4 @@
-import { randomUUID } from "node:crypto";
-
-import { passThrough, postToBackend } from "@/shared/api/proxy";
+import { passThrough, postToBackend, proxyError, requireProxySession } from "@/shared/api/proxy";
 
 export const dynamic = "force-dynamic";
 
@@ -14,16 +12,11 @@ export const dynamic = "force-dynamic";
  * 202 + a job id — the body is streamed verbatim either way.
  */
 export async function POST(request: Request) {
+    const unauthorized = requireProxySession(request);
+    if (unauthorized) return unauthorized;
     const contentType = request.headers.get("Content-Type");
     if (!contentType || !contentType.toLowerCase().startsWith("multipart/form-data")) {
-        return Response.json(
-            {
-                code: "invalid_multipart",
-                detail: "Ожидается multipart-запрос с файлом.",
-                request_id: randomUUID(),
-            },
-            { status: 415 },
-        );
+        return proxyError(415, "invalid_multipart", "Ожидается multipart-запрос с файлом.");
     }
     const response = await postToBackend(
         "/api/mask-file",
@@ -36,6 +29,7 @@ export async function POST(request: Request) {
         } as RequestInit,
         "mask-file",
         request.signal,
+        request,
     );
     return passThrough(response, [
         "Content-Disposition",

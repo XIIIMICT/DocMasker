@@ -273,10 +273,10 @@ def simulate_sigterm(settings: Settings) -> dict[str, Any]:
     claims = 0
 
     def claim_then_sigterm(
-        *, lease_seconds: float, concurrency: int, worker_id: str | None = None
+        *, lease_seconds: float, concurrency: int, worker_id: str | None = None, lane: str = "shared"
     ) -> tuple[Job, Claim] | None:
         nonlocal claims
-        claimed = original_claim(lease_seconds=lease_seconds, concurrency=concurrency, worker_id=worker_id)
+        claimed = original_claim(lease_seconds=lease_seconds, concurrency=concurrency, worker_id=worker_id, lane=lane)
         if claimed is not None:
             claims += 1
             worker._stop.set()
@@ -470,9 +470,9 @@ def concurrency_batch(settings: Settings, sizes: tuple[int, ...], concurrency: i
     original_claim = repo.claim_with_owner
 
     def timed_claim(
-        *, lease_seconds: float, concurrency: int, worker_id: str | None = None
+        *, lease_seconds: float, concurrency: int, worker_id: str | None = None, lane: str = "shared"
     ) -> tuple[Job, Claim] | None:
-        claimed = original_claim(lease_seconds=lease_seconds, concurrency=concurrency, worker_id=worker_id)
+        claimed = original_claim(lease_seconds=lease_seconds, concurrency=concurrency, worker_id=worker_id, lane=lane)
         if claimed is not None:
             queue_waits.append(round(time.time() - claimed[0].created_at, 6))
         return claimed
@@ -585,7 +585,7 @@ def backup_restore_rehearsal(
 
     engine = create_engine(settings.sqlalchemy_database_url)
     with engine.begin() as connection:
-        connection.execute(text("TRUNCATE TABLE jobs"))
+        connection.execute(text("TRUNCATE TABLE pdf_drafts, office_batches, office_reviews, jobs"))
     engine.dispose()
     for path in store.root.iterdir():
         if path.is_file():

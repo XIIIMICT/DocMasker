@@ -1,24 +1,28 @@
-# Shared override for the one-off Alembic migration AND the gated seed recipes.
-# The `just migrate-docker*` / `just seed-docker*` recipes rebuild
-# docmasker-back:latest from the current tree immediately before running, so
-# the one-off container always uses the newest available source. There is no
-# image version parameter and no `image:` override here.
-#
-# Only `extra_hosts` is overridden; env_file, environment, networks and volumes
-# are INHERITED from the base `back` service. Measured by `docker compose config`:
-# the one-off container does see `jobs-data:/app/jobs` and the read-only
-# exceptions bind. Seeding/migrating never reads or writes that spool — do not
-# treat a DB seed as an artifact recovery point.
-#
-# Usage (see docs/OPERATIONS.md §2):
-#   docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-#     build back
-#   docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-#     run --rm --no-deps -T -e DATABASE_URL back alembic upgrade head
+# One-off migration and gated seed use the backend image built by the recipes.
+# This service is included in the root Compose model but only runs explicitly.
 services:
-  back:
-    # Escape hatch for an external DB published on the Docker host (including
-    # the disposable CI Postgres service). Harmless when the target is the
-    # compose `postgres` service or a production network address.
+  migrator:
+    profiles: [migration]
+    image: docmasker-back:latest
+    env_file:
+      - path: ../.env
+        required: true
+    environment:
+      DATABASE_URL: ${MIGRATOR_DATABASE_URL:-}
+      POSTGRES_USER: ${POSTGRES_MIGRATOR_USER:-docmasker_migrator}
+      POSTGRES_PASSWORD: ${POSTGRES_MIGRATOR_PASSWORD:?}
+      POSTGRES_DB: ${POSTGRES_DB:-dm}
+      POSTGRES_RUNTIME_USER: ${POSTGRES_RUNTIME_USER:-docmasker_runtime}
+      POSTGRES_RUNTIME_PASSWORD: ${POSTGRES_RUNTIME_PASSWORD:?}
+      POSTGRES_MIGRATOR_USER: ${POSTGRES_MIGRATOR_USER:-docmasker_migrator}
+      POSTGRES_MIGRATOR_PASSWORD: ${POSTGRES_MIGRATOR_PASSWORD:?}
+      MIGRATOR_DATABASE_URL: ${MIGRATOR_DATABASE_URL:-}
+      POSTGRES_HOST: ${POSTGRES_HOST_DOCKER:-postgres}
+      POSTGRES_PORT: "5432"
+      AUTH_APP_ORIGIN: ${AUTH_APP_ORIGIN:?}
+      AUTH_SECRET: ${AUTH_SECRET:?}
+      CACHE_KEY_SECRET: ${CACHE_KEY_SECRET:?}
+      KEYCLOAK_ADMIN_PASSWORD: ""
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    networks: [net]

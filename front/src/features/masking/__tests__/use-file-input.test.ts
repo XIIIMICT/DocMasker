@@ -41,6 +41,7 @@ function setup(options: { busy?: boolean; onCancelJob?: () => void } = {}) {
     const hook = renderHook(() => {
         const drafts = useModeDrafts();
         const file = useFileInput({
+            inMaskMode: drafts.inMaskMode,
             busy: options.busy ?? false,
             dragging: drafts.state.dragging,
             inFileMode: drafts.state.selectedFile !== null,
@@ -59,6 +60,90 @@ beforeEach(() => {
 });
 
 describe("useFileInput — file selection", () => {
+    it("reads a dropped data and keys pair atomically, regardless of order", async () => {
+        const { hook } = setup();
+        act(() => hook.result.current.drafts.onModeChange("unmask"));
+        const data = new File(["[PERSON_1]"], "sample.TXT");
+        const keys = new File(["Физлица:\n  - VALUE-A"], "keys.YML");
+        await act(async () => hook.result.current.file.drag.onDrop(dragEvent([keys, data]).event));
+        const first = hook.result.current.drafts.state;
+        expect(first.input).toBe("[PERSON_1]");
+        expect(first.demaskKeys).toContain("VALUE-A");
+        expect(first.inputTab).toBe("data");
+        expect(first.textFile?.name).toBe(data.name);
+        expect(first.keysFile?.name).toBe(keys.name);
+        const unreadable = new File(["x"], "unreadable.yaml");
+        Object.defineProperty(unreadable, "text", {
+            value: () => Promise.reject(new Error("DISK-MARKER")),
+        });
+        const other = new File(["changed"], "other.txt");
+        await act(async () =>
+            hook.result.current.file.onFileSelected(changeEvent([other, unreadable])),
+        );
+        const state = hook.result.current.drafts.state;
+        expect(state.error).toBe("Не удалось прочитать файл ключей.");
+        expect(state.input).toBe(first.input);
+        expect(state.demaskKeys).toBe(first.demaskKeys);
+        await act(async () =>
+            hook.result.current.file.onFileSelected(changeEvent([other, keys, keys])),
+        );
+        expect(hook.result.current.drafts.state.error).toContain("один файл ключей");
+        expect(hook.result.current.drafts.state.input).toBe(first.input);
+    });
+
+    it("ignores a stale TXT read after a new document is selected", async () => {
+        const { hook } = setup();
+        const text = new File(["x"], "old.txt");
+        const newer = new File(["newer"], "new.docx");
+        const deferred = Promise.withResolvers<string>();
+        Object.defineProperty(text, "text", { value: () => deferred.promise });
+        act(() => hook.result.current.file.onFileSelected(changeEvent([text])));
+        act(() => hook.result.current.file.onFileSelected(changeEvent([newer])));
+        await act(async () => deferred.resolve("old"));
+        expect(hook.result.current.drafts.state.selectedFile).toBe(newer);
+        expect(hook.result.current.drafts.state.textBaseName).toBeNull();
+    });
+
+    it("routes PDF by extension in both modes even when the MIME type says text", async () => {
+        const { hook } = setup();
+        const read = mock(() => Promise.resolve("unexpected"));
+        const file = new File(["example"], "sample.PDF", { type: "text/plain" });
+        Object.defineProperty(file, "text", { value: read });
+        act(() => hook.result.current.drafts.update({ input: "draft" }));
+        await act(async () => hook.result.current.file.onFileSelected(changeEvent([file])));
+        expect(read).not.toHaveBeenCalled();
+        expect(hook.result.current.file.format).toBe("pdf");
+        expect(hook.result.current.file.preview).toEqual({
+            name: file.name,
+            size: file.size,
+            extension: "pdf",
+        });
+        act(() => hook.result.current.file.selectFormat("office"));
+        expect(hook.result.current.file.preview).toBeUndefined();
+        expect(hook.result.current.drafts.state.input).toBe("draft");
+        act(() => hook.result.current.drafts.onModeChange("unmask"));
+        await act(async () => hook.result.current.file.onFileSelected(changeEvent([file])));
+        expect(hook.result.current.drafts.state.error).toBeNull();
+        expect(hook.result.current.drafts.state.selectedFile).toBe(file);
+        expect(read).not.toHaveBeenCalled();
+    });
+
+    it("rejects empty or oversized files before any local read", async () => {
+        const { hook } = setup();
+        const huge = new File(["x"], "large.zip");
+        Object.defineProperty(huge, "size", { value: 20 * 1024 ** 2 + 1 });
+        await act(async () => hook.result.current.file.onFileSelected(changeEvent([huge])));
+        expect(hook.result.current.drafts.state.error).toContain("20 МиБ");
+        const largeRtf = new File(["x"], "large.rtf");
+        Object.defineProperty(largeRtf, "size", { value: 8 * 1024 ** 2 + 1 });
+        await act(async () => hook.result.current.file.onFileSelected(changeEvent([largeRtf])));
+        expect(hook.result.current.drafts.state.error).toContain("8 МиБ");
+        await act(async () =>
+            hook.result.current.file.onFileSelected(changeEvent([new File([], "empty.txt")])),
+        );
+        expect(hook.result.current.drafts.state.error).toContain("пуст");
+    });
+
     it("reads a .txt client-side into the editable input", async () => {
         const { hook } = setup();
         const file = new File(["содержимое"], "doc.txt", { type: "text/plain" });
@@ -108,10 +193,12 @@ describe("useFileInput — file selection", () => {
         const { hook } = setup();
         await act(async () => {
             hook.result.current.file.onFileSelected(
-                changeEvent([new File(["x"], "doc.pdf", { type: "application/pdf" })]),
+                changeEvent([new File(["x"], "doc.exe", { type: "text/plain" })]),
             );
         });
-        expect(hook.result.current.drafts.state.error).toBe("Поддерживаются файлы .docx и .txt.");
+        expect(hook.result.current.drafts.state.error).toBe(
+            "Выберите DOCX, RTF, XLSX, XLSM, TXT, PDF или ZIP.",
+        );
         expect(hook.result.current.drafts.state.selectedFile).toBeNull();
     });
 

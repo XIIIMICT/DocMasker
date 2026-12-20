@@ -65,6 +65,8 @@ def _row_to_job(row: Any) -> Job:  # noqa: ANN401 (SQLAlchemy Row is dynamically
     m = row._mapping  # noqa: SLF001 (SQLAlchemy Row internals are stable)
     return Job(
         id=str(m["id"]),
+        owner_sub=m["owner_sub"],
+        processing_policy=m["processing_policy"],
         kind=m["kind"],
         status=m["status"],
         phase=m["phase"],
@@ -103,10 +105,17 @@ class RepositoryBase:
         @staticmethod
         def _transition(current: str, target: str) -> None: ...
 
-        def get(self, job_id: str) -> Job: ...
+        def get(self, job_id: str, *, owner_sub: str | None = None) -> Job: ...
 
         def create_staging(
-            self, kind: JobKind, *, max_active: int, max_attempts: int, cache_key: str
+            self,
+            kind: JobKind,
+            *,
+            max_active: int,
+            max_attempts: int,
+            cache_key: str,
+            owner_sub: str | None = None,
+            processing_policy: dict | None = None,
         ) -> tuple[Job, bool]: ...
 
         def publish_staging(
@@ -122,7 +131,7 @@ class RepositoryBase:
 
         def recover_expired_cancelling(self, *, limit: int = 100) -> list[str]: ...
 
-        def request_cancel(self, job_id: str) -> str: ...
+        def request_cancel(self, job_id: str, *, owner_sub: str | None = None) -> str: ...
 
 
 class RepositoryCore(RepositoryBase):
@@ -187,14 +196,17 @@ class RepositoryCore(RepositoryBase):
             msg = f"Недопустимый переход задания: {current} -> {target}."
             raise IllegalTransitionError(msg)
 
-    def get(self, job_id: str) -> Job:
-        """Read one job by opaque id (404 when unknown)."""
+    def get(self, job_id: str, *, owner_sub: str | None = None) -> Job:
+        """Read one job by opaque id, optionally scoped to its owner."""
         try:
             key = uuid.UUID(job_id)
         except ValueError as error:
             raise JobNotFoundError(job_id) from error
         with self._session() as session:
-            row = session.execute(select(jobs).where(jobs.c.id == key)).first()
+            query = select(jobs).where(jobs.c.id == key)
+            if owner_sub is not None:
+                query = query.where(jobs.c.owner_sub == owner_sub)
+            row = session.execute(query).first()
         if row is None:
             raise JobNotFoundError(job_id)
         return _row_to_job(row)
@@ -202,6 +214,11 @@ class RepositoryCore(RepositoryBase):
     def dispose(self) -> None:
         """Release the process-wide pool (tests / shutdown)."""
         self._engine.dispose()
+
+    @property
+    def engine(self) -> Engine:
+        """Shared database pool for repositories that own adjacent metadata."""
+        return self._engine
 
     def ping(self) -> None:
         """Fail fast when PostgreSQL is unreachable (readiness, §2.3)."""

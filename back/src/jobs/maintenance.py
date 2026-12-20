@@ -21,7 +21,7 @@ from src.metrics import set_artifact_disk_free
 
 from . import dependencies
 from .models import Claim, Job
-from .repository import JobRepository
+from .repository import JobNotFoundError, JobRepository
 from .storage import ArtifactStore, cleanup_artifacts
 
 LOGGER = logging.getLogger("docmasker.worker")
@@ -106,7 +106,70 @@ class WorkerMaintenanceMixin:
                 operation="gc",
                 outcome="ok",
             )
+        self._sweep_office()
+        self._sweep_private_temporaries()
         self._refresh_runtime_metrics()
+
+    def _sweep_private_temporaries(self) -> None:
+        """Collect only old, regular private work files after the longest handler deadline."""
+        cutoff = time.time() - 2 * 60 * 60
+        prefixes = (".dm-pdf-", ".dm-office-", ".dm-result-")
+        removed = 0
+        with os.scandir(self._store.root) as entries:
+            for entry in entries:
+                if removed >= 100:
+                    break
+                if not entry.name.startswith(prefixes):
+                    continue
+                try:
+                    if entry.is_file(follow_symlinks=False) and entry.stat(follow_symlinks=False).st_mtime < cutoff:
+                        Path(entry.path).unlink()
+                        removed += 1
+                except OSError:
+                    continue
+
+    def _sweep_office(self) -> None:
+        """Revoke expired Office reviews before collecting private artifacts."""
+        from src.office.repository import OfficeRepository
+        from src.office.storage import OfficeStore
+
+        reviews = OfficeRepository(self._repo.engine)
+        files = OfficeStore(self._settings.jobs_dir)
+        for row in reviews.cleanup_candidates():
+            identifier, owner = str(row["id"]), row["owner_sub"]
+            try:
+                active = False
+                for field in ("review_job_id", "confirm_job_id"):
+                    if not row[field]:
+                        continue
+                    job_id = str(row[field])
+                    try:
+                        job = self._repo.get(job_id, owner_sub=owner)
+                    except JobNotFoundError:
+                        continue
+                    if job.kind not in {"office_review", "office_confirm"}:
+                        active = True
+                        continue
+                    status = job.status
+                    if status in {"queued", "running"}:
+                        status = self._repo.request_cancel(job_id, owner_sub=owner)
+                    if status in {"staging", "queued", "running", "cancelling"}:
+                        active = True
+                    else:
+                        self._store.delete(job_id)
+                if active:
+                    continue
+                files.delete(identifier)
+                if not files.directory(identifier).exists():
+                    reviews.purge_deleted(identifier, owner)
+            except Exception as error:  # noqa: BLE001 - retry next pass and never log private data
+                log_warning(
+                    LOGGER,
+                    "office_cleanup_failed",
+                    "Office artifact cleanup failed.",
+                    operation="gc",
+                    error_type=type(error).__name__,
+                )
 
     def _sweep_safe(self) -> None:
         """GC must never kill the worker on a transient DB outage (§3.9)."""
@@ -150,6 +213,7 @@ class WorkerMaintenanceMixin:
                 lease_seconds=self._settings.jobs_lease_seconds,
                 concurrency=self._settings.jobs_concurrency,
                 worker_id=self._worker_id,
+                lane=self._settings.worker_lane,
             )
         except Exception as error:  # noqa: BLE001 - never log DB messages or PII
             log_warning(

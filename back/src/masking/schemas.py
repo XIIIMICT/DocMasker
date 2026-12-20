@@ -2,11 +2,19 @@
 
 from pydantic import BaseModel, Field
 
+from src.processing_profiles import Profile  # noqa: TC001 - Pydantic resolves the request field at runtime
+
+from .profile_types import ProfileSnapshot  # noqa: TC001 - Pydantic builds the request schema at runtime
+
 
 class MaskRequest(BaseModel):
     """Incoming text to mask."""
 
     text: str = Field(min_length=1, description="Source text to mask sensitive information in.")
+    profile_snapshot: ProfileSnapshot | None = Field(
+        default=None, description="Validated category selection for text or TXT."
+    )
+    processing_profile: Profile = "basic"
 
 
 class MaskedEntity(BaseModel):
@@ -53,6 +61,10 @@ class MaskResponse(BaseModel):
     text: str
     stats: MaskStats
     keys: str = Field(description="Demasking keys as YAML (empty when nothing was masked).")
+    profile_snapshot: ProfileSnapshot | None = Field(
+        default=None, description="Explicit selection for this analysis, including after a job is resumed."
+    )
+    processing_profile: Profile = "basic"
 
 
 class UnmaskRequest(BaseModel):
@@ -60,6 +72,7 @@ class UnmaskRequest(BaseModel):
 
     text: str = Field(min_length=1, description="Masked text to restore.")
     keys: str = Field(min_length=1, description="Demasking keys as YAML.")
+    processing_profile: Profile = "basic"
 
 
 class UnmaskResponse(BaseModel):

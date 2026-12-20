@@ -13,3 +13,11 @@ labels:
     title: Организации
   - id: address
     title: Адреса
+  - id: snils
+    title: СНИЛС
+  - id: passport_ru
+    title: Паспорт РФ
+  - id: bank_details
+    title: Банковские реквизиты
+  - id: amount
+    title: Суммы

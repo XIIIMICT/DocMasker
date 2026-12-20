@@ -61,9 +61,10 @@ export function containerOf(node: Text, root: HTMLElement): Element {
  * previous marks, so no mark is ever nested or duplicated.
  */
 export function highlightTexts(root: HTMLElement, needles: string[]): void {
+    const owner = root.ownerDocument;
     // Undo any previous pass first, so re-applying never nests marks.
     for (const mark of Array.from(root.querySelectorAll("mark.docx-marker"))) {
-        mark.replaceWith(document.createTextNode(mark.textContent ?? ""));
+        mark.replaceWith(owner.createTextNode(mark.textContent ?? ""));
     }
 
     // Longest-first alternation: JS regex alternatives are tried in order, so
@@ -79,7 +80,7 @@ export function highlightTexts(root: HTMLElement, needles: string[]): void {
     // Collect text nodes first: replacing a node invalidates the walker.
     // Consecutive nodes with the same nearest block form one search scope;
     // changing container starts a new scope (no cross-paragraph matches).
-    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const walker = owner.createTreeWalker(root, NodeFilter.SHOW_TEXT);
     const scopes: Array<{ container: Element; nodes: Text[] }> = [];
     // Runs share a parent element (one span per w:t); cache the ancestor walk.
     const parentContainers = new WeakMap<Element, Element>();
@@ -142,18 +143,18 @@ export function highlightTexts(root: HTMLElement, needles: string[]): void {
 
         for (const [textNode, ranges] of rangesByNode) {
             const content = textNode.data;
-            const fragment = document.createDocumentFragment();
+            const fragment = owner.createDocumentFragment();
             let at = 0;
             for (const [from, to] of ranges) {
-                if (from > at) fragment.append(document.createTextNode(content.slice(at, from)));
-                const mark = document.createElement("mark");
+                if (from > at) fragment.append(owner.createTextNode(content.slice(at, from)));
+                const mark = owner.createElement("mark");
                 mark.className = "docx-marker";
                 mark.textContent = content.slice(from, to);
                 fragment.append(mark);
                 at = to;
             }
             if (at < content.length) {
-                fragment.append(document.createTextNode(content.slice(at)));
+                fragment.append(owner.createTextNode(content.slice(at)));
             }
             textNode.replaceWith(fragment);
         }

@@ -4,6 +4,7 @@ const BASE_URL = process.env.E2E_BASE_URL ?? "http://127.0.0.1:5001";
 
 export default defineConfig({
     testDir: "./e2e",
+    globalSetup: "./e2e/global-setup.ts",
     testIgnore: ["**/probe/**", "**/*-probe*"],
     fullyParallel: false,
     forbidOnly: !!process.env.CI,
@@ -20,8 +21,11 @@ export default defineConfig({
     projects: [
         {
             name: "smoke",
-            testMatch: /(?:health|mask|[a-zA-Z0-9_-]*smoke[a-zA-Z0-9_-]*)\.spec\.ts/,
-            use: { ...devices["Desktop Chrome"] },
+            testMatch: /(?:health|auth|mask|[a-zA-Z0-9_-]*smoke[a-zA-Z0-9_-]*)\.spec\.ts/,
+            use: {
+                ...devices["Desktop Chrome"],
+                storageState: ".auth/smoke.json",
+            },
         },
     ],
     // Locally: start the stack first (`just dev`/`just prod`), then

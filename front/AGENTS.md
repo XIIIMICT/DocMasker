@@ -10,8 +10,8 @@ Never edit either by hand; CI checks both for freshness.
 
 ## Stack and commands (from `front/`)
 
-Next 16.4.6 / React 19.3.1 / HeroUI **3.2.8 (v3 only)** / Tailwind 4, Bun ≥1.4.3
-for `bun check` (CI and the build image pin 1.4.5), Node 26 in the production
+Next 16 / React 19 / HeroUI **v3** / Tailwind 4, Bun ≥1.5
+(CI and the build image pin 1.5.0), Node 26 in the production
 container. **Exact versions are in `bun.lock`**, not in `package.json` ranges.
 
 | What                         | Command                                                                                 |
@@ -27,15 +27,18 @@ container. **Exact versions are in `bun.lock`**, not in `package.json` ranges.
 `bun run format` can rewrite line breaks in untouched files — check `git status`
 and `git diff` afterwards. The current unit inventory and the Playwright `smoke`
 discovery guard live in `docs/TESTING.md` §1. The `smoke`
-project currently lists 55 tests in seven spec files: `health`, `smoke` (16 —
+project currently lists 85 tests in thirteen spec files including `health`, `auth` (8 —
+Keycloak login/return, session and origin checks, two-user job isolation,
+profile-only theme and logout controls), `smoke` (16 —
 page/mode/layout and text mask+unmask), `smoke-file` (4 — DOCX masking,
-placeholders, unused keys, stats parity), `smoke-job` (3 — job submission,
-cancel, result manifest), `smoke-a11y` (20 — support motion/focus, axe scans,
+placeholders, unused keys, review revisions), `smoke-job` (3 — job submission,
+cancel, result manifest), `smoke-intake` (4), `smoke-review` (3), `smoke-profiles` (4),
+`smoke-office` (7 — isolation, batch intake and Office recovery), `smoke-pdf` (4 — review/draft plus real handler and OCR export), `smoke-a11y` (20 — support motion/focus, axe scans,
 keyboard), `rerender-smoke` and `hover-smoke`; it needs a prepared stack and
 probe files are excluded. CI pipes `playwright test --project=smoke --list`
-into `bun e2e/check-smoke-discovery.mjs`, which requires all seven exact
-basenames, ≥16 in the main spec, ≥4 in the file spec, ≥3 in the job spec,
-≥20 in the a11y spec and ≥55 overall — the per-spec floors keep the split's
+into `bun e2e/check-smoke-discovery.mjs`, which requires all thirteen exact
+basenames, ≥8 in the auth spec, ≥16 in the main spec, ≥4 in the file spec,
+≥3 jobs, ≥4 intake, ≥3 review, ≥4 masking profiles, ≥7 Office, ≥4 PDF, ≥20 a11y and ≥85 overall — the per-spec floors keep the split's
 coverage individually guarded. `playwright.config.ts` `testMatch` covers every
 `smoke-*` name. The listing needs no running stack:
 
@@ -59,7 +62,7 @@ in `finally`/`afterEach`.
 Index: <https://heroui.com/react/llms.txt>; full text: `llms-full.txt` (~5.8 MB —
 fetch one page from the index or `rg` a local copy, **never load it whole**);
 theme guide: `DESIGN.md`. The `heroui-react` MCP serves the same docs. Site docs
-may be newer than 3.2.8 — verify the installed version and its TypeScript
+may differ from the installed version — verify its TypeScript
 declarations before using an unfamiliar API. Never copy `llms-full.txt` into the
 repo. Verified gotchas:
 
@@ -70,9 +73,11 @@ repo. Verified gotchas:
 - `Tabs` needs `Tabs.ListContainer` (pill) **and** `<Tabs.Indicator />` in every
   `Tabs.Tab` (moving highlight); a `Tabs.Tab` is a `<button>` — never nest a
   button, wrap icons in `Tooltip.Trigger` (invariant 10 makes that wrapper
-  presentational). Theme switcher: icon-only `Tabs` with hidden, static-id
-  `Tabs.Panel`s so `aria-controls` resolves; `next-themes` persists to
-  `localStorage`.
+  presentational). Keep theme selection and confirmed logout inside the profile
+  dialog only. Its `ThemeSwitcher` uses a `ToggleButtonGroup`. Reserve
+  `data-theme` for theme roots and mark each option with `data-preference`.
+  Save through `PATCH /api/auth/profile` to PostgreSQL `users.theme`. The signed
+  session carries the saved value and `next-themes` mirrors it in localStorage.
 
 ## Strict TypeScript options
 
@@ -85,7 +90,7 @@ TypeScript indexing"). Durable coding rules:
 - Indexed access and regex captures are `T | undefined` — guard explicitly
   (`capture()` in `globals-conventions.test.ts`, capture locals in
   `keys-parse.ts`); no `!`, blanket `as` or `?? 0` to silence diagnostics.
-- HeroUI 3.2.8 optional props exclude `undefined`: omit the prop when absent
+- HeroUI v3 optional props exclude `undefined`: omit the prop when absent
   (conditional spread); `disabledProps()` omits `className` when enabled.
   Passing `undefined` explicitly is a type error by design.
 - `RequestInit.signal` accepts `AbortSignal | null` only: use `signal ?? null`
@@ -108,19 +113,43 @@ TypeScript indexing"). Durable coding rules:
    `renderAsync` server-side. Highlights are applied to rendered DOM **after**
    render, preview-only, idempotent, and guarded by `generationRef` against a
    stale file switch. Each generation renders into its own **detached** staging
-   host; only the current generation moves those nodes into the visible
-   surface, so an already-started `renderAsync` can never overwrite a newer
-   Blob. Obsolete hosts are cleared on switch/unmount/success/failure.
+   host; only the current generation moves sanitized nodes into the
+   script-free sandboxed preview frame. A stale `renderAsync` can never
+   overwrite a newer Blob. The frame CSP blocks external requests and scripts;
+   `renderAltChunks` stays disabled. Obsolete hosts are cleared on
+   switch/unmount/success/failure.
    Downloaded documents are never altered. Preview needles are literal and
    **longest-match-first at the earliest position** (keys order never decides
    an overlap); matching may span neighbouring text nodes of one paragraph but
    never crosses paragraphs. Every pass removes previous marks first.
+   When reconstructing text offsets, `corrections.ts::deriveEntities` must
+   consume the original contiguously. A later matching substring cannot
+   justify silently skipping an unmatched span.
 3. The two panes scroll by **ratio** (`useSyncedScroll`), not pixels. Narrow
    screens (`<64rem`) stack them; only `.editor-pane__label--mask-input` drops
    its desktop `min-height`. Keep `overflow-y: auto` but hide the scrollbar;
    the page itself must not scroll.
-4. `.txt` is input text, read client-side and never posted to `/api/mask-file`;
-   only `.docx` goes to the backend. The result label `N фрагментов` counts
+4. `.txt` is input text, read client-side and never posted to `/api/mask-file`.
+   DOCX, XLSX and XLSM use the owner-scoped Office review; RTF is offered only
+   while its isolated converter reports ready. Route the picker and drag events
+   through `document-formats.ts` and `use-file-input.ts`. ZIP intake submits
+   supported files as individual Office reviews, with the selected categories
+   applied to each. PDF masking and OCR export go through `features/pdf` and
+   the owner-scoped PDF API; only the editable DOCX/XLSX export may be handed
+   to Office review. Require page confirmation and warn that OCR and the
+   recognized download can contain unmasked sensitive data.
+   `features/protection` keeps the protection profile separate from category
+   presets, prompts for passwords locally, encrypts keys before download and
+   enforces the stronger of current and saved document requirements. Never
+   send passwords or store documents/keys in browser storage. Numbered pair
+   recovery is all-or-nothing; document-only and originals-only ZIPs remain
+   separate, without automatic encryption. Ask before each strict one-shot
+   operation, including the final Office confirmation.
+   Read a recovery document and YAML atomically, in either order. Invalidate
+   outstanding reads on new input. Uploaded TXT opens in-page review and
+   requires confirmation before either download. Pasted input can skip review.
+   Keep the original and pending decisions in memory, and replace text, stats
+   and keys together only after a one-pass recovery check. The result label `N фрагментов` counts
    distinct values (`uniqueTotal`); `manifest.json` (with `unused_keys`) is the
    single source of UI stats — never headers or placeholder counting. External
    manifest bytes are parsed as `unknown` and fully validated at runtime by
@@ -155,9 +184,13 @@ TypeScript indexing"). Durable coding rules:
    file is `.yaml` (read also `.yml`), with the `Профиль` marker. Never edit
    `labels.generated.ts` by hand; regenerate with
    `bun run --cwd front gen:labels` when the backend catalogue changes.
+   Placeholder parsing splits the index at the **last underscore** and accepts
+   only IDs in the generated catalogue; this is required for compound IDs such
+   as `[PASSPORT_RU_1]` and `[BANK_DETAILS_1]`. Unknown marker-like strings stay
+   literal in counts, highlighting and correction previews.
 6. Every proxied `/api/*` response keeps the backend's `Cache-Control: no-store`
    and `Pragma: no-cache` (`proxy.ts::passThrough`,
-   `mask.ts::passJsonHeaders`) — PII JSON and ZIPs must never be cached. The
+   `mask-proxy.ts::passJsonHeaders`) — PII JSON and ZIPs must never be cached. The
    typed `queue_full` 429 also forwards `Retry-After` verbatim (jobs, file and
    JSON proxies); no client auto-retry is added.
 7. Route timeouts are canonical in `shared/api/timeouts.ts` (15 s JSON/job,
@@ -165,12 +198,16 @@ TypeScript indexing"). Durable coding rules:
    `proxy.ts::postToBackend` combines `AbortSignal.timeout` with the incoming
    abort signal, forwards `X-Request-ID`, and streams multipart unchanged
    (`duplex: "half"`, never `formData()`). Long work goes through `/api/jobs`
-   (`app/api/jobs/[...path]/route.ts`): `waitForJob` polls `status_url` with
+   (`app/api/jobs/route.ts` handles submission and `[...path]/route.ts` handles
+   status, download and cancellation). `waitForJob` polls `status_url` with
    backoff under `JOB_WAIT_TIMEOUT_MS`, unpacks the flat result ZIP, and
    `endJob()` clears the id on a terminal state or dismissal.
-8. Job cancel/resume: only the opaque job id is kept in
+8. Job cancel/resume stores the opaque job handle, mode and optional TXT review flag in
    `sessionStorage["docmasker.activeJob"]`; `DELETE /api/jobs/{id}` cancels the
-   server job, an `AbortController` only stops polling. `cancelJob()` returns
+   server job. Each mode owns an `AbortController` for local polling, including
+   after reload. Only resume a handle with same-origin relative URLs matching
+   its UUID. Display the server phase and percentage only for the matching
+   job. Switching modes retains in-memory review decisions. `cancelJob()` returns
    `accepted` / `already_terminal` / `failed` and never treats a non-2xx or
    network error as confirmed; the UI only clears active state on accepted or
    terminal, and leaves polling running when cancellation could not be
@@ -198,10 +235,7 @@ TypeScript indexing"). Durable coding rules:
     `smoke-a11y.spec.ts` via `e2e/helpers/a11y.ts` after animations settle. React
     Aria tabs always render a real `Tabs.Panel` with a **static** id — the
     collection caches the panel id at first render, so a dynamic key keeps its
-    old id and leaves `aria-controls` dangling. The theme switcher's panel is
-    hidden and empty; icon-only `Tooltip.Trigger`s inside a tab must be
-    `role="presentation"` with `tabIndex={-1}` rather than a second focusable
-    button. Keep the explicit `:focus-visible` outline for controls whose
+    old id and leaves `aria-controls` dangling. The profile theme selector uses a single-selection `ToggleButtonGroup`; it is not a tabbed panel. Keep each option keyboard-operable and clearly named. Keep the explicit `:focus-visible` outline for controls whose
     HeroUI/Tailwind ring variables resolve to no visible ring. Strategy and
     findings have one canonical home in `docs/ACCESSIBILITY.md`; a green axe
     scan is not an accessibility claim. Screen-reader verification is OUT OF
@@ -214,11 +248,15 @@ TypeScript indexing"). Durable coding rules:
 `app/page.tsx` reads `SUPPORT_MAIL` and renders `app/masker-page.tsx` (thin view);
 handlers live in `features/masking/use-masker-workflow.ts`, presentation in
 `shared/ui/input-panes.tsx`, `result-panes.tsx`, `doc-preview-shell.tsx` and
-`pane-types.ts`; `shared/api/*` holds adapters and proxies; `app/api/*` are
+`pane-types.ts`; `shared/api/mask.ts` holds client-safe helpers, while
+`shared/api/mask-proxy.ts` and `shared/api/proxy.ts` hold server-only forwarding
+code. Keep server auth modules out of every Client Component import graph;
+`next/headers` belongs only in App Router server modules. `app/api/*` are
 server-side proxies (browser only calls its own origin);
 `src/instrumentation.ts` sets bounded undici timeouts. The `shared/api` test/adapter
 map splits by contract: `shared/api/__tests__/mask.test.ts` pins the proxy
-fetch/timeout/header contract (`proxyMaskRequest`, `proxyUnmaskRequest`, proxy
+fetch/timeout/header contract (`proxyMaskRequest`, `proxyUnmaskRequest` from
+`mask-proxy.ts`, proxy
 timeouts), `shared/api/__tests__/keys-parse.test.ts` pins the pure YAML/keys
 contract (`validateKeysYaml`, `parseSimpleYaml`, shared parse result,
 `placeholdersFromKeys`/`valuesFromKeys`), and only genuinely duplicated setup lives
@@ -232,3 +270,57 @@ in `shared/api/__tests__/_fixtures.ts` (the backend stand URL).
   docstring only for a non-obvious contract, never to satisfy a linter.
 - Update the matching `docs/` file in the same change; no debug artifacts; no
   PII in logs, metrics, errors or cache keys.
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+## This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
+
+## Masking profiles
+
+- The workspace summary and editor in `features/masking-profiles/` select
+  categories for each supported format. Keep the editor draft separate from the
+  last applied choice. Back and Escape preserve the original result. Rerunning
+  uses the original input and replaces the previous review.
+- Load presets and the account-specific storage scope from the signed
+  catalogue route. Only local templates and the last preset ID belong in
+  that scope. Never send names, descriptions or document values to the
+  snapshot endpoint. Switching formats requires validation
+  for the new format, even when category IDs are unchanged.
+- Pass the full snapshot to mask requests. Resume from the authenticated
+  result, never from mutable browser preferences. Category presets do not
+  control the security tier, account settings or demasking.
+
+## Personal queue
+
+- `features/queue/` displays the authenticated owner's paginated Office
+  sessions and generic jobs. Reopening an Office session selects masking mode
+  and preserves other sessions; starting another review must not delete them.
+  The queue exposes only the server's status and progress and uses the
+  authorized result, cancellation and deletion endpoints. Bulk cleanup reports
+  its pending background work instead of claiming files are already gone.
+- The queue's documents-only ZIP fetches each confirmed result through its
+  owner-checked endpoint, caps the file count and total bytes, and must not
+  include keys, originals or a partial archive after an error or cancellation.
+- `features/office/print-result.ts` fetches the current confirmed artifact and
+  prints inside a script-free sandbox with network requests blocked. Excel
+  printing reconstructs visible saved values as text; it never evaluates
+  formulas or renders the original workbook or recovery keys.
+
+## Authentication
+
+`app/page.tsx` verifies the signed session and redirects unauthenticated
+visitors to `/api/auth/login`. `shared/auth/` owns the HMAC session and signed
+identity headers. Routes under `app/api/auth/` own OIDC and profile updates. Never store
+tokens, claims, inputs, keys or passwords in browser storage or logs. API route
+handlers require a canonical unpadded base64url signature on `dm_session`.
+Compare the encoded HMAC in constant time to reject alternate byte-equivalent
+representations. Without a verified session the request fails closed; the central backend proxy signs the
+identity after validating the browser's original `Origin` against
+`AUTH_APP_ORIGIN` on writes. E2E auth tests use the real
+local Keycloak flow, not a password bypass. See `docs/KEYCLOAK.md`.

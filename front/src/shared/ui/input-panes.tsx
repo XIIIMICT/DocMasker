@@ -1,14 +1,20 @@
 "use client";
 
 import { Button, ButtonGroup, Tabs, TextArea, Tooltip } from "@heroui/react";
-import { type DragEvent, type RefObject } from "react";
+import { type DragEvent, type ReactNode, type RefObject } from "react";
 
+import type { FileInfo } from "@/features/masking/document-formats";
 import { type MaskStats, statsBreakdown, totalText } from "@/shared/mask-stats";
 import { DocxViewer } from "@/shared/ui/docx-viewer";
 import type { DragHandlers } from "@/shared/ui/pane-types";
+import { UploadDropzone } from "@/shared/ui/upload-dropzone";
 
 /** The masking input pane: text or `.docx`, and the mask action. */
 export function MaskInputPane({
+    profileAction,
+    reviewAction,
+    textFile,
+    textName,
     input,
     inputTextRef,
     sourceDocRef,
@@ -22,6 +28,10 @@ export function MaskInputPane({
     onFileActionPress,
     onMask,
 }: {
+    profileAction?: ReactNode;
+    reviewAction?: ReactNode;
+    textFile?: FileInfo | null;
+    textName?: string | null;
     input: string;
     inputTextRef: RefObject<HTMLTextAreaElement | null>;
     sourceDocRef: RefObject<HTMLDivElement | null>;
@@ -40,41 +50,53 @@ export function MaskInputPane({
         <div className={`editor-pane${dragging ? " editor-pane--dragging" : ""}`} {...dragHandlers}>
             <div className="editor-pane__label editor-pane__label--mask-input">
                 <span>
-                    {inFileMode && selectedFile ? selectedFile.name : "Данные для маскировки"}
+                    {selectedFile?.name ??
+                        (textName != null ? textName + ".txt" : "Данные для маскировки")}
                 </span>
+                {reviewAction}
             </div>
+            {profileAction}
+            {!inFileMode && !activeJob ? (
+                <UploadDropzone
+                    label="Перетащите документ сюда"
+                    description="Word, Excel, RTF или TXT. Для PDF и ZIP выберите соответствующий формат выше."
+                    buttonLabel={textName != null ? "Выбрать другой файл" : "Выбрать файл"}
+                    onChoose={onFileActionPress}
+                    dragging={dragging}
+                    disabled={busy}
+                    files={textFile ? [textFile] : []}
+                />
+            ) : null}
             {inFileMode && selectedFile ? (
                 <DocxViewer blob={selectedFile} surfaceRef={sourceDocRef} />
             ) : (
                 <TextArea
                     ref={inputTextRef}
                     aria-label="Данные для маскировки"
-                    placeholder="Введите или вставьте текст с чувствительной информацией..."
+                    placeholder="Или вставьте текст с чувствительной информацией…"
                     value={input}
                     onChange={(event) => onTextChange(event.target.value)}
                     rows={12}
                     disabled={busy || inFileMode}
                 />
             )}
-            {dragging ? (
+            {dragging && inFileMode ? (
                 <div className="editor-pane__dropzone" aria-hidden="true">
-                    Отпустите файл .docx или .txt, чтобы загрузить его
+                    Отпустите документ здесь
                 </div>
             ) : null}
             <div className="editor-pane__actions">
                 <ButtonGroup fullWidth>
-                    <Button
-                        variant={activeJob ? "danger" : inFileMode ? "danger" : "tertiary"}
-                        isDisabled={busy && !activeJob}
-                        onPress={onFileActionPress}
-                        fullWidth
-                    >
-                        {activeJob
-                            ? "Отменить операцию"
-                            : inFileMode
-                              ? "Удалить файл"
-                              : "Выбрать файл"}
-                    </Button>
+                    {activeJob || inFileMode ? (
+                        <Button
+                            variant="danger"
+                            isDisabled={busy && !activeJob}
+                            onPress={onFileActionPress}
+                            fullWidth
+                        >
+                            {activeJob ? "Отменить операцию" : "Удалить файл"}
+                        </Button>
+                    ) : null}
                     <Button
                         variant="primary"
                         onPress={onMask}
@@ -82,7 +104,7 @@ export function MaskInputPane({
                         aria-disabled={!maskEnabled}
                         {...(!maskEnabled ? { className: "action-disabled" } : {})}
                     >
-                        {busy ? "Маскируем…" : "Замаскировать"}
+                        {busy ? "Маскируем…" : textName != null ? "Начать анализ" : "Замаскировать"}
                     </Button>
                 </ButtonGroup>
             </div>
@@ -100,6 +122,7 @@ export function DemaskInputPane({
     inputTextRef,
     sourceDocRef,
     selectedFile,
+    recoveryArchive = null,
     inFileMode,
     busy,
     unmaskEnabled,
@@ -112,6 +135,8 @@ export function DemaskInputPane({
     onTextChange,
     onDemaskKeysChange,
     onKeysDrop,
+    onChooseFiles,
+    files = [],
     onInputTabChange,
     onDataFilePress,
     onKeysFilePress,
@@ -121,6 +146,7 @@ export function DemaskInputPane({
     inputTextRef: RefObject<HTMLTextAreaElement | null>;
     sourceDocRef: RefObject<HTMLDivElement | null>;
     selectedFile: File | null;
+    recoveryArchive?: File | null;
     inFileMode: boolean;
     busy: boolean;
     unmaskEnabled: boolean;
@@ -133,6 +159,8 @@ export function DemaskInputPane({
     onTextChange: (value: string) => void;
     onDemaskKeysChange: (value: string) => void;
     onKeysDrop: (event: DragEvent<HTMLDivElement>) => void;
+    onChooseFiles?: () => void;
+    files?: readonly FileInfo[];
     onInputTabChange: (key: string) => void;
     onDataFilePress: () => void;
     onKeysFilePress: () => void;
@@ -178,9 +206,26 @@ export function DemaskInputPane({
                         </div>
                     ) : null}
                 </div>
+                {!activeJob ? (
+                    <UploadDropzone
+                        label="Перетащите документ и ключи сюда"
+                        description="DOCX, XLSX, PDF или TXT с YAML либо ZIP-комплект."
+                        buttonLabel="Выбрать документ и ключи"
+                        dragging={dragging}
+                        disabled={busy}
+                        onChoose={onChooseFiles ?? onDataFilePress}
+                        files={files}
+                    />
+                ) : null}
                 <Tabs.Panel id="data" className="pane-tabs__panel">
-                    {inFileMode && selectedFile ? (
-                        <DocxViewer blob={selectedFile} surfaceRef={sourceDocRef} />
+                    {recoveryArchive ? (
+                        <p className="editor-pane__file">Выбран комплект {recoveryArchive.name}</p>
+                    ) : inFileMode && selectedFile ? (
+                        selectedFile.name.toLowerCase().endsWith(".docx") ? (
+                            <DocxViewer blob={selectedFile} surfaceRef={sourceDocRef} />
+                        ) : (
+                            <p className="editor-pane__file">Выбран файл {selectedFile.name}</p>
+                        )
                     ) : (
                         <TextArea
                             ref={inputTextRef}
@@ -206,17 +251,13 @@ export function DemaskInputPane({
                             className="result-area--keys"
                             placeholder="Вставьте ключи демаскировки или перетащите файл .yaml"
                             value={demaskKeys}
+                            disabled={busy || !!recoveryArchive}
                             onChange={(event) => onDemaskKeysChange(event.target.value)}
                             rows={12}
                         />
                     </div>
                 </Tabs.Panel>
             </Tabs>
-            {dragging ? (
-                <div className="editor-pane__dropzone" aria-hidden="true">
-                    Отпустите файл .docx или .txt, чтобы загрузить его
-                </div>
-            ) : null}
             <div className="editor-pane__actions">
                 <ButtonGroup fullWidth>
                     <Button

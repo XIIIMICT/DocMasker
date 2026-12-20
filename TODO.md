@@ -6,11 +6,40 @@ contracts in the per-area guides and `docs/` files, and operator sign-off gates
 in `docs/PRODUCTION_READINESS.md`. Legend: `todo` · `deferred` (maintainer
 decision) · `blocked` (external step) · `OPEN` (operator gate).
 
+## Integration from feature/menu-polish — 2026-12-17
+
+Source snapshot `1a2433d`, audited against `db6ed14` (792 differing files,
+198 dev-only commits and 87 source-only commits). This work starts at local
+`dev` `0fc4f81`, preserving the later removal of the one-off image parameter.
+The historical phases under “Completed” below refer to the earlier dev work.
+
+| Area | Present in this branch | Remaining work |
+|---|---|---|
+| 1. Login and interface | Keycloak OIDC, signed session and identity, owner checks, profile dialog, saved account theme, confirmed logout, support and dev branding. The header opens the profile. | Test the target issuer and deployment before release. See `docs/PRODUCTION_READINESS.md`. |
+| 2. Storage and jobs | Owner-scoped workflows, fenced attempts, revisioned private PDF drafts and snapshot deletion of PDF descendants. Personal-result cache is disabled pending verification. | Repeat lease, revision and cleanup races under load on a supported host. |
+| 3. Analysis | Detectors, optional amounts, category presets and source-bound selections for text, Office and PDF; selections and review are covered by tests. | Repeat representative scenarios on the target deployment. |
+| 4. Office | DOCX, XLSX, XLSM and RTF review and bound recovery; isolated ZIP inventory, pair export and batch recovery. The local browser suite exercises real handlers, including RTF with an image. | Repeat the format matrix on the target host. |
+| 5. Isolation | Per-operation handler readiness, separate enhanced queue, one-shot strict handlers and restricted runtime/migrator roles. Enhanced and strict paths were exercised locally on WSL with Landlock ABI 7. | Validate isolation and supervisor lifecycle on the target Linux host. |
+| 6. PDF | Raster masking, pixel recovery, OCR editing, local dictionary, editable DOCX/XLSX and Office handoff. Real isolated handlers and both handoffs were exercised locally. | Repeat representative rotations, corrections and recovery on the target host. |
+| 7. Recovery and packages | Browser-only password handling, protected YAML, profile-bound downloads, numbered pair packages and all-or-nothing recovery; protected enhanced and strict recovery were exercised locally. | Repeat tier and failure scenarios on the target host. |
+| 8. Queue and release | Personal queue includes Office, PDF and recovery, with retry, owner-scoped cleanup and derived-work revocation. Local backend, frontend and authenticated browser checks pass. | Verify target-host load, issuer, monitoring and release gates. |
+
+The source's temporary authentication, messaging integrations, alternate
+palettes, extra artwork and older key schemes are intentionally excluded.
+Account preferences, detector categories and document protection are separate.
+The requested implementation and local verification are complete; the
+target-host operator gates below remain open. Local verification does not
+establish production readiness or GitHub-side branch protection.
+
 ## Follow-up remediation — current state
 
-- **Dependency/PG19 baseline — done.** Locked runtime and tooling at the
-  newest stable patches (`lxml` 6.2.0, `ty` 0.0.113, `Bun` 1.4.5 in CI/image,
-  `actionlint` 1.7.12, monitoring images per `infra/compose.monitoring.yaml`);
+- **Full-history secret scan — OPEN.** Gitleaks reports one synthetic cache-key
+  fixture in historical commit `d857bb6`. The maintainer declined an exception
+  on 2026-12-20; keep the history scan and report the finding. The GitHub
+  security job remains failing until an approved resolution is available.
+- **Dependency/PG19 baseline — done.** Runtime and tooling versions are locked
+  in the package manifests and lockfiles; CI and image versions are documented
+  in `docs/ARCHITECTURE.md` (monitoring images in `infra/compose.monitoring.yaml`);
   `setuptools>=80,<81` stays pinned for `pkg_resources`. PostgreSQL 19 across
   stands, CI, nightly and the backup sidecar; the 18→19 volume move is
   dump/restore only (`docs/OPERATIONS.md` §3, `docs/RUNBOOKS.md`).
@@ -22,9 +51,9 @@ decision) · `blocked` (external step) · `OPEN` (operator gate).
 - **A2 strict result-manifest completeness — done.** Contract:
   `docs/API.md` §`manifest.json`; producer/consumer parity:
   `docs/DOCX_SUPPORT.md` §"Result manifest".
-- **A4 smoke discovery — done.** Current inventory is **55 tests / 4 specs**
-  (43/10/1/1) with the guard passing and full smoke 55/55 on `:5001`; the guard
-  and `--list` commands are in `front/AGENTS.md` and `docs/TESTING.md` §1.
+- **A4 smoke discovery — done.** Current inventory is **85 tests / 13 specs**
+  (including four masking-profile and eight Keycloak, ownership and account checks). Commands and
+  discovery floors are in `front/AGENTS.md` and `docs/TESTING.md` §1.
   Earlier 23/35/40/41 counts are dated evidence in git.
 - **C1/C2 accessibility — done.** One canonical record:
   `docs/ACCESSIBILITY.md`. Screen-reader verification is **OUT OF SCOPE** by
@@ -35,8 +64,8 @@ decision) · `blocked` (external step) · `OPEN` (operator gate).
   (see below). Current summary, rejected alternatives and cross-project
   comparison: `docs/FRONTEND-AUDIT.md`.
 
-Cross-project comparison (ReportCollector vs DocMasker): shared Next 16.4.6 /
-React 19.3.1 / HeroUI 3.2.8 / Tailwind 4.3.5 / TS 7.0.2, React Compiler,
+Cross-project comparison (ReportCollector vs DocMasker, at audit time): both used
+Next / React / HeroUI v3 / Tailwind / TypeScript, React Compiler,
 Turbopack `next analyze`, compile-only generated OpenAPI DTOs (dev-only
 `swagger-typescript-api@13.15.0`), dev-only `@axe-core/playwright@4.14.1`, smoke
 discovery guards and identical lint/format/typecheck/test scripts. Intentional
@@ -53,9 +82,9 @@ runtime dependency.
   There is no image version parameter. No second migrate image, no new secret
   store; the root `.env` stays the only credential source.
 - `back/src/scripts/check_migration_target.py` is a loud, stdlib-only preflight:
-  target host/port/database/schema/image, never a password; `DATABASE_URL` wins
+  target host/port/database/schema/image, never a password; `MIGRATOR_DATABASE_URL` wins
   over `POSTGRES_HOST_DOCKER`; an ambiguous local target needs `ALLOW_LOCAL_DB=1`.
-  Run to `head` (`0001_jobs` → `0002_staging_recovery`) only; there is no
+  Run to `head` (`0001_jobs` → `0008_pdf_drafts`) only; there is no
   automatic row deletion or destructive cleanup. `dm-jobs-data` is **not**
   covered by migrations.
 - Canonical procedure: `docs/OPERATIONS.md` §2.2; maintenance window and rollback:
@@ -75,11 +104,10 @@ runtime dependency.
   additive/idempotent and never
   passes `--reset`. All opt-ins stay in the operator shell, never in `.env`.
 - `just seed-docker-current` is read-only: `alembic current` plus a probe for
-  `jobs.staging_until`; head **and** the column make the `0001/0002` gate
+  the owner/workflow schema contract; the current head **and** that contract make the migration gate
   (`docs/OPERATIONS.md` §2.1). No automatic row deletion or spool cleanup.
-- The one-off container inherits the base `back` volumes (measured
-  `docker compose config`): `dm-jobs-data:/app/jobs` and the RO exceptions bind.
-  Seeding does not read or write the spool; a dump alone is not a recovery
+- The included one-off migrator mounts neither `dm-jobs-data` nor private
+  exceptions. A dump alone is not a recovery
   point (`docs/OPERATIONS.md` §2.2/§3, `docs/RUNBOOKS.md`).
 - `just seed-docker-reset` is a separate destructive recipe gated by
   `ALLOW_SEED=1` + `ALLOW_SEED_RESET=1` + `SEED_BACKUP_VERIFIED=1` (verified
@@ -124,13 +152,11 @@ or `any` was introduced.
 
 ## Deferred by maintainer decision
 
-- **A3 — runtime validation of job data at untrusted boundaries.** Do not
-  implement as part of another fix. `JobAccepted`, `JobStatus`, the
-  `{mode, accepted}` envelope, the resumed text-job payload and status/result
-  URL allowlisting are **not** runtime-validated; job payloads and stored
-  `sessionStorage` values are consumed as-is. Needs its own task branch with
-  tests for malformed fields, tampered `sessionStorage`, invalid URLs and no
-  unexpected fetch.
+- **A3 — broader runtime validation of job API data.** Do not implement as part
+  of another fix. Stored job mode, identifier and expected same-origin status/
+  result URLs are validated before resuming. `JobAccepted`, `JobStatus` and
+  other live API data/URLs still need general runtime validation on their own
+  task branch, with malformed responses and unexpected fetches covered.
 - **Old stage 6 — observability/deployment hardening.** Done earlier:
   `X-Request-ID`, minimal `/ready` + `/metrics`, liveness/readiness split,
   metrics/logs for the monitoring stack. Remaining: structured JSON logs with
@@ -182,9 +208,6 @@ or `any` was introduced.
 - Trusted corporate CA for build-time TLS (`--allow-insecure-host`,
   `NODE_TLS_REJECT_UNAUTHORIZED=0` kept intentionally) — when a corporate
   certificate is available (`docs/SECURITY.md` §6).
-- Auth / tenants / SSO — deliberately out of scope; private single-tenant
-  deployment with network/reverse-proxy isolation. A public deployment needs
-  OIDC/proxy auth + IDOR/CSRF protections and a new ADR.
 
 ## Still to verify on target hardware
 
@@ -209,11 +232,8 @@ passes, not target-hardware gates. Remaining, all OPEN in
 ## Process
 
 - Stack order: `just db-stand` → `just seed` → `just dev` / `just prod`.
-- One task branch per phase from current `dev`; `git merge --no-ff`, no squash;
-  `dev` → `main` only squash after release approval.
-- Before merge: `just lint`, `just typecheck`, `just test`, e2e, diff review,
-  no secrets/debug artifacts. No commit/push without explicit instruction;
-  never discard foreign or untracked work.
+- Follow the task-branch commit policy and merge checklist in
+  [Workflow](docs/WORKFLOW.md#branching-and-commits-git-flow-lite).
 - Ambiguous product/config/process decisions → ask the maintainer.
 - Docs are durable, not a changelog: state how things are now; dates and
   "removed on …" belong in commit messages (`docs/WORKFLOW.md`).

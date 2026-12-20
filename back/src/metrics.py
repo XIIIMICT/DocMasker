@@ -48,7 +48,7 @@ _LONG_BUCKETS: tuple[float, ...] = (*_LATENCY_BUCKETS, 60.0, 120.0, 300.0, 900.0
 # Bounded vocabularies. Anything unexpected is collapsed before it reaches a
 # label, so a corrupted DB value or an exotic HTTP method cannot blow up
 # cardinality or carry sensitive text into the exposition.
-_JOB_KINDS = frozenset({"mask_text", "mask_file", "unmask_text", "unmask_file"})
+_JOB_KINDS = frozenset({"mask_text", "mask_file", "unmask_text", "unmask_file", "office_review", "office_confirm"})
 _JOB_ERROR_CODES = frozenset(
     {
         "invalid_input",
@@ -65,6 +65,29 @@ _JOB_ERROR_CODES = frozenset(
         "internal_error",
         "attempts_exhausted",
         "staging_failed",
+        "invalid_document",
+        "unsupported_document",
+        "unsupported_workbook",
+        "format_mismatch",
+        "unreviewable_content",
+        "pending_decisions",
+        "invalid_decisions",
+        "no_matches_confirmation_required",
+        "overlapping_masks",
+        "marker_collision",
+        "formula_target",
+        "unsupported_formula",
+        "accepted_value_remains",
+        "native_unavailable",
+        "unsupported_content",
+        "unsupported_word_field",
+        "external_relationship",
+        "docx_custom_xml",
+        "unsupported_rtf",
+        "conversion_failed",
+        "conversion_mismatch",
+        "rtf_active_content",
+        "file_too_large",
     }
 )
 _HTTP_METHODS = frozenset({"GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS"})
@@ -287,7 +310,7 @@ def reset_metrics() -> None:
 
 
 def safe_kind(kind: object) -> str:
-    """Keep only the four canonical job kinds."""
+    """Keep only implemented public and private job kinds."""
     return kind if isinstance(kind, str) and kind in _JOB_KINDS else "unmatched"
 
 

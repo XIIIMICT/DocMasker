@@ -10,16 +10,19 @@ this file in the same change (see "Documentation discipline").
 2. Dependencies: `just deps` (`uv sync --directory back` + `bun install --cwd front`).
 3. Start the data stand once, in the ReportCollector pattern:
    `just db-stand` (PostgreSQL + Valkey from `infra/compose.db.yaml`), then
-   `just seed` (applies Alembic to head — currently `0002_staging_recovery` —
-   and checks the `jobs` table; idempotent). `just migrate` applies migrations
+   `just seed` (applies Alembic to head — currently `0008_pdf_drafts` —
+   and checks the job schema; idempotent). It also starts local Keycloak
+   and seeds the test login from `SUPPORT_MAIL`, as described in
+   `docs/KEYCLOAK.md`. `just auth-stand` starts Keycloak separately.
+   `just migrate` applies migrations
    without seeding and is the **legacy host path** for developers. Required
    before any app stack or integration tests — the app does **not** start its
    own DB. Deployments migrate from the pinned prod image instead:
    `just migrate-docker` / `just migrate-docker-current` (exact commands,
    preflight, image pin and rollback: `docs/OPERATIONS.md` §2.2). The same
    image can be seeded additively with `just seed-docker` and checked read-only
-   with `just seed-docker-current` (`alembic current` plus
-   `jobs.staging_until`); `ALLOW_SEED=1` is mandatory for every seed, plus the
+   with `just seed-docker-current` (`alembic current` plus the full owner and
+   document-workflow schema contract); `ALLOW_SEED=1` is mandatory for every seed, plus the
    preflight's `ALLOW_LOCAL_DB=1` for local targets. The destructive
    `just seed-docker-reset` is a separate, maintainer-approved-only recipe —
    exact gates and commands: `docs/OPERATIONS.md` §2.3. No opt-in belongs in
@@ -31,7 +34,9 @@ this file in the same change (see "Documentation discipline").
 4. Run: `just dev` (compose, profile `dev`, hot-reload via `--watch`) — starts
    `dm-back-dev`, `dm-worker-dev`, `dm-front-dev` against the existing stand.
    `just prod` starts `dm-back`, `dm-worker`, `dm-front`. PostgreSQL is the
-   authoritative job store; `jobs-data` holds only artifacts.
+   authoritative job store; `jobs-data` holds only artifacts. Optional
+   `just strict-office-service` / `just strict-pdf-service` run the one-shot
+   supervisors on the trusted host; see `docs/OPERATIONS.md`.
 
 There are no host-run recipes for the servers (`just back` / `just front` are commented out in the `justfile`). If needed, run the backend manually with Granian: `uv run --directory back granian --interface asgi --reload --reload-ignore-dirs logs src.main:app --port 8001`. For host-run installs the `justfile` exports `UV_SYSTEM_CERTS=1` and `NODE_OPTIONS=--use-system-ca` so corporate CAs are trusted.
 
@@ -72,8 +77,8 @@ local/disposable stands); every seed additionally needs the host-side
 
 ### Front
 
-- `oxlint --fix`, `oxfmt` (oxc formatter), `bun check` (Bun's built-in type checker — needs **bun ≥ 1.4.3**).
-- **Attention:** `bun format` (oxfmt) may rewrite line breaks in untouched files. After format, check `git status`/`git diff`; restore foreign files with `git checkout -- <file>`.
+- `oxlint --fix`, `oxfmt` (oxc formatter), `bun check` (Bun's built-in type checker; project engine **Bun ≥1.5**).
+- **Attention:** `bun format` (oxfmt) may rewrite line breaks in untouched files. Review `git status` and `git diff` and preserve unrelated edits.
 - Unit tests — `bun test` with happy-dom (`front/src/test-setup.ts`, wired via `bunfig.toml`); they live in `__tests__` next to the code and run from `src` only.
 - `bun run --cwd front gen:labels` regenerates `src/shared/api/labels.generated.ts` from the backend's canonical `back/config/masking/labels.yaml`; CI verifies the committed file is fresh. Never edit it by hand.
 - `bun run --cwd front gen:openapi` regenerates `src/shared/api/generated/openapi.d.ts` from the in-process `app.openapi()` export (`uv run --directory back python -m src.openapi_export`); `--check` verifies freshness in CI. The pinned generator is dev-only and emits types, never a client SDK or runtime dependency. Never edit the generated file by hand.
@@ -81,7 +86,19 @@ local/disposable stands); every seed additionally needs the host-side
 
 ### e2e (Playwright)
 
-The `smoke` project needs a running stack (no auto-start): start it with `just prod` (or the CI compose stack) and point `E2E_BASE_URL` at the front origin (default `http://127.0.0.1:5001`). Covered (**55 tests in 4 files** at the current `--list` run, including the `rerender-smoke.spec.ts` regression, axe scans and the job Cancel control — the `smoke` project's `testMatch` regex is unanchored, and CI asserts all four spec files are discovered): `/api/health`, page rendering, tabs/mode switching, text mask and unmask round-trips, invalid-keys UX, DOCX preview highlight counts, unused-keys reporting. Probe files (`*-probe*`, `probe/`) are excluded from discovery and Git. Never run it against an unprepared stack.
+The `smoke` project needs a running app and local Keycloak (no auto-start):
+start PostgreSQL with `just db-stand`, Keycloak with `just auth-stand`, apply
+migrations, then start `just prod` or `just dev`. Point `E2E_BASE_URL` at the
+front origin (default `http://127.0.0.1:5001`). The current listing has 79
+tests in twelve specs, including five Office scenarios, four masking-profile scenarios, seven format
+and review scenarios, eight OIDC, ownership and profile checks, the `rerender-smoke`
+regression, axe scans and job cancellation. CI asserts every spec is discovered.
+Probe files (`*-probe*`, `probe/`) are excluded from discovery and Git. Never
+run it against an unprepared stack.
+
+Restart `just dev` after worker or masking policy changes. Compose watch syncs
+the API source but the dev worker and packaged category configuration need
+a rebuild. A stale worker can produce a different archive from the API.
 
 ### Live UI checks (browser)
 
@@ -126,20 +143,24 @@ multi-run entity collapses to one [LABEL].
 Verified: pytest test_docx.py, ruff, ty.
 ```
 
-The user commits themselves; **never commit or push without an explicit request.** Before any git operation check `git status` and the current branch — this repo can hold foreign edits; never discard untracked or foreign work.
+Check `git status --short --branch` before working with Git. Preserve unrelated
+and untracked work. The maintainer authorizes local commits on task-specific
+`feature/*` branches created from `dev` without per-commit approval. Commit
+each coherent increment as it becomes reviewable. Pushing, publishing and
+merging into `dev` or `main` require separate instructions.
 
 ### Branching and commits (git-flow-lite)
 
 ```
 main        ← prod. squash-merge from dev + release tag vX.Y.Z; human documentation is updated here
-dev         ← integration. squash-merge from feature/*; agent documentation is updated here
+dev         ← integration. merge feature/* with --no-ff and keep the individual commits
 feature/*   ← from dev: granular conventional commits (Why/What/Verified)
 ```
 
-1. **Branches** — short-lived, from `dev`: `fix/<short>`, `feat/<short>`, `docs/<short>` (ASCII, lowercase). One logical task per branch; start the next task only after the previous one is merged into `dev`.
+1. **Branches** — start one short-lived `feature/<short>` branch from `dev` for each direction or phase (ASCII, lowercase).
 2. **Commits** — conventional commits: `type(scope): short English summary`. Scope — module (`masking`, `docx`, `front`, `api`, `ci`, `docs`, …). Body — three sections, enough context for an agent without token bloat (header ≤ ~72 chars, body 3–10 lines).
 3. **task/feature → dev:** only after green checks and user confirmation; merge with **`git merge --no-ff <branch>`** — a regular merge commit that keeps the branch's granular history (no squash). After the merge, run the integration checks affected by the change on `dev`, then delete the local branch; never delete a remote branch without permission.
-4. **Agent documentation** (`AGENTS.md` + `docs/*`) is updated at this step — not earlier. Exception: landmines in `AGENTS.md` are written down immediately when discovered.
+4. **Agent documentation** travels with the change. Update the matching area guide and durable specification on the task branch.
 5. **dev → main:** squash-merge (release boundary, clean changelog), tag `vX.Y.Z`; human documentation is updated here. Release promotion requires explicit release approval.
 
 ### Merge checklist (into dev)
@@ -158,7 +179,7 @@ feature/*   ← from dev: granular conventional commits (Why/What/Verified)
 |---|---|
 | `config` | actionlint + `docker compose config` for `prod`/`dev` and `infra/compose.ci.yaml` |
 | `back` | locked uv sync, ruff check/format, ty, legacy mask-path AST guard, pytest with branch coverage (real PostgreSQL + Valkey integration via job services; artifact: coverage + JUnit) |
-| `front` | Bun **1.4.5 pinned** + Node 26, `next typegen`, `gen:labels` + freshness check, typecheck, oxlint, oxfmt `--check`, `bun test --coverage` + `scripts/check-coverage.mjs` gate |
+| `front` | Bun **1.5.0 pinned** + Node 26, `next typegen`, `gen:labels` + freshness check, typecheck, oxlint, oxfmt `--check`, `bun test --coverage` + `scripts/check-coverage.mjs` gate |
 | `openapi-contract` | locked uv sync + pinned Bun/Node, `gen:openapi --check` against the in-process schema export (fails on a stale generated declaration) |
 | `secrets` | gitleaks over the full history (`fetch-depth: 0`); findings are reported, never allowlisted away |
 | `production` | needs `config`+`back`+`front`; builds the prod images once, boots `back`+`worker`+`front` via `infra/compose.ci.yaml`, lists the smoke tests explicitly, runs Playwright `smoke`, exports images on a `v*` tag |
@@ -196,13 +217,13 @@ expensive run already in progress.
 |---|---|---|
 | `Nightly workflow and Compose validation` | pinned `rhysd/actionlint:1.7.12`, both compose configs, internal port bindings | — |
 | `Nightly backend coverage` | locked uv on Python 3.15, ruff/ty/legacy guard, Alembic on disposable PostgreSQL 19 + Valkey 8, full pytest with ≥80% branch coverage; sets `TEST_DATABASE_URL` and `DATABASE_URL` (Alembic) plus `TEST_VALKEY_URL` | `nightly-backend-reports` (coverage.xml, JUnit XML, coverage-data) |
-| `Nightly frontend coverage` | pinned Bun 1.4.5 + Node 26, typegen and generated-file freshness, typecheck/lint/format, `bun test --coverage` + `scripts/check-coverage.mjs 65` | `nightly-frontend-coverage` (lcov) |
+| `Nightly frontend coverage` | pinned Bun 1.5.0 + Node 26, typegen and generated-file freshness, typecheck/lint/format, `bun test --coverage` + `scripts/check-coverage.mjs 65` | `nightly-frontend-coverage` (lcov) |
 | `Nightly OpenAPI freshness` | `gen:openapi --check` against the in-process schema export | — |
 | `Nightly dependency security and freshness (report-only)` | `pip-audit` on the exported **locked runtime** set (`uv export --no-dev` + `--no-deps`), `bun audit`, `uv tree --outdated`, `bun outdated` | `nightly-dependency-reports` (JSON/text + exit codes) |
 | `Nightly gitleaks (existing green gate)` | full-history gitleaks, reused verbatim from `ci.yaml` | — (summary only) |
 | `Nightly production image smoke` | builds the exact prod images with separate `*-nightly` GHA cache scopes, boots `back`+`worker`+`front` through `infra/compose.ci.yaml`, migrates, asserts smoke discovery, runs Playwright `smoke` against the tested image on loopback 15001; `if: always()` log collection and `down --volumes --remove-orphans` | `nightly-browser-and-container-reports` (Playwright report, test results, container logs) |
-| `Nightly one-off Docker migration smoke` | builds the prod backend image, runs the preflight + one-off `alembic upgrade head` through `infra/compose.migrate.yaml` against a throwaway schema in a fresh CI Postgres service (`alembic current` before/after, `DROP SCHEMA ... CASCADE` in `finally`); never touches `dm_ci`/`dm_test` or a production DB | — |
-| `Nightly one-off Docker seed smoke` | builds the prod backend image, installs pinned `just`, runs `just seed-docker` twice (idempotency) with `ALLOW_SEED=1` / `ALLOW_LOCAL_DB=1` against a throwaway schema, asserts `0002_staging_recovery` + `jobs.staging_until: PRESENT` via `just seed-docker-current`, drops the scratch schema in `if: always()`; never seeds a production DB and adds no required PR check | — |
+| `Nightly one-off Docker migration smoke` | builds the prod backend image, runs the preflight + one-off `alembic upgrade head` through the included `migration` profile against a throwaway schema in a fresh CI Postgres service (`alembic current` before/after and the full schema contract, `DROP SCHEMA ... CASCADE` in `finally`); never touches `dm_ci`/`dm_test` or a production DB | — |
+| `Nightly one-off Docker seed smoke` | builds the prod backend image, installs pinned `just`, runs `just seed-docker` twice (idempotency) with `ALLOW_SEED=1` / `ALLOW_LOCAL_DB=1` against a throwaway schema, asserts `0008_pdf_drafts` and the owner/workflow schema contract via `just seed-docker-current`, drops the scratch schema in `if: always()`; never seeds a production DB and adds no required PR check | — |
 
 Only synthetic CI fixtures are hardcoded: loopback `127.0.0.1` service URLs,
 `ci_password`, `ci_cache_password` and `ci-only-cache-secret-…`. They are

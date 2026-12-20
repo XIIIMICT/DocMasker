@@ -1,4 +1,7 @@
+import { readFile } from "node:fs/promises";
+
 import { expect, test } from "@playwright/test";
+import JSZip from "jszip";
 
 import { SAMPLE_DOCX, SAMPLE_MASKED_DOCX, switchMode } from "./_helpers";
 import { DATA_FILE_INPUT } from "./helpers/selectors";
@@ -12,29 +15,25 @@ test("на демаскировке выбранный файл данных д�
     await expect(page.getByRole("button", { name: "Выбрать файл данных" })).toHaveCount(0);
 });
 
-test("замаскированный превью подсвечивает плейсхолдеры ровно один раз", async ({ page }) => {
+test("подтверждённый Word содержит плейсхолдеры ровно по одному разу", async ({ page }) => {
+    test.setTimeout(120_000);
     await page.goto("/");
     await page.setInputFiles(DATA_FILE_INPUT, SAMPLE_DOCX);
     await page.getByRole("button", { name: "Замаскировать" }).click();
-    // The masked preview is the second surface (the first is the source file).
-    const surfaces = page.locator(".docx-viewer__surface");
-    await expect(surfaces).toHaveCount(2);
-    const maskedSurface = surfaces.nth(1);
-    await expect(maskedSurface.locator("mark.docx-marker").first()).toBeVisible({ timeout: 30000 });
-
-    const info = await maskedSurface.evaluate((surface) => {
-        const text = (surface as HTMLElement).innerText;
-        const count = (needle: string) => text.split(needle).length - 1;
-        return {
-            person: count("[PERSON_1]"),
-            phone: count("[PHONE_1]"),
-            marks: surface.querySelectorAll("mark.docx-marker").length,
-        };
-    });
-    // Each marker once — the highlight must not duplicate them.
-    expect(info.person).toBe(1);
-    expect(info.phone).toBe(1);
-    expect(info.marks).toBe(2);
+    const review = page.getByRole("region", { name: "Проверка документа" });
+    const accept = review.getByRole("button", { name: "Принять показанные" });
+    await expect(accept).toBeEnabled({ timeout: 60_000 });
+    await accept.click();
+    const confirm = review.getByRole("button", { name: "Подтвердить и подготовить документ" });
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    const download = review.getByRole("button", { name: "Скачать документ" });
+    await expect(download).toBeVisible({ timeout: 60_000 });
+    const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
+    const archive = await JSZip.loadAsync(await readFile(await file.path()));
+    const xml = await archive.file("word/document.xml")?.async("string");
+    expect(xml?.split("[PERSON_1]").length).toBe(2);
+    expect(xml?.split("[PHONE_1]").length).toBe(2);
 });
 
 test("демаскировка файла сообщает неприменённые ключи", async ({ page }) => {
@@ -49,7 +48,14 @@ test("демаскировка файла сообщает неприменён�
             "Физлица:\n  - Иван Петров\nНомера телефонов:\n  - '+7 900 123-45-67'\nОрганизации:\n  - ООО «Рога и копыта»",
         );
     await page.getByRole("button", { name: "Демаскировать" }).click();
-    await expect(page.locator(".docx-viewer__surface mark.docx-marker").last()).toBeVisible({
+    await expect(
+        page
+            .locator(".docx-viewer__surface iframe")
+            .last()
+            .contentFrame()
+            .locator("mark.docx-marker")
+            .last(),
+    ).toBeVisible({
         timeout: 30000,
     });
 
@@ -61,31 +67,27 @@ test("демаскировка файла сообщает неприменён�
     await expect(tooltip).toContainText("- ООО «Рога и копыта»;");
 });
 
-test("статистика файла совпадает при маскировке и демаскировке с теми же ключами", async ({
+test("решения Word сохраняются после перезагрузки и изменение отзывает результат", async ({
     page,
 }) => {
+    test.setTimeout(120_000);
     await page.goto("/");
     await page.setInputFiles(DATA_FILE_INPUT, SAMPLE_DOCX);
     await page.getByRole("button", { name: "Замаскировать" }).click();
-    const maskStats = page.locator(".editor-pane__stats");
-    await expect(maskStats).toBeVisible({ timeout: 30000 });
-    const headline = (await maskStats.textContent())?.trim();
-    expect(headline).toBeTruthy();
-
-    await page.getByRole("tab", { name: "Ключи демаскировки" }).click();
-    const keys = await page.getByRole("textbox", { name: "Ключи демаскировки" }).inputValue();
-    expect(keys).toContain("Физлица:");
-
-    await switchMode(page, "Демаскировка");
-    await page.setInputFiles(DATA_FILE_INPUT, SAMPLE_MASKED_DOCX);
-    await page.getByRole("tab", { name: "Ключи демаскировки" }).click();
-    await page.getByRole("textbox", { name: "Ключи демаскировки" }).fill(keys);
-    const demaskStats = page.locator(".editor-pane__stats");
-    await expect(demaskStats).toBeVisible({ timeout: 15000 });
-    expect((await demaskStats.textContent())?.trim()).toBe(headline);
-
-    await demaskStats.focus();
-    const tooltip = page.getByRole("tooltip");
-    await expect(tooltip.locator("b").first()).toBeVisible({ timeout: 10000 });
-    await expect(tooltip).toContainText("с повторами");
+    const review = page.getByRole("region", { name: "Проверка документа" });
+    const accept = review.getByRole("button", { name: "Принять показанные" });
+    await expect(accept).toBeEnabled({ timeout: 60_000 });
+    await accept.click();
+    await expect(review).toContainText("Принято 2");
+    const confirm = review.getByRole("button", { name: "Подтвердить и подготовить документ" });
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    await expect(review.getByRole("button", { name: "Скачать документ" })).toBeVisible({
+        timeout: 60_000,
+    });
+    await page.reload();
+    await expect(review).toContainText("Принято 2", { timeout: 30_000 });
+    await review.getByRole("button", { name: "Отклонить", exact: true }).first().click();
+    await expect(review.getByRole("button", { name: "Скачать документ" })).toHaveCount(0);
+    await expect(confirm).toBeVisible();
 });

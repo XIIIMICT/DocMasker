@@ -9,6 +9,15 @@ import {
 import { parseKeys } from "@/shared/masking/keys-parse";
 
 describe("validateKeysYaml", () => {
+    it("builds placeholders for catalogue ids with underscores", () => {
+        const keys = "Паспорт РФ:\n  - 45 12 345678\nБанковские реквизиты:\n  - 123456789";
+        const parsed = parseKeys(keys);
+
+        expect(parsed.valid).toBe(true);
+        expect(placeholdersFromKeys(parsed)).toEqual(["[PASSPORT_RU_1]", "[BANK_DETAILS_1]"]);
+        expect(validateKeysYaml(keys)).toBeNull();
+    });
+
     it("accepts a well-formed document", () => {
         expect(
             validateKeysYaml("Физлица:\n  - Иван Петров\nОрганизации:\n  - АО «Росхим»"),

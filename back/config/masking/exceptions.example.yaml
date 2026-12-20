@@ -8,9 +8,17 @@ always_mask:
       variants: ["Росхима", "Росхиме", "Росхимом"]
   person: []
   address: []
+  snils: []
+  passport_ru: []
+  bank_details: []
+  amount: []
 never_mask:
   organization: []
   person:
     - value: "Иван Иванов"
       match: case_insensitive
   address: []
+  snils: []
+  passport_ru: []
+  bank_details: []
+  amount: []

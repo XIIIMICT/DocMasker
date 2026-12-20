@@ -16,6 +16,8 @@ const DEMASK_ERROR_ID = "demask-result-error";
 
 /** The masking result pane: result / keys tabs, stats and two downloads. */
 export function MaskResultPane({
+    needsTextReview = false,
+    reviewedWithoutMasks = false,
     error,
     resultTab,
     onResultTabChange,
@@ -32,7 +34,11 @@ export function MaskResultPane({
     canDownloadKeys,
     onDownloadResult,
     onDownloadKeys,
+    onDownloadProtectedKeys,
+    allowPlainKeys = true,
 }: {
+    needsTextReview?: boolean;
+    reviewedWithoutMasks?: boolean;
     error: string | null;
     resultTab: string;
     onResultTabChange: (key: string) => void;
@@ -49,6 +55,8 @@ export function MaskResultPane({
     canDownloadKeys: boolean;
     onDownloadResult: () => void;
     onDownloadKeys: () => void;
+    onDownloadProtectedKeys?: () => void;
+    allowPlainKeys?: boolean;
 }) {
     return (
         <>
@@ -84,6 +92,7 @@ export function MaskResultPane({
                 </div>
                 <Tabs.Panel id="result" className="pane-tabs__panel">
                     <ResultBody
+                        reviewedWithoutMasks={reviewedWithoutMasks}
                         error={error}
                         resultTab="result"
                         keys={keys}
@@ -119,6 +128,11 @@ export function MaskResultPane({
                 </Tabs.Panel>
             </Tabs>
             <div className="editor-pane__actions">
+                {needsTextReview ? (
+                    <p className="text-review__hint" role="status">
+                        Перед скачиванием TXT проверьте замены и подтвердите результат.
+                    </p>
+                ) : null}
                 <ButtonGroup fullWidth>
                     <Button
                         variant="primary"
@@ -129,16 +143,27 @@ export function MaskResultPane({
                     >
                         Скачать результат маскировки
                     </Button>
+                    {allowPlainKeys ? (
+                        <Button
+                            variant="tertiary"
+                            onPress={onDownloadKeys}
+                            fullWidth
+                            {...disabledProps(!canDownloadKeys)}
+                            {...(error !== null ? { "aria-describedby": MASK_ERROR_ID } : {})}
+                        >
+                            Скачать ключи демаскировки
+                        </Button>
+                    ) : null}
+                </ButtonGroup>
+                {onDownloadProtectedKeys ? (
                     <Button
                         variant="tertiary"
-                        onPress={onDownloadKeys}
-                        fullWidth
+                        onPress={onDownloadProtectedKeys}
                         {...disabledProps(!canDownloadKeys)}
-                        {...(error !== null ? { "aria-describedby": MASK_ERROR_ID } : {})}
                     >
-                        Скачать ключи демаскировки
+                        Скачать ключи с паролем
                     </Button>
-                </ButtonGroup>
+                ) : null}
             </div>
         </>
     );
@@ -146,6 +171,7 @@ export function MaskResultPane({
 
 /** The editable body of the masking result pane (error / keys / result). */
 export function ResultBody({
+    reviewedWithoutMasks = false,
     error,
     resultTab,
     keys,
@@ -157,6 +183,7 @@ export function ResultBody({
     resultTextRef,
     maskedDocRef,
 }: {
+    reviewedWithoutMasks?: boolean;
     error: string | null;
     resultTab: string;
     keys: string;
@@ -200,7 +227,11 @@ export function ResultBody({
             <TextArea
                 aria-label="Результат"
                 className="result-area--empty"
-                value="Маскировка не выполнена: в тексте не нашлось чувствительной информации."
+                value={
+                    reviewedWithoutMasks
+                        ? "После проверки не осталось замен. Исходный текст не изменён."
+                        : "Маскировка не выполнена: в тексте не нашлось чувствительной информации."
+                }
                 readOnly
                 rows={12}
             />
@@ -237,6 +268,7 @@ export function ResultBody({
 
 /** The demasking result pane: the restored text or document, and its download. */
 export function UnmaskResultPane({
+    stale = false,
     error,
     restored,
     restoredFile,
@@ -253,6 +285,7 @@ export function UnmaskResultPane({
     parsedDemaskKeys: KeysParseResult;
     inFileMode: boolean;
     canDownload: boolean;
+    stale?: boolean;
     onDownload: () => void;
 }) {
     // Stable identity so editing the keys does not re-highlight the preview.
@@ -275,11 +308,22 @@ export function UnmaskResultPane({
                     rows={12}
                 />
             ) : restoredFile ? (
-                <DocxViewer
-                    blob={restoredFile.blob}
-                    surfaceRef={restoredDocRef}
-                    highlight={restoredValues}
-                />
+                restoredFile.name.toLowerCase().endsWith(".docx") ? (
+                    <DocxViewer
+                        blob={restoredFile.blob}
+                        surfaceRef={restoredDocRef}
+                        highlight={restoredValues}
+                    />
+                ) : (
+                    <p>
+                        {restoredFile.name.toLowerCase().endsWith(".zip")
+                            ? "Архив оригиналов готов к скачиванию. Восстановленные XLSM могут содержать макросы."
+                            : "Оригинал готов к скачиванию."}
+                        {restoredFile.name.toLowerCase().endsWith(".xlsm")
+                            ? " Восстановленный файл может содержать макросы."
+                            : ""}
+                    </p>
+                )
             ) : inFileMode ? (
                 <DocPreviewShell
                     title="Ожидание"
@@ -295,6 +339,11 @@ export function UnmaskResultPane({
                 />
             )}
             <div className="editor-pane__actions">
+                {stale ? (
+                    <p role="status" className="text-review__hint">
+                        Ключи изменены. Повторите демаскировку, чтобы скачать обновлённый файл.
+                    </p>
+                ) : null}
                 <Button
                     variant="primary"
                     onPress={onDownload}

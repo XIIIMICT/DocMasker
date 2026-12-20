@@ -35,6 +35,8 @@ class CacheFingerprint:
     input_hash: str
     keys_hash: str | None = None
     output_name: str | None = None
+    owner_sub: str | None = None
+    snapshot_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -77,6 +79,7 @@ def build_cache_key(settings: Settings, fingerprint: CacheFingerprint) -> str:
         "input": fingerprint.input_hash,
         "keys": fingerprint.keys_hash,
         "output_name": fingerprint.output_name,
+        "owner_sub": fingerprint.owner_sub,
         "ruleset": settings.masking_ruleset_version,
         "config_digest": digest_input,
         "config_digest_override": settings.masking_config_digest,
@@ -87,6 +90,8 @@ def build_cache_key(settings: Settings, fingerprint: CacheFingerprint) -> str:
         "entry": CACHE_ENTRY_VERSION,
         "key_schema": CACHE_KEY_SCHEMA_VERSION,
     }
+    if fingerprint.snapshot_id is not None:
+        payload["masking_snapshot"] = fingerprint.snapshot_id
     digest = hmac.new(
         settings.cache_key_secret.encode("utf-8"),
         canonical_json(payload).encode("utf-8"),
@@ -102,6 +107,8 @@ def fingerprint_for(
     input_digest: str | None = None,
     keys_bytes: bytes | None = None,
     filename: str = "",
+    owner_sub: str | None = None,
+    snapshot_id: str | None = None,
 ) -> CacheFingerprint:
     """
     Build the canonical fingerprint for one operation (§4.2).
@@ -122,4 +129,6 @@ def fingerprint_for(
         # Archive entry names depend on the filename stem, so it is part of the
         # fingerprint (§4.2 / test 8). Text operations ignore it.
         output_name=Path(filename).stem if operation.endswith("_file") else None,
+        owner_sub=owner_sub,
+        snapshot_id=snapshot_id,
     )

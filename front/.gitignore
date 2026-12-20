@@ -30,5 +30,6 @@
 *.tsbuildinfo
 .env.local
 coverage/
+.auth/
 playwright-report/
 test-results/

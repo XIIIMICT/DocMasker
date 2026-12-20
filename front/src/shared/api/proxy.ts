@@ -1,4 +1,8 @@
+import { randomUUID } from "node:crypto";
+
 import { timeoutForRoute, type ProxyRoute } from "@/shared/api/timeouts";
+import { buildIdentityHeaders } from "@/shared/auth/identity-headers";
+import { getSessionConfig, sessionFromRequest } from "@/shared/auth/session";
 import { getBackendInternalUrl } from "@/shared/config";
 
 /** Forward the backend response as a Web Stream (no full arrayBuffer copy). */
@@ -20,6 +24,37 @@ export function passThrough(response: Response, forwardedHeaders: string[] = [])
     return new Response(response.body, { headers, status: response.status });
 }
 
+export function requireProxySession(request: Request): Response | null {
+    return sessionFromRequest(request)
+        ? checkOrigin(request, request.method)
+        : unauthorizedResponse();
+}
+
+function checkOrigin(request: Request, method: string): Response | null {
+    if (["GET", "HEAD"].includes(method.toUpperCase())) return null;
+    if (request.headers.get("Origin") === getSessionConfig().appOrigin) return null;
+    return proxyError(403, "origin_forbidden", "Источник запроса не разрешён.");
+}
+
+export function proxyError(status: number, code: string, detail: string): Response {
+    const requestId = randomUUID();
+    return Response.json(
+        { code, detail, request_id: requestId },
+        {
+            status,
+            headers: {
+                "Cache-Control": "no-store",
+                Pragma: "no-cache",
+                "X-Request-ID": requestId,
+            },
+        },
+    );
+}
+
+function unauthorizedResponse(): Response {
+    return proxyError(401, "unauthorized", "Войдите в систему, чтобы продолжить.");
+}
+
 /**
  * POST/GET to the backend with the canonical per-route timeout (§8.4).
  *
@@ -32,14 +67,26 @@ export async function postToBackend(
     init: RequestInit,
     route: ProxyRoute = "mask",
     signal?: AbortSignal,
+    request?: Request,
 ): Promise<Response> {
+    if (!request) return unauthorizedResponse();
+    const session = sessionFromRequest(request);
+    if (!session) return unauthorizedResponse();
+    const forbidden = checkOrigin(request, init.method ?? "GET");
+    if (forbidden) return forbidden;
     const targetUrl = new URL(path, getBackendInternalUrl());
     const timeout = timeoutForRoute(route);
     const combined = signal
         ? AbortSignal.any([signal, AbortSignal.timeout(timeout)])
         : AbortSignal.timeout(timeout);
+    const headers = new Headers(init.headers);
+    for (const [name, value] of buildIdentityHeaders(session)) headers.set(name, value);
+    const origin = request.headers.get("Origin");
+    if (origin && init.method && !["GET", "HEAD"].includes(init.method.toUpperCase()))
+        headers.set("Origin", origin);
     return fetch(targetUrl, {
         ...init,
+        headers,
         cache: "no-store",
         signal: combined,
     });

@@ -11,8 +11,10 @@ by maintainer decision (2026-11-28); automated axe scans and manual
 keyboard/focus review are the agreed coverage. Do not claim a screen-reader
 audit. The 11 axe scans and
 the keyboard/focus outcomes below are the landed evidence; they live in the
-`smoke` spec, whose current inventory is **55 tests / 4 specs** with full smoke
-**55/55** on `http://127.0.0.1:5001`. No screen reader was performed — see §4.
+`smoke` project, whose current inventory is **79 tests / 12 specs**, including
+eight Keycloak, ownership and account checks, seven format and text review scenarios and four masking-profile checks. The new checks include axe scans of the category editor, PDF selection and text review, keyboard navigation of formats and Escape with focus return from review. The recorded **55/55** browser run predates those
+authentication tests and is not evidence for the current inventory. No screen
+reader was performed — see §4.
 
 **Claims discipline:** the scans below are a regression net for a subset of
 WCAG rules. Passing them does **not** mean the application is accessible.
@@ -67,23 +69,19 @@ the current state of the same scan.
 
 ### Source fixes (semantic, not rule suppression)
 
-1. **Nested tooltip trigger / unnamed command.** `theme-switcher.tsx` wrapped
-   the icon in a HeroUI `Tooltip.Trigger`, which React Aria renders as
-   `role="button" tabindex="0"` *inside* a `role="tab"`. The wrapper is now
-   `role="presentation" tabIndex={-1}`; the tab itself already carries the
-   Russian accessible name («Системная», «Светлая», «Тёмная»). No redundant ARIA
-   was added and the tooltip still appears on hover.
-2. **Tabs without a panel.** React Aria gives the selected tab an
-   `aria-controls` reference to `<tabsId>-tabpanel-<key>`. The theme switcher and
-   both panes previously rendered no `Tabs.Panel`, so the reference was
-   dangling (`aria-valid-attr-value`, critical). Each tab now has a real panel:
-   static ids (`data`/`keys`, `result`/`keys`, `system`/`light`/`dark`) with the
-   actual body inside. Panel ids are **static** because the collection caches a
-   panel's id on first render: a panel whose `id` followed the selected key kept
-   the old id after a switch and still produced the violation. Theme panels are
-   `hidden` and empty — a preference has no content panel, but the reference
-   must resolve. This is the one deliberate change to the old "no Tabs.Panel"
-   note in `front/AGENTS.md`.
+1. **Theme preference.** The profile dialog contains the only theme switcher
+   and logout action. Its labelled single-selection `ToggleButtonGroup` exposes
+   the current choice. The three options keep their accessible names at narrow
+   widths. The header opens the profile with a single button whose accessible
+   name includes the identity even when only initials are visible. The dark
+   selection uses the accent fill and foreground because the default tinted
+   variant measured 3.54:1. Playwright scans the profile at widths 390 and
+   1366 and after switching to dark mode.
+2. **Tabs without a panel.** React Aria gives each selected tab an
+   `aria-controls` reference. Keep static pane panel ids (`data`/`keys`,
+   `result`/`keys`) with actual content. A panel whose id followed the
+   selection left a stale reference after a switch because the collection
+   caches the id on first render.
 3. **Contrast tokens and unselected tabs.** Light `--muted` 55.17% → 50%,
    `--accent` 51.12% → 38%, `--danger` 65.32% → 48%; dark `--accent` → 38% and
    `--danger` 59.4% → 52%. HeroUI paints unselected tabs with its own muted
@@ -98,7 +96,7 @@ These scenarios were walked in a real browser against the dev stack at
 
 | Scenario | Outcome | Evidence |
 |---|---|---|
-| Tab order reaches every enabled control once, in DOM order | Pass — brand mode button → support link → theme tabs → input pane → result pane; disabled keys tab/download buttons are skipped by Tab but remain focusable-by-code and guarded | `клавиатура: логичный порядок фокуса, видимый индикатор и выход из страницы`; pre-existing `визуально неактивная кнопка …` |
+| Tab order reaches every enabled control once, in DOM order | Pass — brand mode button → format selection (masking) → profile → support link → masking profile settings (masking) → input pane → result pane; disabled keys tab/download buttons are skipped by Tab but remain focusable-by-code and guarded | `клавиатура: логичный порядок фокуса, видимый индикатор и выход из страницы`; pre-existing `визуально неактивная кнопка …` |
 | Visible focus indicator | Pass after fix — Chromium showed no ring from HeroUI's Tailwind ring variables; an explicit `:focus-visible` outline (`2px solid var(--focus)`, 2 px offset) now applies to buttons, links, textareas, tabs and menu items | Same test asserts `outlineStyle === "solid"` at every stop |
 | No keyboard trap | Pass — the last control releases focus on the next Tab; no element captures it | Same test |
 | Escape closes the mode menu; focus returns to the trigger | Pass — Enter focuses the selected menu item, ArrowDown moves to «Демаскировка», Escape closes the menu and returns focus to the brand button | `клавиатура: Enter открывает список режимов, Escape закрывает и возвращает фокус`; also `hover-smoke.spec.ts` Escape cases |

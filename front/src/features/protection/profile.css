@@ -1,0 +1,31 @@
+.protection-profile {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.5rem 1rem;
+    margin-bottom: 0.75rem;
+    padding: 0.6rem 0.8rem;
+    border: 1px solid var(--border);
+    border-radius: 0.6rem;
+}
+.protection-profile legend {
+    font-weight: 600;
+    padding: 0 0.25rem;
+}
+.protection-profile label {
+    display: flex;
+    gap: 0.4rem;
+    align-items: flex-start;
+    font-size: 0.85rem;
+}
+.protection-profile input {
+    margin-top: 0.2rem;
+}
+.protection-profile input:focus-visible {
+    outline: 2px solid var(--focus);
+    outline-offset: 3px;
+}
+.protection-profile p {
+    width: 100%;
+    font-size: 0.85rem;
+    color: var(--muted);
+}

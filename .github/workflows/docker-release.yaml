@@ -38,7 +38,7 @@ jobs:
           [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Expected vMAJOR.MINOR.PATCH"; exit 1; }
           owner="${REPOSITORY_OWNER,,}"
           # The worker runs the same back image, so it is published with the API.
-          for component in back front; do
+          for component in back front office pdf; do
             image="ghcr.io/$owner/dm-$component"
             for tag in "${VERSION#v}" "$COMMIT"; do
               docker tag "dm-$component:ci" "$image:$tag"

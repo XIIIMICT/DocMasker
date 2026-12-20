@@ -15,6 +15,7 @@ from src.jobs.repository import IllegalTransitionError, JobRepository
 from src.jobs.routing import enqueue
 from src.jobs.storage import ArtifactStore
 from src.jobs.worker import Heartbeat, Worker
+from src.masking.profiles import SnapshotRequest, checked_snapshot, snapshot
 
 if TYPE_CHECKING:
     from src.jobs.models import Claim, Job
@@ -517,3 +518,30 @@ def test_collision_job_fails_without_artifact_cache_or_temp_file(
     assert list(store.root.glob(".dm-transform-*")) == []
     assert list(store.root.glob(f"{accepted.job_id}.result.*")) == []
     repo.dispose()
+
+
+def test_worker_binds_selection_to_the_job_and_cache(env: Settings, worker: Worker) -> None:
+    source = "Иван Петров, mail@example.org".encode()
+
+    def submit(label: str) -> str:
+        value = snapshot(
+            SnapshotRequest(
+                format="text", profile_id="ai", profile_version=2, registry_version=1, attribute_ids=[label]
+            )
+        )
+        selection = checked_snapshot(value, "text")
+        return enqueue("mask_text", input_bytes=source, filename="", selection=selection).job_id
+
+    email = submit("email")
+    assert email == submit("email")
+    person = submit("person")
+    assert person != email
+    store = ArtifactStore(env.jobs_dir)
+    for job_id, expected in ((email, "Иван Петров, [EMAIL_1]"), (person, "[PERSON_1], mail@example.org")):
+        job = _run(worker, env, job_id)
+        assert job.status == "succeeded"
+        with _result_zip(store, job) as archive:
+            result = json.loads(archive.read("result.json"))
+            assert result["text"] == expected
+            assert job.processing_policy is not None
+            assert result["profile_snapshot"] == job.processing_policy["masking_snapshot"]

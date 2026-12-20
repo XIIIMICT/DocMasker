@@ -13,3 +13,17 @@ logs
 granian.*.log
 # Private runtime exception data: never bake real values into an image.
 config/masking/exceptions.yaml
+# Local workspaces, credentials and generated test data must stay on the host.
+jobs/
+coverage/
+.coverage*
+*.pem
+*.key
+*.p12
+*.pfx
+*.rtf
+*.docx
+*.xlsx
+*.xlsm
+*.pdf
+*.zip

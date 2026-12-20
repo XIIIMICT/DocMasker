@@ -22,7 +22,23 @@ STATUSES = (
     "cancelled",
     "expired",
 )
-KINDS = ("mask_text", "mask_file", "unmask_text", "unmask_file")
+KINDS = (
+    "mask_text",
+    "mask_file",
+    "unmask_text",
+    "unmask_file",
+    "review_docx",
+    "apply_review",
+    "review_xlsx",
+    "review_pdf",
+    "review_pdf_docx",
+    "apply_pdf",
+    "restore_pdf",
+    "office_review",
+    "office_confirm",
+    "restore_original",
+    "office_batch",
+)
 
 #: Allowed transitions (brief §3.2). Enforced centrally by the repository;
 #: the DB CHECK constraint only guards the status vocabulary itself.
@@ -41,7 +57,11 @@ jobs: Table = sa.Table(
     "jobs",
     metadata,
     sa.Column("id", sa.Uuid(), primary_key=True),
+    # Nullable only for ownerless jobs created before per-user isolation.
+    sa.Column("owner_sub", sa.String(length=255)),
     sa.Column("kind", sa.Text(), nullable=False),
+    sa.Column("processing_lane", sa.Text(), nullable=False, server_default="shared"),
+    sa.Column("processing_policy", sa.JSON(none_as_null=True)),
     sa.Column("status", sa.Text(), nullable=False),
     sa.Column("phase", sa.Text(), nullable=False),
     sa.Column("progress", sa.Integer(), nullable=False, server_default="0"),
@@ -66,12 +86,22 @@ jobs: Table = sa.Table(
     sa.Column("cache_key", sa.Text()),
     sa.Column("error_code", sa.Text()),
     sa.Column("next_attempt_at", sa.DateTime(timezone=True)),
-    sa.CheckConstraint("kind IN ('mask_text','mask_file','unmask_text','unmask_file')", name="ck_jobs_kind"),
+    sa.CheckConstraint(
+        "kind IN ('mask_text','mask_file','unmask_text','unmask_file','review_docx','apply_review','review_xlsx',"
+        "'review_pdf','review_pdf_docx','apply_pdf','restore_pdf','office_review','office_confirm','restore_original',"
+        "'office_batch')",
+        name="ck_jobs_kind",
+    ),
+    sa.CheckConstraint("processing_lane IN ('shared','enhanced')", name="ck_jobs_processing_lane"),
     sa.CheckConstraint(
         "status IN ('staging','queued','running','cancelling','succeeded','failed','cancelled','expired')",
         name="ck_jobs_status",
     ),
     sa.Index("ix_jobs_queue", "status", "created_at"),
+    sa.Index("ix_jobs_owner_queue", "owner_sub", "status", "created_at"),
+    sa.Index("ix_jobs_owner_expiry", "owner_sub", "result_expires_at"),
+    sa.Index("ix_jobs_staging_until", "status", "staging_until"),
+    sa.Index("ix_jobs_processing_lane", "processing_lane", "status", "created_at"),
     sa.Index("ix_jobs_lease", "status", "lease_until"),
     sa.Index("ix_jobs_expiry", "result_expires_at"),
 )

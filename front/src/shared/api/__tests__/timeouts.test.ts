@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, mock } from "bun:test";
 
+import { authenticatedRequest } from "@/shared/api/__tests__/_fixtures";
 import { passThrough, postToBackend } from "@/shared/api/proxy";
 import {
     JOB_TIMEOUT_MS,
@@ -91,7 +92,13 @@ describe("postToBackend", () => {
         });
         globalThis.fetch = fetchMock as unknown as typeof fetch;
 
-        await postToBackend("/api/mask", { method: "POST" }, "mask");
+        await postToBackend(
+            "/api/mask",
+            { method: "POST" },
+            "mask",
+            undefined,
+            authenticatedRequest(),
+        );
         expect(fetchMock).toHaveBeenCalledTimes(1);
     });
 
@@ -104,7 +111,13 @@ describe("postToBackend", () => {
             return new Response("{}", { status: 200 });
         }) as unknown as typeof fetch;
 
-        await postToBackend("/api/mask-file", { method: "POST" }, "mask-file", controller.signal);
+        await postToBackend(
+            "/api/mask-file",
+            { method: "POST" },
+            "mask-file",
+            controller.signal,
+            authenticatedRequest("/api/mask-file"),
+        );
         expect(seen).toBeDefined();
         expect(seen?.aborted).toBe(false);
         controller.abort();
@@ -125,7 +138,13 @@ describe("postToBackend", () => {
             return new Response("{}", { status: 200 });
         }) as unknown as typeof fetch;
 
-        await postToBackend("/api/mask-file", { method: "POST", body: stream }, "mask-file");
+        await postToBackend(
+            "/api/mask-file",
+            { method: "POST", body: stream },
+            "mask-file",
+            undefined,
+            authenticatedRequest("/api/mask-file"),
+        );
         expect(seenBody).toBe(stream); // identity, not a rebuilt copy
     });
 });

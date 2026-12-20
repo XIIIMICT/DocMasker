@@ -7,9 +7,11 @@ contracts and durable specs live in `docs/` — link, do not duplicate:
 
 ## Module map
 
-- `rule_based.py` — the single `RuleBasedMasker`: natasha + phonenumbers + regex providers, span merging, `detect(text, prefilter=False)`, `DETECTOR_ORDER`, thread-local `get_masker`.
+- `rule_based.py` — the single `RuleBasedMasker`: natasha + phonenumbers + regex providers, span merging, `detect(text, prefilter=False, include_amounts=False)`, `DETECTOR_ORDER`, thread-local `get_masker`.
 - `detectors.py` — registry binding stable detector id → label → provider *method name* (`getattr` at run time; import-light, avoids circular import).
 - `config.py` — loads/validates/freezes one `MaskingConfig`; `get_config`, `config_digest` (SHA-256 over canonical validated data).
+- `review_types.py` — format-specific supported/default categories, validated selections, source-bound analysis identity and label-scoped masker. `profiles.py` — built-in category presets and immutable selection snapshots; these do not mutate detector configuration.
+- `review_ranges.py` — manual review range validation against Unicode grapheme boundaries; preserve original code-point offsets and never normalize source text.
 - `mapping.py` — `MaskKeys` placeholder allocation and keys YAML read/write (`yaml12`).
 - `ooxml/inventory.py` — namespace URI constants, disposition registry, metadata-only OPC inventory and `CoverageReport` (DM-3); imports neither containers nor package.
 - `ooxml/containers.py` — `_TextRef` / `_Container`, URI-keyed text-node collection and back-to-front container rewrite; imports neither inventory nor package.
@@ -23,26 +25,35 @@ contracts and durable specs live in `docs/` — link, do not duplicate:
 - `service.py` — text `mask_document` / `unmask_document` and `mask_text` (validated one-pass join).
 - `schemas.py` — canonical text DTOs (`MaskResponse` / `UnmaskResponse`, `MaskedEntity`, stats).
 - `validate_config.py` CLI — `uv run --directory back python -m src.masking.validate_config` validates config without the app.
+- `xlsx_manual_money.py` validates manually selected cells and recomputes money
+  proposals for a hash-bound PDF workbook handoff; proposals stay unconfirmed.
+- Enhanced/strict text jobs use the isolated Office handler. A processing
+  protection profile is independent of the category snapshot and cannot fall
+  back to a weaker handler.
 
-## One immutable configuration (no profiles)
+## Immutable detector configuration and review selection
 
 - `labels.yaml` is the single canonical label catalogue: sequence = keys-section order, no `order` field (an `order` key fails startup). Published via `GET /api/labels`; the front catalogue is generated, not hand-maintained.
 - Lexicons (`config/masking/lexicons/*.yaml`) plus `always_mask`/`never_mask` exceptions are literal typed YAML loaded into one validated frozen snapshot at startup; no hot reload. Invalid YAML, duplicate/conflicting/unknown entries → `MaskingConfigError` at startup.
 - Private `exceptions.yaml` is gitignored and mounted read-only; only synthetic values go in `exceptions.example.yaml`. Never commit real PII.
 - `never_mask` suppresses only an exact whole detected span (never a larger overlapping one); `always_mask` spans pass the normal overlap policy and key numbering, and no detector/prefilter may suppress them.
 - `config_digest()` covers the whole canonical effective snapshot (schema, ordered labels/titles, lexicons, all `common.yaml` char sets, and each exception's primary/mode/variants), not a partial hand-maintained list. It always feeds the cache key (`CACHE_KEY_SCHEMA_VERSION=2`), even when `MASKING_CONFIG_DIGEST` is pinned manually. Declared match modes are implemented, not ignored: `exact` = case-sensitive literal, `case_insensitive` = case-insensitive literal, `token_sequence` = case-insensitive ordered tokens with arbitrary whitespace. Empty/duplicate variants and literals across entries fail startup. Never log the digest inputs or raw exception values.
-- `MASK_LABELS` was removed with a loud startup error; setting it fails startup. `profile_id` / `GET /api/profiles` are gone.
+- The immutable detector snapshot remains the only source of labels, lexicons and exceptions. Review presets in `profiles.py` select category IDs over that snapshot; `/api/masking-profiles` and its snapshot route do not change detection configuration.
+- `profile_types.py` owns the strict request and snapshot schemas. Both pasted text and TXT use `text`. Word uses `docx`. Validate selection, order, version and format before cache lookup. Use a request-local `scoped_masker` so enabling amounts or skipping organizations cannot change another request.
+- `review_types.yaml` declares supported/default categories per document format. Analysis identity includes source hash, format, selected categories, config/rules, policy and the supplied profile snapshot context. Do not reuse an analysis after any of these inputs changes.
 
 ## Detector contracts & order
 
-- `DETECTOR_ORDER = (email, link, phone, person, address, organization)` is the stable run order and the final tie-break in span sorting. Adding a label = one `_find_*` provider + one `DETECTORS` entry + one `labels.yaml` row (regenerate front catalogue).
+- `DETECTOR_ORDER = (email, link, bank_details, phone, snils, passport_ru, person, address, organization)` is the stable run order and the final tie-break in span sorting. `amount` is registered separately and runs only when a review explicitly opts in with `include_amounts=True`. Adding a label = one `_find_*` provider + one `DETECTORS` entry + one `labels.yaml` row (regenerate front catalogue).
+- New sensitive labels: `snils`, `passport_ru`, `bank_details`, and opt-in `amount`. Keep SNILS checksum and passport/bank context checks; numeric shape alone must not turn arbitrary values into these entities. Amount precision/context handling lives in `money.py` and runs only on explicit selection.
 - natasha 1.6: use `extractor(text)` for all matches; `.find(text)` returns only the first `Match` (and is iterable → unpacks to ints). No `natasha.OrganisationsExtractor`; `AddrExtractor` yields one `AddrPart` per component, not one whole address.
 - `NamesExtractor` over-fires: keep a match only with a given name **and** surname/patronymic that are plausible proper names (`_is_name_token`), with surname pass `_surname_accepted` (role/greeting/топоним/common-noun exclusions). Initials/name-pair fallbacks recover split FIOs. Never drop these guards: `из Сторон`, `Оператор ЭДО`, `Привет Иван` must stay unmasked.
 - Span overlap policy: sort by (start asc, length desc, score desc, detector order); keep a span unless it overlaps a kept one. `_merge_spans` is an O(n log n) sweep, not the old quadratic `any()` scan.
+- Manual range edits must remain on complete grapheme boundaries, including combining marks and joined emoji. Use `review_ranges.validate_source_range`; offsets refer to the unchanged source text.
 
 ## Keys YAML (reversibility)
 
-- Placeholders are `[LABEL_N]`, numbered per label in document order. `MaskKeys` dedupes by **exact** text: identical repeats reuse one placeholder/key; distinct wordings (case forms of one org) stay separate so restoration is lossless.
+- Placeholders are `[LABEL_N]`, numbered per label in document order, including compound IDs such as `[PASSPORT_RU_1]` and `[BANK_DETAILS_1]`. `MaskKeys` dedupes by **exact** text: identical repeats reuse one placeholder/key; distinct wordings (case forms of one org) stay separate so restoration is lossless.
 - `mask_text` validates spans first (integer offsets, bounds, non-empty, non-overlapping, value equals source slice) and fails closed with 422 `invalid_span` (`InvalidSpanError`) instead of corrupting text; it allocates numbers left-to-right **before** the single join, else the last entity gets `_1`. Untouched slices and markers go into one list joined once (`_mask_parts`), so output construction is O(length + spans) — see `docs/PERFORMANCE.md` §DM-4. Unmask is ONE compiled longest-first alternation scan (`compile_placeholders` in `mapping.py`): inserted values are opaque and never rescanned, so no cascade, and missing markers stay in place; `placeholders_from_document` reverses a parsed keys file. Masking first fails with 422 `marker_collision` on a source literal equal to a marker it allocates; the collision-safe versioned format is deferred (`TODO.md`).
 - Keys YAML uses `yaml12` (py-yaml12), not PyYAML 1.1 (which mangles quotes, e.g. `АО "Росхим"`). Writers emit the legacy `Профиль: russian-default` marker; readers accept it, foreign marker values and envelope-less legacy files, ignoring the marker as metadata. No `версия`/`версия_профиля` keys (retired v2 envelope). Section titles come from `labels.yaml`; empty sections are omitted.
 

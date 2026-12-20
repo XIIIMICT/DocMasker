@@ -24,6 +24,7 @@ from src.jobs.repository import (
 )
 from src.jobs.routing import enqueue
 from src.jobs.storage import ArtifactStore, cleanup_artifacts
+from src.scripts.schema_contract import missing_schema_contract
 
 
 @pytest.fixture
@@ -61,6 +62,44 @@ def test_create_and_get(repo: JobRepository) -> None:
     assert fetched.status == "queued"
     assert fetched.kind == "mask_text"
     assert len(job.id) == 36  # opaque uuid4
+
+
+def test_job_read_is_scoped_to_its_owner(repo: JobRepository) -> None:
+    job = repo.create("mask_text", max_active=16, ttl_seconds=3600, owner_sub="owner-one")
+    assert repo.get(job.id, owner_sub="owner-one").id == job.id
+    with pytest.raises(JobNotFoundError):
+        repo.get(job.id, owner_sub="owner-two")
+
+    # Existing ownerless rows remain isolated after the nullable ownership
+    # migration; they are never assigned to the first authenticated user.
+    legacy = repo.create("mask_text", max_active=16, ttl_seconds=3600)
+    assert repo.get(legacy.id).owner_sub is None
+    with pytest.raises(JobNotFoundError):
+        repo.get(legacy.id, owner_sub="owner-one")
+
+
+def test_job_cancel_is_scoped_to_its_owner(repo: JobRepository) -> None:
+    job = repo.create("mask_text", max_active=16, ttl_seconds=3600, owner_sub="owner-one")
+    with pytest.raises(JobNotFoundError):
+        repo.request_cancel(job.id, owner_sub="owner-two")
+    assert repo.get(job.id, owner_sub="owner-one").status == "queued"
+
+
+def test_active_job_deduplication_is_scoped_to_its_owner(repo: JobRepository) -> None:
+    first, created = repo.create_staging(
+        "mask_text", max_active=16, max_attempts=3, cache_key="same-key", owner_sub="owner-one"
+    )
+    same_owner, attached = repo.create_staging(
+        "mask_text", max_active=16, max_attempts=3, cache_key="same-key", owner_sub="owner-one"
+    )
+    other_owner, other_created = repo.create_staging(
+        "mask_text", max_active=16, max_attempts=3, cache_key="same-key", owner_sub="owner-two"
+    )
+    assert created is True
+    assert attached is False
+    assert same_owner.id == first.id
+    assert other_created is True
+    assert other_owner.id != first.id
 
 
 def test_unknown_job_raises(repo: JobRepository) -> None:
@@ -258,7 +297,8 @@ def test_ttl_sweep_removes_rows_and_artifacts(repo: JobRepository, store: Artifa
 
 
 def test_no_pii_columns_in_schema(settings: Settings) -> None:
-    inspector = inspect(create_engine(settings.sqlalchemy_database_url))
+    engine = create_engine(settings.sqlalchemy_database_url)
+    inspector = inspect(engine)
     columns = {column["name"] for column in inspector.get_columns("jobs")}
     assert {
         "id",
@@ -272,12 +312,16 @@ def test_no_pii_columns_in_schema(settings: Settings) -> None:
         "updated_at",
         "lease_until",
         "result_artifact",
+        "owner_sub",
         "lease_token",
         "worker_id",
         "cancel_requested_at",
     } <= columns
     for forbidden in ("text", "keys", "input", "filename", "pii", "payload"):
         assert forbidden not in columns
+    with engine.connect() as connection:
+        assert missing_schema_contract(connection) == []
+    engine.dispose()
 
 
 def test_staging_is_not_claimable(settings: Settings) -> None:

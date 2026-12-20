@@ -207,6 +207,16 @@ class Entity:
     start: int
     end: int
     score: float = 1.0
+    checksum_valid: bool | None = None
+    context_found: bool | None = None
+    detail_kind: str | None = None
+    mask_ranges: tuple[tuple[int, int], ...] = ()
+    money_reason: str | None = None
+    money_role: str | None = None
+    money_status: str | None = None
+    money_canonical: str | None = None
+    money_currency: str | None = None
+    money_warning: str | None = None
 
 
 class Span(Protocol):

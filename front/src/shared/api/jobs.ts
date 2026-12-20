@@ -69,7 +69,11 @@ function buildResult(entries: Map<string, Blob>): JobResult {
  * limit, not streaming). A cancellation after the ZIP arrived discards the
  * partial unpack instead of publishing it.
  */
-export async function waitForJob(accepted: JobAccepted, signal?: AbortSignal): Promise<JobResult> {
+export async function waitForJob(
+    accepted: JobAccepted,
+    signal?: AbortSignal,
+    onStatus?: (status: JobStatus) => void,
+): Promise<JobResult> {
     let delay = POLL_BASE_MS;
     const deadline = Date.now() + JOB_WAIT_TIMEOUT_MS;
     while (Date.now() < deadline) {
@@ -80,6 +84,8 @@ export async function waitForJob(accepted: JobAccepted, signal?: AbortSignal): P
         });
         if (!statusResponse.ok) throw new JobFailedError("status_unavailable");
         const status = (await statusResponse.json()) as JobStatus;
+        assertActive(signal);
+        onStatus?.(status);
         if (status.status === "succeeded" && status.result_url) {
             assertActive(signal);
             const resultResponse = await fetch(status.result_url, {

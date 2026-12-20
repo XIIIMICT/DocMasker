@@ -20,7 +20,7 @@ for a live stress drill.
 
 | Component | Tests |
 |---|---|
-| Detectors, span policy, labels | `test_rule_based.py`, `test_labels_api.py` |
+| Detectors, span policy, labels, review ranges | `test_rule_based.py`, `test_labels_api.py`, `test_new_sensitive_detectors.py`, `test_profile_policy.py`, `test_review_ranges.py` |
 | Placeholders and keys YAML | `test_mapping.py`, `test_keys_v2.py`, `test_unmask.py` |
 | One masking config / exceptions | `test_config.py`, `test_keys_v2.py` |
 | Long-text windowing & boundaries | `test_windowed.py` |
@@ -31,6 +31,10 @@ for a live stress drill.
 | Streaming upload staging, paragraph count | `test_uploads.py` |
 | Bounded CPU/IO pools | `test_executor.py` |
 | Job repository / schema / TTL / GC | `test_jobs_store.py` (needs `TEST_DATABASE_URL`) |
+| Confirmed Office metadata and private artifacts | `test_office_repository.py`, `test_office_storage.py` (repository cases need `TEST_DATABASE_URL`) |
+| Office review, batch and recovery | `test_office_workflow.py`, `test_office_batch_validation.py`, `test_office_recovery.py` |
+| PDF review, OCR correction, editable exports and pixel recovery | `test_pdf_workflow.py`, `test_pdf_drafts.py`, `test_pdf_ocr_review.py`, `test_pdf_editable_exports.py`, `test_pdf_corrections.py`, `test_pdf_recovery.py` |
+| Personal queue and processing protection | `test_personal_queue_workflow.py`, `test_processing_protection.py`, `test_start_once.py` (workflow cases need `TEST_DATABASE_URL`) |
 | Worker lifecycle & failure injection | `test_jobs_worker.py` (needs `TEST_DATABASE_URL`) |
 | Job API (202/status/result/cancel) | `test_jobs_api.py`, `test_jobs_routing.py` |
 | Valkey cache | `test_cache.py` (fake client offline; real Valkey via `TEST_VALKEY_URL`) |
@@ -51,7 +55,7 @@ and all its artifacts live in a caller-supplied temporary spool.
 
 ### Frontend unit (`bun test` + happy-dom, `__tests__/` next to the code)
 
-29 test files, grouped by the code they exercise. Setup: `front/bunfig.toml` →
+Tests are grouped by the code they exercise. Setup: `front/bunfig.toml` →
 `front/src/test-setup.ts`; DOM tests use Testing Library `fireEvent` (no user-event
 or axe dependency). See `front/AGENTS.md` for stack/command details.
 
@@ -64,37 +68,45 @@ or axe dependency). See `front/AGENTS.md` for stack/command details.
 | Accessibility | `shared/ui/__tests__/pane-accessibility.test.tsx`, `brand-accessibility.test.tsx` | accessible names for text areas, file actions, tabs and downloads; `aria-describedby` for invalid keys and result errors; tab/menu keyboard operation; focus return after Escape |
 | Dropdown | `shared/ui/__tests__/hover-dropdown.test.ts` | geometry check, capture-phase scroll listener and disposer |
 | Document viewer | `shared/ui/__tests__/docx-viewer.test.ts`, `docx-viewer-lifecycle.test.tsx`, `docx-viewer-scheduling.test.ts` | marker highlighting, stale generation/render guards, debounce; injectable `DocxViewer.renderDocument` seam leaves the lazy default unchanged |
-| Header | `shared/ui/__tests__/theme-switcher.test.ts`, `support-button.test.ts` | theme options, mailto parsing |
+| Masking selection | `features/masking-profiles/model.test.ts`, `storage-scope.test.ts`, `e2e/smoke-profiles.spec.ts` | Explicit categories, scoped browser templates, cancellation, reanalysis, DOCX and reload from a real worker result |
+| Header / profile | `support-button.test.ts`; `e2e/auth.spec.ts` | mailto parsing, profile identity, theme persistence across tabs and sign-ins, confirmation and cancellation of logout |
+| Text review | `text-review.test.ts`, `corrections.test.ts`, `use-masker-workflow-downloads.test.ts` | Exact ranges, repeats, compound markers, CRLF and Unicode, gated TXT download, edit and recovery parity |
 | Masking workflow | `features/masking/__tests__/use-mode-drafts.test.ts`, `use-masker-workflow-downloads.test.ts`, `use-job-lifecycle.test.ts`, `use-file-input.test.ts`, `result-download.test.ts`, `mask-requests.test.ts`, `keys-parse.test.ts`, `demask-guard.test.ts` | per-mode drafts, downloads, job lifecycle/cancellation, file input, request guards, YAML key parsing |
 | App / tooling | `app/__tests__/globals-conventions.test.ts`, `src/__tests__/check-coverage.test.ts` | global CSS conventions (instant theme switching, restored 180/220 ms `gap`/`max-width` expansion with no `translateX` reveal, zeroed motion tokens under reduce, pinned HeroUI breakpoints); coverage gate is a thin CLI wrapper over `scripts/check-coverage-parse.mjs` — malformed thresholds/LCOV fail deterministically, 65% floor unchanged; the fail-closed LCOV parser rejects duplicate/out-of-order/incomplete counters, a premature second `SF` and unsafe aggregate sums, while accepting bun's LF/CRLF, multi-file and zero-hit reports |
 
-### Browser smoke (Playwright, project `smoke`, needs a running stack)
+### Browser smoke (Playwright, project `smoke`, needs the app and local Keycloak)
 
-Seven spec files, **55 tests** at the current `--list` run: 16 in
-`smoke.spec.ts` (page/mode/layout and text mask+unmask), 4 in
+The current `--list` run has **85 tests in thirteen specs**, with 8 in
+`auth.spec.ts` (Keycloak login and return, signed session, browser origin, job ownership, profile-only logout and theme settings),
+16 in `smoke.spec.ts` (page/mode/layout and text mask+unmask), 4 in
 `smoke-file.spec.ts` (DOCX masking, placeholder highlighting, unused keys,
-stats parity), 3 in `smoke-job.spec.ts` (job submission, active-job cancel,
-result manifest), 20 in `smoke-a11y.spec.ts` (6 support-link/motion/focus,
+review revisions), 3 in `smoke-job.spec.ts` (job submission, progress, reload and cancellation,
+result manifest), 4 in `smoke-intake.spec.ts` (format routing, paired uploads, mobile layout),
+3 in `smoke-review.spec.ts` (TXT round-trip, mode switch, keyboard cancellation, manual masking),
+4 in `smoke-profiles.spec.ts` (preset results, custom TXT selection, Word handoff and worker reload), 7 in `smoke-office.spec.ts` (preview isolation, batch intake and DOCX/RTF/XLSM recovery), 4 in `smoke-pdf.spec.ts` (draft persistence and real PDF/OCR workflows), 20 in `smoke-a11y.spec.ts` (6 support-link/motion/focus,
 11 axe scans, 3 keyboard/perceivability), 10 hover, 1 rerender, 1 health:
-`front/e2e/health.spec.ts`, `front/e2e/smoke.spec.ts`,
+`front/e2e/health.spec.ts`, `front/e2e/auth.spec.ts`, `front/e2e/smoke.spec.ts`,
 `front/e2e/smoke-file.spec.ts`, `front/e2e/smoke-job.spec.ts`,
+`front/e2e/smoke-intake.spec.ts`, `front/e2e/smoke-review.spec.ts`,
+`front/e2e/smoke-profiles.spec.ts`, `front/e2e/smoke-office.spec.ts`, `front/e2e/smoke-pdf.spec.ts`,
 `front/e2e/smoke-a11y.spec.ts`, `front/e2e/rerender-smoke.spec.ts`,
 `front/e2e/hover-smoke.spec.ts`. The split moved whole `test(...)` blocks with
 no assertion changes; shared constants (`MASK_DATA`, `DEMASK_DATA`, both DOCX
 fixtures) and `switchMode()` live in `front/e2e/_helpers.ts`, and the one
 helper used only by the a11y spec (`focusByKeyboard`) stays local to it.
 `front/playwright.config.ts` discovers them with
-`testMatch: /(?:health|mask|[a-zA-Z0-9_-]*smoke[a-zA-Z0-9_-]*)\.spec\.ts/`
+`testMatch: /(?:health|auth|mask|[a-zA-Z0-9_-]*smoke[a-zA-Z0-9_-]*)\.spec\.ts/`
 (`mask` is a future slot; the `smoke` alternative covers every `smoke-*` spec),
 `workers: 1`, Chromium, `E2E_BASE_URL` default `http://127.0.0.1:5001`;
 `*-probe*` and `probe/` files are excluded. CI's `production` job first runs
 `bunx --no-install playwright test --project=smoke --list` and passes the
 listing to `bun e2e/check-smoke-discovery.mjs smoke-tests.txt`. That guard
-requires all seven exact spec basenames, at least 16 tests in the main spec,
-4 in the file spec, 3 in the job spec, 20 in the a11y spec and 55 in the
+requires all thirteen exact spec basenames, at least 8 tests in the auth spec,
+16 in the main spec, 4 in the file spec, 3 in the job spec, 4 in intake, 3 in review,
+4 in masking profiles, 7 in Office, 4 in PDF, 20 in the a11y spec and 85 in the
 project — the per-spec floors preserve the old 43-test main-suite coverage
-(16+4+3+20) individually, so a broken `testMatch` or a rename cannot silently
-drop a suite (`.github/workflows/ci.yaml`, mirrored by
+(16+4+3+20) individually and require the eight authentication checks, so a broken
+`testMatch` or a rename cannot silently drop a suite (`.github/workflows/ci.yaml`, mirrored by
 `.github/workflows/nightly.yaml`). Locally, neither step needs a running stack:
 
 ```sh
@@ -106,8 +118,16 @@ bun e2e/check-smoke-discovery.mjs smoke-tests.txt
 Historical negative proofs (recorded before the split, in **copies** of the
 listing — no committed spec was touched) renamed or removed the
 `smoke.spec.ts` entries and the guard exited 1. The current guard checks all
-seven basenames plus the 16/4/3/20 per-spec floors and the 55-total floor,
-so the same rename/removal drill still fails. `front/local.playwright.config.ts` is
+thirteen basenames plus the 8/16/4/3/4/3/4/7/4/20 per-spec floors and the 85-test floor,
+so the same rename/removal drill still fails. Before Playwright starts, its
+`globalSetup` performs a real Keycloak login and writes a synthetic session to
+the ignored `front/.auth/smoke.json`. The auth spec signs in a second user,
+submits identical inputs to `/api/jobs` and compares cross-account status,
+result and cancellation with a missing UUID. Both owners must still download
+their own ZIP. Use `E2E_AUTH_SECOND_USERNAME` and `E2E_AUTH_SECOND_PASSWORD`
+to override the second fixture. Start the local realm with `just auth-stand`.
+The two test accounts are listed in `docs/KEYCLOAK.md`.
+`front/local.playwright.config.ts` is
 the local-only Chrome-on-PATH helper; it now derives `testDir`, `testIgnore`,
 project names and `testMatch` from the committed config and overrides only the
 launcher/reporter, so local and CI discovery cannot drift.
@@ -140,10 +160,10 @@ current state"; contracts: `docs/FRONTEND-AUDIT.md`.
 | Scenario | Status | Evidence / gap |
 |---|---|---|
 | Migration from an empty DB | **Covered** | CI `back` job runs `alembic upgrade head`; isolated prod stack migrates before smoke (`.github/workflows/ci.yaml`) |
-| Previous-schema / live-data migration | **Recorded** | The pre-migration SQLite `jobs` table had 0 rows; the approved path was quiesce/reset, not a data migration (ADR-0003 §Migration notes; history in git). No live-data migration drill |
+| Previous-schema / live-data migration | **Drilled (disposable schema)** / **OPEN on target** | `test_migration_ownership.py::test_upgrade_preserves_existing_ownerless_job` creates a pre-ownership queued row at `0002_staging_recovery`, upgrades through head, then verifies its state survives and `owner_sub` remains NULL; no production DB is contacted |
 | Docker seed without `ALLOW_SEED` | **Covered** | `test_seed_guard.py` proves exit 2 for a missing/wrong opt-in for **any** target before preflight/build/container; no password or DSN is printed. Negative end-to-end proof on a disposable stand: `just seed-docker` stops at the guard with no preflight/compose output |
 | Destructive seed without `ALLOW_SEED_RESET` / backup ack | **Covered** | `test_seed_guard.py` covers both directions (reset requires `ALLOW_SEED`, `ALLOW_SEED_RESET` and `SEED_BACKUP_VERIFIED`); the safe recipe never passes `--reset` |
-| Additive seed idempotency + `0001/0002` gate | **Drilled (local)** / **Covered (nightly)** | Two `just seed-docker` runs on a disposable scratch schema leave a canary row intact; `just seed-docker-current` asserts `alembic current` and `jobs.staging_until: PRESENT`. Nightly `seed_smoke` repeats with a throwaway schema and `DROP SCHEMA ... CASCADE`; no production DB is contacted |
+| Additive seed idempotency + head/schema gate | **Previous revision drilled; current revision pending** | The earlier local drill reached `0006_office_reservation`. The current head is `0008_pdf_drafts`; rerun the two-seed canary and schema gate on a disposable scratch schema with restricted roles. Nightly `seed_smoke` uses a throwaway schema and `DROP SCHEMA ... CASCADE`; no production DB is contacted. |
 | Two workers claim without duplicate live ownership; `SKIP LOCKED` | **Covered** | `test_jobs_store.py::test_concurrent_claims_never_share_a_lease`, `::test_claim_is_exclusive_and_bounded`, `::test_staging_is_not_claimable` |
 | Heartbeat survives a blocking operation beyond the lease | **Covered** | `test_jobs_worker.py::test_heartbeat_keeps_a_long_operation_owned` (sleeps >2 lease intervals), `::test_lease_loss_stops_execution` |
 | Stale fencing token cannot heartbeat / fail / cancel / succeed / publish | **Covered** | `test_jobs_worker.py::test_stale_token_cannot_publish_a_result`; `test_jobs_store.py::test_heartbeat_fails_without_ownership` |
@@ -223,19 +243,21 @@ ALLOW_SEED=1 ALLOW_LOCAL_DB=1 just seed-docker           # additive, no --reset
 ALLOW_SEED=1 ALLOW_LOCAL_DB=1 just seed-docker
 
 # Static gates after any Compose/workflow change
-  docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod config --quiet
+  docker compose --profile migration config --quiet
 docker compose --profile prod --profile dev config --quiet
 docker compose -f infra/compose.ci.yaml config --quiet
 docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
 ```
 
 The seed guard unit tests are offline and need no Docker:
-`uv run --directory back pytest -q tests/test_seed_guard.py`. Negative
+`uv run --directory back pytest -q tests/test_seed_guard.py`. The local
+Keycloak test-user seeder is covered by `tests/test_seed_local_user.py`,
+including repeated runs and refusal to change an unmarked account. Negative
 end-to-end proofs must run on a disposable stand: without `ALLOW_SEED` the
 recipe exits 2 before the preflight, a build or any container; without
 `ALLOW_SEED_RESET` (or `SEED_BACKUP_VERIFIED`) `seed-docker-reset` exits 2
 before `--reset` can drop anything. `docs/OPERATIONS.md` §2.3 owns the exact
-commands and the `0001/0002` gate.
+commands and the head/schema gate.
 
 ### Isolated drill harness (DM-3)
 
@@ -269,9 +291,12 @@ deterministic and offline: no model downloads, no network.
 
 ## 4. Browser smoke and local Chrome
 
-The `smoke` project needs a running stack (no auto-start):
+The `smoke` project needs a running app and local Keycloak (no auto-start):
 
 ```sh
+just db-stand
+just auth-stand
+just migrate
 just prod                      # or just dev on 5001
 E2E_BASE_URL=http://127.0.0.1:5001 bun run --cwd front test:e2e --project=smoke
 ```
@@ -288,7 +313,8 @@ E2E_BASE_URL=http://127.0.0.1:5001 \
 
 CI's `production` job instead uses the bundled Chromium on the isolated CI
 stack (front **15001**, back **18001**) and first verifies exact discovery of
-`health.spec.ts`, `smoke.spec.ts`, `smoke-file.spec.ts`, `smoke-job.spec.ts`,
+`health.spec.ts`, `auth.spec.ts`, `smoke.spec.ts`, `smoke-file.spec.ts`, `smoke-job.spec.ts`,
+`smoke-intake.spec.ts`, `smoke-review.spec.ts`,
 `smoke-a11y.spec.ts`, `rerender-smoke.spec.ts` and `hover-smoke.spec.ts`
 plus the per-spec and total minimum test counts (§1). The CI front service
 sets a synthetic `SUPPORT_MAIL` fixture: the header support link is rendered only when that runtime env var is

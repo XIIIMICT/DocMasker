@@ -7,8 +7,10 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.engine import make_url
 
 from src.config import get_settings
+from src.scripts.schema_contract import missing_schema_contract, report_schema_contract
 
 _REPO_ROOT = Path(__file__).resolve().parents[2]
 LOGGER = logging.getLogger("docmasker.seed")
@@ -22,6 +24,14 @@ def _alembic_config(database_url: str) -> Config:
     # percent signs round-trips through get_main_option() to the original URL.
     cfg.set_main_option("sqlalchemy.url", database_url.replace("%", "%%"))
     return cfg
+
+
+def _with_connect_timeout(database_url: str, timeout: float) -> str:
+    """Bound each connection attempt, including the Alembic engine."""
+    url = make_url(database_url)
+    if "connect_timeout" not in url.query:
+        url = url.update_query_dict({"connect_timeout": str(max(1, int(timeout)))})
+    return url.render_as_string(hide_password=False)
 
 
 def main() -> None:
@@ -38,7 +48,8 @@ def main() -> None:
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    url = get_settings().sqlalchemy_database_url
+    settings = get_settings()
+    url = _with_connect_timeout(settings.sqlalchemy_database_url, settings.db_connect_timeout_seconds)
     engine = create_engine(url, isolation_level="AUTOCOMMIT")
     with engine.connect() as connection:
         schema = inspect(connection).get_schema_names()
@@ -50,14 +61,19 @@ def main() -> None:
         command.downgrade(_alembic_config(url), "base")
     command.upgrade(_alembic_config(url), "head")
 
+    if make_url(url).username == settings.postgres_migrator_user:
+        from src.scripts.database_roles import grant_after_migration  # noqa: PLC0415
+
+        grant_after_migration(settings, url)
+
     engine = create_engine(url)
     with engine.connect() as connection:
-        tables = inspect(connection).get_table_names()
+        missing = missing_schema_contract(connection)
     engine.dispose()
-    if "jobs" not in tables:
-        msg = "Misleading seed: the jobs table is still missing."
+    if not report_schema_contract(missing):
+        msg = "Database schema is missing required DocMasker tables, columns or indexes."
         raise SystemExit(msg)
-    LOGGER.info("PostgreSQL seeded: jobs table present at %s", url.split("@")[-1])
+    LOGGER.info("PostgreSQL seeded: required schema contract present.")
 
 
 if __name__ == "__main__":

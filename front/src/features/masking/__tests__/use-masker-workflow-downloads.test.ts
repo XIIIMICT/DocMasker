@@ -6,6 +6,7 @@ import { act, renderHook } from "@testing-library/react";
 import type { DocxResult, MaskedFileResult, ModeState } from "@/features/masking/types";
 import type { MaskStats } from "@/shared/mask-stats";
 
+import { decide, startReview } from "../text-review";
 import { useMaskerWorkflow } from "../use-masker-workflow";
 
 declare global {
@@ -28,6 +29,19 @@ const STATS_ZERO: MaskStats = {
     unused: [],
 };
 const KEYS = "Физлица:\n  - VALUE-A";
+const TXT = {
+    input: "VALUE-A",
+    result: "[PERSON_1]",
+    keys: KEYS,
+    textBaseName: "договор",
+    stats: STATS_ONE,
+};
+const PENDING = startReview(TXT.input, {
+    text: TXT.result,
+    keys: KEYS,
+    stats: { total: 1, occurrences_by_label: { person: 1 }, unique_by_label: { person: 1 } },
+})!;
+const CONFIRMED = { ...decide(PENDING, ["e0"], "accepted"), confirmed: true };
 const VALID_DEMASK_KEYS = KEYS;
 const INVALID_DEMASK_KEYS = "Некорректный:\n  - VALUE-A";
 
@@ -91,6 +105,50 @@ function expectNoDownload() {
     expect(clickSpy).not.toHaveBeenCalled();
 }
 
+describe("text review — operation boundary", () => {
+    it("blocks both TXT downloads until the review has actually been applied", () => {
+        for (const textReview of [null, PENDING, decide(PENDING, ["e0"], "accepted")]) {
+            const { result, unmount } = setup({ ...TXT, textReview });
+            expect(result.current.canDownloadKeys).toBe(false);
+            expect(result.current.canDownloadResult).toBe(false);
+            act(() => {
+                result.current.downloadResult();
+                result.current.downloadKeys();
+            });
+            expectNoDownload();
+            unmount();
+        }
+    });
+
+    it("keeps paste downloads available before optional review", () => {
+        const { result } = setup({ ...TXT, textBaseName: null, textReview: PENDING });
+        expect(result.current.canDownloadKeys).toBe(true);
+        expect(result.current.canDownloadResult).toBe(true);
+    });
+
+    it("rejects foreign drafts and commits the result and keys together", () => {
+        const { result } = setup({ ...TXT, textReview: PENDING });
+        act(() => {
+            expect(result.current.applyTextReview({ ...CONFIRMED, original: [] })).toBe(false);
+            expect(result.current.applyTextReview(PENDING)).toBe(false);
+        });
+        expect(result.current.canDownloadResult).toBe(false);
+        act(() => {
+            expect(result.current.applyTextReview(CONFIRMED)).toBe(true);
+        });
+        expect(result.current.canDownloadKeys).toBe(true);
+        expect(result.current.canDownloadResult).toBe(true);
+        act(() => {
+            expect(result.current.applyTextReview(decide(CONFIRMED, ["e0"], "rejected"))).toBe(
+                true,
+            );
+        });
+        expect(result.current.canDownloadKeys).toBe(false);
+        expect(result.current.canDownloadResult).toBe(false);
+        expect(result.current.maskedNothing).toBe(true);
+    });
+});
+
 describe("downloadResult — authoritative operation boundary", () => {
     it("blocks when the run ended in an error", () => {
         const { result } = setup({
@@ -146,12 +204,7 @@ describe("downloadResult — authoritative operation boundary", () => {
     });
 
     it("downloads the masked text with the derived file name", async () => {
-        const { result } = setup({
-            input: "данные",
-            textBaseName: "договор",
-            result: "[PERSON_1]",
-            stats: STATS_ONE,
-        });
+        const { result } = setup({ ...TXT, textReview: CONFIRMED });
         act(() => result.current.downloadResult());
 
         expect(clickSpy).toHaveBeenCalledTimes(1);
@@ -199,7 +252,7 @@ describe("downloadKeys — authoritative operation boundary", () => {
     });
 
     it("downloads text keys as a YAML blob", async () => {
-        const { result } = setup({ input: "данные", textBaseName: "договор", keys: KEYS });
+        const { result } = setup({ ...TXT, textReview: CONFIRMED });
         act(() => result.current.downloadKeys());
 
         expect(clicks[0]?.download).toBe("договор (ключи демаскировки).yaml");
