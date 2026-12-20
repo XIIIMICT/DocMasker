@@ -11,6 +11,7 @@ from src.auth.schema import metadata as auth_metadata
 from src.config import get_settings
 from src.jobs.schema import metadata
 from src.office import schema as office_schema  # noqa: F401 - registers tables in shared metadata
+from src.pdf_ocr import schema as pdf_schema  # noqa: F401 - registers private draft metadata
 
 config = context.config
 if config.config_file_name is not None:

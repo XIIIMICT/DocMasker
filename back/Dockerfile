@@ -82,13 +82,29 @@ PY
 RUN --mount=type=cache,target=/root/.cache/uv \
     uv venv && uv pip install --only-binary=:all: --require-hashes -r runner.requirements
 
+FROM office-dependencies AS pdf-python
+COPY pyproject.toml uv.lock ./
+RUN --mount=type=cache,target=/root/.cache/uv \
+    uv sync --frozen --no-dev --no-install-project \
+    --allow-insecure-host pypi.org --allow-insecure-host files.pythonhosted.org
+
 FROM office-converter AS office-runner
-COPY --from=office-python /app/.venv/ ./.venv/
-COPY src/masking/rtf_*.py ./src/masking/
-COPY src/office/rtf_runner.py src/office/rtf_native.py src/office/rtf_raster.py src/office/rtf_wire.py src/office/libreoffice.py src/office/isolation.py ./src/office/
+COPY --from=pdf-python /app/.venv/ ./.venv/
+COPY src/ ./src/
 RUN mkdir -m 0700 /office-work && chown 100:101 /office-work
 USER 100:101
-ENTRYPOINT ["/app/.venv/bin/python", "-B", "-m", "src.office.rtf_runner"]
+ENTRYPOINT ["/app/.venv/bin/python", "-B", "-m", "src.office.supervisor"]
+
+FROM office-dependencies AS pdf-runner
+RUN apt-get update && apt-get install -y --no-install-recommends \
+    tesseract-ocr tesseract-ocr-rus tesseract-ocr-eng hunspell libglib2.0-0t64 \
+    && rm -rf /var/lib/apt/lists/*
+COPY --from=pdf-python /app/.venv/ ./.venv/
+COPY src/ ./src/
+COPY config/ocr/ ./config/ocr/
+RUN mkdir -m 0700 /pdf-work && chown 100:101 /pdf-work
+USER 100:101
+ENTRYPOINT ["/app/.venv/bin/python", "-B", "-m", "src.pdf_ocr.runner"]
 
 FROM pre-prod AS prod
 CMD ["sh", "-c", "exec granian --interface asgi src.main:app --host 0.0.0.0 --port \"$BACKEND_PORT\""]

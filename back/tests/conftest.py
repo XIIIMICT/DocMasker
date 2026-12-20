@@ -98,7 +98,7 @@ def clean_jobs(pg_url: str, migrated_database: None) -> Iterator[None]:
     engine = create_engine(pg_url)
     try:
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE TABLE office_batches, office_reviews, jobs"))
+            connection.execute(text("TRUNCATE TABLE pdf_drafts, office_batches, office_reviews, jobs"))
             connection.execute(
                 text(
                     """INSERT INTO users (email, oidc_sub, preferred_username, name, email_verified, role)
@@ -118,7 +118,7 @@ def clean_jobs(pg_url: str, migrated_database: None) -> Iterator[None]:
         dependencies.artifact_store.cache_clear()
         gc.collect()
         with engine.begin() as connection:
-            connection.execute(text("TRUNCATE TABLE office_batches, office_reviews, jobs"))
+            connection.execute(text("TRUNCATE TABLE pdf_drafts, office_batches, office_reviews, jobs"))
     finally:
         _dispose_cached_repository()
         engine.dispose()

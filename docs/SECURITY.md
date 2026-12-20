@@ -58,13 +58,14 @@ procedures (backup, probes, runbooks) live in `docs/OPERATIONS.md`.
 
 ## 2. PII handling
 
-Original sensitive values have exactly one carrier: the **keys YAML that the
-user downloads** from the result ZIP. Masked text, DOCX parts and `manifest.json`
-carry placeholders, aggregates and hashes only.
+Original sensitive values are present in uploaded inputs, owner-only review
+data and private job artifacts. A confirmed masked result carries placeholders
+or flattened masks; its separate recovery keys can restore the original or
+visible PDF pixels. Sharing a document and its keys together permits recovery.
 
 | Surface | Rule | Where / evidence |
 |---|---|---|
-| API responses | `stats` is aggregate-only; raw values and offsets never leave JSON. No semantic `X-Masked-*` / `X-Unused-Keys` headers; statistics live in `manifest.json` | `docs/API.md`; `back/src/masking/schemas.py`; `back/src/masking/ooxml/manifest.py` |
+| API responses | `stats` is aggregate-only; authenticated review responses intentionally contain source fragments, OCR and coordinates for that owner. No semantic PII headers; responses are no-store | `docs/API.md`; `back/src/masking/schemas.py`; `back/src/masking/ooxml/manifest.py` |
 | Error bodies | `{code, detail, request_id}` + `X-Request-ID`. `detail` is a fixed Russian phrase; never a traceback, path, DB message, submitted value or keys text | `back/src/errors.py`; `docs/API.md` §Stable error contract; `test_errors.py::test_every_error_has_code_detail_request_id_and_header`, `::test_request_validation_error_does_not_echo_submitted_pii` |
 | PostgreSQL rows | `users` stores the required OIDC profile; `jobs` stores its owner subject, opaque artifact ids and a safe `error_code`, never document text, keys, entity values, filenames or raw exception text | `back/src/auth/schema.py`, `back/src/jobs/schema.py`; `test_jobs_store.py::test_no_pii_columns_in_schema` |
 | Logs | The app logs exception **types**, not exception messages; startup logs a label count and a short config digest. Opaque ids/codes may appear in diagnostics, never input text | `back/src/errors.py`; `back/src/main.py`; `back/src/jobs/worker.py` |
@@ -130,6 +131,37 @@ as sensitive operational data.
   submissions dedupe in PostgreSQL, not via an unfenced Valkey lock
   (`test_jobs_worker.py::test_identical_concurrent_submissions_attach_to_one_job`).
 
+Personal result-cache use is disabled pending end-to-end isolation
+verification; owner-scoped active-job deduplication remains in effect. The
+cache implementation and its retention rules above describe the substrate,
+not an authorization to enable personal-result reuse.
+
+## Processing isolation and protected downloads
+
+Office and PDF handlers run without network, database access, application
+credentials, Docker socket or the job volume. Their private Unix sockets use
+peer checks; handlers run as an unprivileged user with a read-only root,
+resource limits, Landlock ABI at least 6 and seccomp. Readiness probes bind
+the caller to the actual handler runtime; a failed check never falls back to
+a weaker profile. Enhanced work has its own lane, while strict handlers accept
+one operation, require user confirmation and are started by a trusted host-side
+command or supervisor.
+
+PostgreSQL application containers receive a restricted runtime role. The
+separate migrator owns the DocMasker tables; local bootstrap uses an owner only
+to provision these two roles. Bootstrap refuses unexpected role privileges or
+an inherited runtime CREATE privilege instead of changing shared Keycloak
+permissions. See `docs/OPERATIONS.md`.
+
+Protected YAML is encrypted locally with Argon2id-derived AES-256-GCM; its
+password never goes to the server. Basic protection is optional, enhanced
+requires at least eight characters for keys, and strict requires at least
+twelve for keys and the whole pair ZIP. A documents-only or originals-only ZIP
+does not receive automatic encryption. Office recovery keys bind exact result
+bytes; PDF pixel keys bind the rendered masked pages and restore visible
+pixels only. Failed PDF and Office recovery inputs are retained in the private
+spool for retry, bounded by the job TTL and owner deletion.
+
 ## 4. Input threat assumptions and limits
 
 All uploaded content is hostile; the frontend is explicitly **not** a trust
@@ -159,10 +191,10 @@ enforces every limit.
   in 64 KiB chunks (Content-Length is never trusted), validates from the staged
   path and cleans up on error/abort; text/keys limits (`MAX_TEXT_CHARS`,
   `MAX_KEYS_CHARS`) return 413 (`test_uploads.py`, `docs/API.md` §Streaming).
-- **Raster image pixels are not inspected** (no OCR): they are copied
-  byte-for-byte and reported as `raster_image_ocr: not_performed`. This is a
-  documented content limitation, not a claim of full image anonymization
-  (`docs/DOCX_SUPPORT.md`, Brief §0).
+- **Embedded raster pixels in DOCX are not inspected**: they are copied and
+  reported as `raster_image_ocr: not_performed`. PDF scans have a separate
+  local OCR/raster workflow, which requires manual review and does not promise
+  complete detection (`docs/DOCX_SUPPORT.md`, `docs/PDF_OCR_MVP.md`).
 - Request work is bounded by proxy timeouts (15 s JSON/job, 120 s upload, 300 s
   result, 20 min client job wait) and large work becomes a durable job; see
   `docs/API.md` §Proxy timeout policy. Auth routes have per-process rate

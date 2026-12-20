@@ -113,7 +113,15 @@ def display_name(value: str | None) -> str:
 
 
 def create(
-    owner: str, kind: str, source: bytes, selection: ProfileSnapshot, filename: str | None = None
+    owner: str,
+    kind: str,
+    source: bytes,
+    selection: ProfileSnapshot,
+    filename: str | None = None,
+    processing_profile: str = "basic",
+    handoff: dict[str, Any] | None = None,
+    *,
+    defer_handler: bool = False,
 ) -> dict[str, Any]:
     if (
         kind not in {"docx", "xlsx", "xlsm", "rtf"}
@@ -122,30 +130,61 @@ def create(
     ):
         msg = "invalid_document"
         raise ApiError(msg, "Выберите поддерживаемый документ Office.", status.HTTP_422_UNPROCESSABLE_CONTENT)
-    if kind == "rtf":
-        from src.office.rtf_client import rtf_available  # noqa: PLC0415 - RTF is optional
+    from src.processing_profiles import load, require  # noqa: PLC0415
 
-        if not rtf_available():
-            msg = "native_unavailable"
-            raise ApiError(msg, _MESSAGES["native_unavailable"], status.HTTP_503_SERVICE_UNAVAILABLE)
-        valid = source.startswith(b"{\\rtf")
-    else:
-        valid = source.startswith(b"PK\x03\x04")
+    security = load(processing_profile)
+    if not defer_handler:
+        require(security.profile, "office")
+    valid = source.startswith(b"{\\rtf") if kind == "rtf" else source.startswith(b"PK\x03\x04")
     if not valid:
         msg = "format_mismatch"
         raise ApiError(msg, "Содержимое файла не соответствует его формату.", status.HTTP_422_UNPROCESSABLE_CONTENT)
     profile = checked_snapshot(selection, _document_format(kind))
+    handoff_data: bytes | None = None
+    if handoff is not None:
+        from src.masking.xlsx_manual_money import ManualMoneySelection  # noqa: PLC0415
+
+        review = handoff.get("money_review") if isinstance(handoff, dict) else None
+        manual = review.get("manual") if isinstance(review, dict) else None
+        if (
+            kind != "xlsx"
+            or handoff.get("version") != 1
+            or handoff.get("source_sha256") != digest(source)
+            or not isinstance(review, dict)
+            or review.get("source_sha256") != digest(source)
+            or not isinstance(manual, list)
+            or len(manual) > 1000
+        ):
+            msg_0 = "invalid_handoff"
+            raise ApiError(msg_0, "Распознанные суммы не соответствуют исходной книге.", 422)
+        try:
+            selections = [ManualMoneySelection.model_validate(item).model_dump() for item in manual]
+        except ValueError as error:
+            msg_0 = "invalid_handoff"
+            raise ApiError(msg_0, "Не удалось передать предложения сумм.", 422) from error
+        if "amount" in profile.attribute_ids:
+            handoff_data = encoded({"source_sha256": digest(source), "manual": selections})
+            if len(handoff_data) > 2 * 1024**2:
+                msg_0 = "invalid_handoff"
+                raise ApiError(msg_0, "Слишком много предложений сумм.", 413)
     repo, files = office_repository(), office_store()
     row = repo.create(
-        owner, kind, digest(source), profile=profile.model_dump(), catalog_version=str(profile.registry_version)
+        owner,
+        kind,
+        digest(source),
+        profile=profile.model_dump(),
+        processing_profile=security.profile,
+        catalog_version=str(profile.registry_version),
     )
     identifier = str(row["id"])
     try:
         files.write(identifier, f"original.{kind}", source)
+        if handoff_data is not None:
+            files.write(identifier, "handoff.json", handoff_data)
         name = display_name(filename)
         if name:
             files.write(identifier, "name.txt", name.encode("utf-8"))
-        launch(owner, identifier, 1, "review")
+        launch(owner, identifier, 1, "review", defer_handler=defer_handler)
     except Exception:
         with suppress(OfficeNotFoundError):
             repo.soft_delete(identifier, owner)
@@ -155,10 +194,21 @@ def create(
 
 
 def launch(
-    owner: str, identifier: str, revision: int, operation: str, *, allow_no_matches: bool = False
+    owner: str,
+    identifier: str,
+    revision: int,
+    operation: str,
+    *,
+    allow_no_matches: bool = False,
+    defer_handler: bool = False,
 ) -> dict[str, Any]:
+    from src.processing_profiles import load, require  # noqa: PLC0415
+
     repo, files = office_repository(), office_store()
-    repo.get(identifier, owner)
+    previous = repo.get(identifier, owner)
+    security = load(previous["processing_profile"])
+    if not defer_handler:
+        require(security.profile, "office")
     row = repo.reserve(identifier, owner, revision, operation)
     token = str(row["operation_token"])
     try:
@@ -176,6 +226,8 @@ def launch(
             input_bytes=source,
             keys_bytes=options,
             owner_sub=owner,
+            job_policy={"processing_profile": security.profile},
+            processing_lane=security.lane,
         )
         if not repo.attach_job(identifier, owner, token, accepted.job_id, operation):
             with suppress(JobNotFoundError):
@@ -293,6 +345,7 @@ def state(owner: str, identifier: str) -> dict[str, Any]:
         "decisions": [],
         "processing": None,
         "profile_snapshot": row["profile"],
+        "processing_profile": row["processing_profile"],
     }
     if row["analysis_artifact"] and row["decisions_sha256"]:
         analysis = files.read(identifier, row["analysis_artifact"], limit=_MAX_ARTIFACT)
@@ -354,6 +407,12 @@ def artifact(owner: str, identifier: str, kind: str) -> tuple[bytes, str]:
         return result, extension
     if kind == "keys":
         return capsule, "yaml"
+    if kind == "pair":
+        output = io.BytesIO()
+        with zipfile.ZipFile(output, "w", zipfile.ZIP_STORED) as archive:
+            archive.writestr(f"document-001.{extension}", result)
+            archive.writestr("document-001.yaml", capsule)
+        return output.getvalue(), "zip"
     raise OfficeNotFoundError
 
 

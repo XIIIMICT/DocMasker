@@ -1,5 +1,6 @@
 """Validate an Office ZIP and submit its files as separate owner-scoped reviews."""
 
+import json
 import stat
 import unicodedata
 import zipfile
@@ -119,50 +120,91 @@ def _excel_profile(profile: ProfileSnapshot) -> ProfileSnapshot:
         raise ApiError(code, "Профиль не подходит для файлов Excel в пакете.", 422) from error
 
 
-def create(owner: str, path: Path, profile: ProfileSnapshot) -> list[dict[str, str | int | None]]:
+def create(
+    owner: str, path: Path, profile: ProfileSnapshot, processing_profile: str = "basic"
+) -> list[dict[str, str | int | None]]:
     if path.stat().st_size > MAX_ARCHIVE:
         raise _invalid()
+    from src.jobs.dependencies import artifact_store  # noqa: PLC0415
+    from src.jobs.operations import JobExecutionError  # noqa: PLC0415
+    from src.office.engine_client import execute  # noqa: PLC0415
+    from src.processing_profiles import load, require  # noqa: PLC0415
+
+    security = load(processing_profile)
+    require(security.profile, "office")
     try:
-        with zipfile.ZipFile(path) as archive:
-            entries = _inventory(archive)
-            _verify(archive, entries)
-            excel_profile = (
-                _excel_profile(profile) if any(entry.kind in {"xlsx", "xlsm"} for entry in entries) else None
-            )
-            members = archive.infolist()
-            results: list[dict[str, str | int | None]] = []
-            for entry in entries:
-                result: dict[str, str | int | None] = {
-                    "index": entry.index,
-                    "name": entry.name,
-                    "kind": entry.kind,
-                    "status": "skipped",
-                    "id": None,
-                    "detail": "Формат не поддерживается." if entry.kind is None else None,
-                }
-                if entry.kind:
-                    with archive.open(members[entry.index]) as stream:
-                        source = stream.read(entry.size + 1)
-                    if len(source) != entry.size:
-                        raise _invalid()
-                    selection = excel_profile if entry.kind in {"xlsx", "xlsm"} else profile
-                    if selection is None:
-                        raise _invalid()
-                    try:
-                        document = service.create(owner, entry.kind, source, selection, entry.name)
-                        result.update(status="accepted", id=str(document["id"]))
-                    except JobQueueFullError:
-                        result.update(status="error", detail="Очередь заполнена. Повторите загрузку этого файла позже.")
-                    except ApiError as error:
-                        detail = (
-                            "Импорт RTF сейчас недоступен."
-                            if error.code == "native_unavailable"
-                            else "Не удалось начать обработку файла."
-                        )
-                        result.update(status="error", detail=detail)
-                    except Exception:  # noqa: BLE001 - individual failures never expose parser or database details
-                        result.update(status="error", detail="Не удалось начать обработку файла.")
-                results.append(result)
-            return results
-    except zipfile.BadZipFile, UnicodeError, NotImplementedError, zlib.error, RuntimeError:
+        outputs = execute(
+            artifact_store().root,
+            path.read_bytes(),
+            {"kind": "zip", "action": "inventory"},
+            {},
+            checkpoint=lambda: None,
+            path=security.socket("office"),
+        )
+        manifest = json.loads(outputs.pop("batch-manifest.json"))
+        if not isinstance(manifest, list) or not manifest or len(manifest) > MAX_ENTRIES:
+            raise ValueError  # noqa: TRY301
+        entries = []
+        for item in manifest:
+            if (
+                not isinstance(item, dict)
+                or set(item) != {"index", "name", "kind", "size"}
+                or type(item["index"]) is not int
+                or not 0 <= item["index"] < MAX_ENTRIES
+                or not isinstance(item["name"], str)
+                or item["kind"] not in {None, "docx", "rtf", "xlsx", "xlsm"}
+                or type(item["size"]) is not int
+                or not 0 <= item["size"] <= MAX_MEMBER
+            ):
+                raise ValueError  # noqa: TRY301
+            entries.append(Entry(item["index"], item["name"], item["kind"], item["size"]))
+        if len({entry.index for entry in entries}) != len(entries):
+            raise ValueError  # noqa: TRY301
+        excel_profile = _excel_profile(profile) if any(entry.kind in {"xlsx", "xlsm"} for entry in entries) else None
+        results: list[dict[str, str | int | None]] = []
+        for entry in entries:
+            result: dict[str, str | int | None] = {
+                "index": entry.index,
+                "name": entry.name,
+                "kind": entry.kind,
+                "status": "skipped",
+                "id": None,
+                "detail": "Формат не поддерживается." if entry.kind is None else None,
+            }
+            if entry.kind:
+                source = outputs.pop(f"batch-{entry.index:03d}.{entry.kind}")
+                if len(source) != entry.size:
+                    raise ValueError  # noqa: TRY301
+                selection = excel_profile if entry.kind in {"xlsx", "xlsm"} else profile
+                if selection is None:
+                    raise ValueError  # noqa: TRY301
+                try:
+                    document = service.create(
+                        owner,
+                        entry.kind,
+                        source,
+                        selection,
+                        entry.name,
+                        processing_profile,
+                        defer_handler=security.profile == "strict",
+                    )
+                    result.update(status="accepted", id=str(document["id"]))
+                except JobQueueFullError:
+                    result.update(status="error", detail="Очередь заполнена. Повторите загрузку этого файла позже.")
+                except ApiError:
+                    result.update(
+                        status="error", detail="Не удалось начать обработку файла. Проверьте доступность обработчика."
+                    )
+                except Exception:  # noqa: BLE001 - individual failures never expose parser or database details
+                    result.update(status="error", detail="Не удалось начать обработку файла.")
+            results.append(result)
+        if outputs:
+            raise ValueError  # noqa: TRY301
+        return results  # noqa: TRY300
+    except JobExecutionError as error:
+        if error.code == "native_unavailable":
+            msg = "profile_unavailable"
+            raise ApiError(msg, "Обработчик выбранного профиля защиты недоступен.", 503) from error
+        raise _invalid() from None
+    except OSError, ValueError, TypeError, KeyError, UnicodeError, NotImplementedError, zlib.error, RuntimeError:
         raise _invalid() from None

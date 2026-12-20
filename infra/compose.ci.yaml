@@ -8,7 +8,15 @@ x-back-env: &back-env
   AUTH_APP_ORIGIN: http://127.0.0.1:15001
   AUTH_SECRET: ci-only-docmasker-auth-secret-at-least-32-bytes
   AUTH_IDENTITY_TTL_SECONDS: "60"
-  DATABASE_URL: postgresql+psycopg://dm:ci_password@postgres:5432/dm_ci
+  DATABASE_URL: ""
+  POSTGRES_USER: docmasker_runtime
+  POSTGRES_PASSWORD: ci-only-runtime-password-32-chars
+  POSTGRES_DB: dm_ci
+  POSTGRES_HOST: postgres
+  POSTGRES_PORT: "5432"
+  BASIC_OFFICE_SOCKET: /office-work/engine.sock
+  OFFICE_RUNNER_SOCKET: /office-work/rtf.sock
+  BASIC_PDF_SOCKET: /pdf-work/pdf.sock
   VALKEY_URL: redis://:ci_cache_password@valkey:6379/0
   CACHE_KEY_SECRET: ci-only-cache-secret-32-chars-long
   CACHE_ENABLED: "true"
@@ -18,6 +26,52 @@ x-back-env: &back-env
   JOBS_DIR: /app/jobs
 
 services:
+  bootstrap:
+    image: dm-back:ci
+    environment:
+      <<: *back-env
+      DATABASE_URL: postgresql+psycopg://dm:ci_password@postgres:5432/dm_ci
+      POSTGRES_RUNTIME_PASSWORD: ci-only-runtime-password-32-chars
+      POSTGRES_MIGRATOR_PASSWORD: ci-only-migrator-password-32-chars
+    command: ["sh", "-c", "python -m src.scripts.seed_database && python -m src.scripts.database_roles"]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  office-runner:
+    image: dm-office:ci
+    build:
+      context: ../back
+      target: office-runner
+    user: "100:101"
+    network_mode: none
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 1.5
+    mem_limit: 1g
+    pids_limit: 64
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=268435456,mode=0700,uid=100,gid=101"]
+    volumes: ["office-work:/office-work"]
+
+  pdf-basic:
+    image: dm-pdf:ci
+    build:
+      context: ../back
+      target: pdf-runner
+    user: "100:101"
+    network_mode: none
+    read_only: true
+    init: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    cpus: 2
+    mem_limit: 1536m
+    pids_limit: 64
+    tmpfs: ["/tmp:rw,noexec,nosuid,nodev,size=805306368,mode=0700,uid=100,gid=101"]
+    volumes: ["pdf-work:/pdf-work"]
+
   postgres:
     image: postgres:19-alpine
     environment:
@@ -96,7 +150,7 @@ services:
         BACKEND_PORT: "8001"
     environment: *back-env
     ports: ["127.0.0.1:18001:8001"]
-    volumes: ["jobs-data:/app/jobs"]
+    volumes: ["jobs-data:/app/jobs", "office-work:/office-work:ro", "pdf-work:/pdf-work:ro"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -111,7 +165,7 @@ services:
     image: dm-back:ci
     environment: *back-env
     command: ["python", "-m", "src.jobs.worker"]
-    volumes: ["jobs-data:/app/jobs"]
+    volumes: ["jobs-data:/app/jobs", "office-work:/office-work:ro", "pdf-work:/pdf-work:ro"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -165,3 +219,5 @@ services:
 
 volumes:
   jobs-data:
+  office-work:
+  pdf-work:

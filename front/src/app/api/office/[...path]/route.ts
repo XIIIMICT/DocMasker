@@ -14,6 +14,8 @@ async function forward(request: Request, { params }: OfficeContext) {
     const create = method === "POST" && root === "documents" && path.length === 1;
     const batch = method === "POST" && root === "batches" && path.length === 1;
     const recover = method === "POST" && root === "recover" && path.length === 1;
+    const recovered =
+        method === "GET" && root === "recover" && path.length === 2 && !!id && idPattern.test(id);
     const validId = root === "documents" && !!id && idPattern.test(id);
     const document = validId && path.length === 2 && ["GET", "PATCH", "DELETE"].includes(method);
     const confirm =
@@ -25,9 +27,9 @@ async function forward(request: Request, { params }: OfficeContext) {
         validId &&
         path.length === 4 &&
         action === "artifacts" &&
-        (artifact === "result" || artifact === "keys") &&
+        (artifact === "result" || artifact === "keys" || artifact === "pair") &&
         method === "GET";
-    if (!(features || create || batch || recover || document || confirm || download))
+    if (!(features || create || batch || recover || recovered || document || confirm || download))
         return proxyError(404, "office_not_found", "Документ не найден.");
     const hasBody =
         create ||
@@ -41,7 +43,12 @@ async function forward(request: Request, { params }: OfficeContext) {
         ...(contentType ? { headers: { "Content-Type": contentType } } : {}),
         ...(hasBody ? { body: request.body, duplex: "half" } : {}),
     } as RequestInit;
-    const route = create || batch || recover ? "mask-file" : download ? "job-result" : "job-status";
+    const route =
+        create || batch || recover
+            ? "mask-file"
+            : download || recovered
+              ? "job-result"
+              : "job-status";
     const response = await postToBackend(
         `/api/office/${path.join("/")}`,
         init,

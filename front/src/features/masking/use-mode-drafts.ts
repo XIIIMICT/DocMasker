@@ -45,6 +45,7 @@ export function useModeDrafts() {
             keys: "",
             stats: null,
             textReview: null,
+            resultProtection: "basic",
             reviewDraft: null,
             maskedFile: null,
             restored: "",

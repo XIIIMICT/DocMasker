@@ -47,7 +47,7 @@ test("форматы переключаются с клавиатуры и со�
     await expect(page.getByRole("heading", { name: "Пакет документов" })).toBeVisible();
     await drop(page, ["sample.zip"]);
     await expect(page.getByRole("list", { name: "Выбранные файлы" })).toContainText("sample.zip");
-    await expect(page.getByRole("status")).toContainText("недоступна");
+    await expect(page.locator(".format-entry__note")).toContainText("каждый поддерживаемый файл");
     await page.getByRole("radio", { name: "PDF · скан" }).click();
     await expect(page.getByRole("heading", { name: "Работа с PDF" })).toBeVisible();
     await expectNoWcagViolations(page, "PDF entry");
@@ -73,7 +73,21 @@ test("общий выбор различает документы, пакеты 
                 docx: true,
                 xlsx: true,
                 xlsm: true,
-                rtf: false,
+                rtf: true,
+                basic: true,
+                enhanced: false,
+                strict: false,
+            },
+        }),
+    );
+    await page.route("**/api/pdf/features", (route) =>
+        route.fulfill({
+            json: {
+                mask: true,
+                convert: true,
+                basic: true,
+                enhanced: false,
+                strict: false,
             },
         }),
     );
@@ -88,11 +102,13 @@ test("общий выбор различает документы, пакеты 
         await expect(page.getByRole("list", { name: "Выбранные файлы" })).toContainText(
             "sample." + ext,
         );
-        if (ext === "xlsx" || ext === "xlsm") {
-            await expect(page.getByRole("button", { name: "Начать анализ" })).toBeEnabled();
-        } else {
-            await expect(page.locator(".format-entry__note")).toContainText("недоступна");
-        }
+        const action =
+            ext === "pdf"
+                ? "Начать распознавание"
+                : ext === "zip"
+                  ? "Начать обработку"
+                  : "Начать анализ";
+        await expect(page.getByRole("button", { name: action })).toBeEnabled();
         await expect(page.getByRole("button", { name: "Замаскировать" })).toHaveCount(0);
         await page.getByRole("button", { name: "К документам и тексту" }).click();
         await expect(field).toHaveValue("Черновик");

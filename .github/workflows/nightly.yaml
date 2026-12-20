@@ -31,6 +31,8 @@ jobs:
     env:
       AUTH_SECRET: ci-only-docmasker-auth-secret-at-least-32-bytes
       AUTH_KEYCLOAK_CLIENT_SECRET: ci-only-docmasker-client-secret-32-bytes
+      POSTGRES_RUNTIME_PASSWORD: ci-only-runtime-password-32-chars
+      POSTGRES_MIGRATOR_PASSWORD: ci-only-migrator-password-32-chars
     steps:
       - uses: actions/checkout@v7.0.1
       - name: Validate GitHub Actions
@@ -261,7 +263,7 @@ jobs:
     name: Nightly production image smoke
     needs: config
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 40
     env:
       # Loopback port of the isolated CI stand (infra/compose.ci.yaml), not a
       # production URL. No deployment endpoint is hardcoded anywhere.
@@ -296,12 +298,32 @@ jobs:
           tags: dm-front:ci
           cache-from: type=gha,scope=front-nightly
           cache-to: type=gha,mode=max,scope=front-nightly
-      - name: Start tested production images (back, worker, front)
-        run: docker compose -f infra/compose.ci.yaml up -d --no-build --wait --wait-timeout 180 back worker front
-      - name: Apply Alembic migrations to the isolated CI database
+      - name: Build isolated Office handler
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ./back
+          target: office-runner
+          load: true
+          tags: dm-office:ci
+          cache-from: type=gha,scope=office-nightly
+          cache-to: type=gha,mode=max,scope=office-nightly
+      - name: Build isolated PDF handler
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ./back
+          target: pdf-runner
+          load: true
+          tags: dm-pdf:ci
+          cache-from: type=gha,scope=pdf-nightly
+          cache-to: type=gha,mode=max,scope=pdf-nightly
+      - name: Start data and identity services
+        run: docker compose -f infra/compose.ci.yaml up -d --no-build --wait --wait-timeout 180 postgres valkey keycloak
+      - name: Migrate and provision restricted roles
+        run: docker compose -f infra/compose.ci.yaml run --rm --no-deps bootstrap
+      - name: Start tested production images
         run: |
-          docker compose -f infra/compose.ci.yaml exec -T back alembic upgrade head
-          docker compose -f infra/compose.ci.yaml restart worker
+          docker compose -f infra/compose.ci.yaml up -d --no-build --wait --wait-timeout 180 office-runner pdf-basic back worker front
+          docker compose -f infra/compose.ci.yaml exec -T back python -m src.scripts.check_schema_contract
       - name: Install browser
         working-directory: front
         run: |
@@ -342,10 +364,14 @@ jobs:
       POSTGRES_PASSWORD: ci_password
       POSTGRES_DB: dm_migration_smoke
       POSTGRES_HOST_DOCKER: postgres
+      POSTGRES_RUNTIME_USER: docmasker_runtime
+      POSTGRES_RUNTIME_PASSWORD: ci-only-runtime-password-32-chars
+      POSTGRES_MIGRATOR_USER: docmasker_migrator
+      POSTGRES_MIGRATOR_PASSWORD: ci-only-migrator-password-32-chars
       ALLOW_LOCAL_DB: "1"
       # The service is published on the runner loopback; host.docker.internal
       # is mapped into the one-off container by infra/compose.migrate.yaml.
-      DATABASE_URL: 'postgresql+psycopg://dm:ci_password@host.docker.internal:15434/dm_migration_smoke?options=-csearch_path%3Ddm_migration_smoke'
+      MIGRATOR_DATABASE_URL: 'postgresql+psycopg://docmasker_migrator:ci-only-migrator-password-32-chars@host.docker.internal:15434/dm_migration_smoke?options=-csearch_path%3Ddm_migration_smoke'
       CACHE_KEY_SECRET: ci-only-cache-secret-32-chars-long
       AUTH_APP_ORIGIN: http://127.0.0.1:5001
       AUTH_SECRET: ci-only-docmasker-auth-secret-at-least-32-bytes
@@ -378,24 +404,24 @@ jobs:
         shell: bash
         run: |
           docker run --rm --network host postgres:19-alpine sh -c \
-            'PGPASSWORD=ci_password psql -h 127.0.0.1 -p 15434 -U dm -d dm_migration_smoke -v ON_ERROR_STOP=1 -c "CREATE SCHEMA dm_migration_smoke"'
+            'PGPASSWORD=ci_password psql -h 127.0.0.1 -p 15434 -U dm -d dm_migration_smoke -v ON_ERROR_STOP=1 -c "CREATE SCHEMA dm_migration_smoke" -c "CREATE ROLE docmasker_runtime LOGIN PASSWORD '\''ci-only-runtime-password-32-chars'\''" -c "CREATE ROLE docmasker_migrator LOGIN PASSWORD '\''ci-only-migrator-password-32-chars'\''" -c "GRANT USAGE ON SCHEMA dm_migration_smoke TO docmasker_runtime" -c "GRANT USAGE, CREATE ON SCHEMA dm_migration_smoke TO docmasker_migrator"'
       - name: Preflight and current revision before migration
         shell: bash
         run: |
           python3 back/src/scripts/check_migration_target.py
           docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-            run --rm --no-deps -T -e DATABASE_URL back alembic current
+            run --rm --no-deps -T back alembic current
       - name: One-off migrate to head and verify
         shell: bash
         run: |
           docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-            run --rm --no-deps -T -e DATABASE_URL back alembic upgrade head
+            run --rm --no-deps -T back python -m src.scripts.migrate_database
           current=$(docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-            run --rm --no-deps -T -e DATABASE_URL back alembic current)
+            run --rm --no-deps -T back alembic current)
           echo "$current"
-          echo "$current" | grep -q '0006_office_reservation'
+          echo "$current" | grep -q '0008_pdf_drafts'
           docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-            run --rm --no-deps -T -e DATABASE_URL back python -m src.scripts.check_schema_contract
+            run --rm --no-deps -T back python -m src.scripts.check_schema_contract
       - name: Drop throwaway schema
         if: always()
         shell: bash
@@ -415,11 +441,15 @@ jobs:
       POSTGRES_PASSWORD: ci_password
       POSTGRES_DB: dm_seed_smoke
       POSTGRES_HOST_DOCKER: postgres
+      POSTGRES_RUNTIME_USER: docmasker_runtime
+      POSTGRES_RUNTIME_PASSWORD: ci-only-runtime-password-32-chars
+      POSTGRES_MIGRATOR_USER: docmasker_migrator
+      POSTGRES_MIGRATOR_PASSWORD: ci-only-migrator-password-32-chars
       ALLOW_SEED: "1"
       ALLOW_LOCAL_DB: "1"
       # host.docker.internal is mapped into the one-off container by
       # infra/compose.migrate.yaml; search_path keeps this schema scratch.
-      DATABASE_URL: 'postgresql+psycopg://dm:ci_password@host.docker.internal:15435/dm_seed_smoke?options=-csearch_path%3Ddm_seed_smoke'
+      MIGRATOR_DATABASE_URL: 'postgresql+psycopg://docmasker_migrator:ci-only-migrator-password-32-chars@host.docker.internal:15435/dm_seed_smoke?options=-csearch_path%3Ddm_seed_smoke'
       CACHE_KEY_SECRET: ci-only-cache-secret-32-chars-long
       AUTH_APP_ORIGIN: http://127.0.0.1:5001
       AUTH_SECRET: ci-only-docmasker-auth-secret-at-least-32-bytes
@@ -461,7 +491,7 @@ jobs:
         shell: bash
         run: |
           docker run --rm --network host postgres:19-alpine sh -c \
-            'PGPASSWORD=ci_password psql -h 127.0.0.1 -p 15435 -U dm -d dm_seed_smoke -v ON_ERROR_STOP=1 -c "CREATE SCHEMA dm_seed_smoke"'
+            'PGPASSWORD=ci_password psql -h 127.0.0.1 -p 15435 -U dm -d dm_seed_smoke -v ON_ERROR_STOP=1 -c "CREATE SCHEMA dm_seed_smoke" -c "CREATE ROLE docmasker_runtime LOGIN PASSWORD '\''ci-only-runtime-password-32-chars'\''" -c "CREATE ROLE docmasker_migrator LOGIN PASSWORD '\''ci-only-migrator-password-32-chars'\''" -c "GRANT USAGE ON SCHEMA dm_seed_smoke TO docmasker_runtime" -c "GRANT USAGE, CREATE ON SCHEMA dm_seed_smoke TO docmasker_migrator"'
       - name: Seed twice (idempotency) and verify head + staging_until
         shell: bash
         run: |
@@ -471,7 +501,7 @@ jobs:
           # the normal recipe output (both streams) for the assertions.
           current=$(just seed-docker-current 2>&1)
           echo "$current"
-          echo "$current" | grep -q '0006_office_reservation'
+          echo "$current" | grep -q '0008_pdf_drafts'
           echo "$current" | grep -q 'column:jobs.staging_until: PRESENT'
           echo "$current" | grep -q 'table:office_reviews: PRESENT'
       - name: Drop throwaway schema

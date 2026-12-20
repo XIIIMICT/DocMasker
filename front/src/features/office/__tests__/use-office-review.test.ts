@@ -37,6 +37,7 @@ function document(overrides: Partial<OfficeDocument> = {}): OfficeDocument {
         error_code: null,
         error_detail: null,
         processing: null,
+        processing_profile: "basic",
         profile_snapshot: snapshot,
         ...overrides,
     };
@@ -126,6 +127,29 @@ describe("useOfficeReview", () => {
         );
         expect(bodies[2]).toBe(JSON.stringify({ revision: 2, allow_no_matches: true }));
         expect(result.current.document?.state).toBe("confirmed");
+    });
+
+    it("asks before using a strict one-shot handler for the final document", async () => {
+        const previousConfirm = window.confirm;
+        const confirm = mock(() => false);
+        window.confirm = confirm;
+        globalThis.fetch = mock(async () =>
+            json(document({ processing_profile: "strict" }), 202),
+        ) as unknown as typeof fetch;
+        try {
+            const { result } = renderHook(() => useOfficeReview());
+            await act(async () => {
+                await result.current.start(new File(["x"], "sample.docx"), snapshot, "strict");
+            });
+            await act(async () => {
+                await result.current.confirm(true);
+            });
+            expect(confirm).toHaveBeenCalledTimes(1);
+            expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+            expect(result.current.document?.state).toBe("ready");
+        } finally {
+            window.confirm = previousConfirm;
+        }
     });
 
     it("keeps a newer saved revision when an older poll resolves", async () => {

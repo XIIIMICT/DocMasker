@@ -20,7 +20,9 @@
     "dependencies": {
         "@heroui/react": "^3.2.8",
         "@heroui/styles": "^3.2.8",
+        "@zip.js/zip.js": "2.25.1",
         "docx-preview": "^0.4.1",
+        "hash-wasm": "4.13.0",
         "iconoir-react": "^7.12.2",
         "jose": "6.3.1",
         "jszip": "^3.10.2",

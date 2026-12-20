@@ -1,6 +1,7 @@
 import type { RefObject } from "react";
 
 import type { ProfileSnapshot } from "@/features/masking-profiles/model";
+import type { ProtectionProfile } from "@/features/protection/profile";
 import type { JobAccepted, JobStatus } from "@/shared/api/jobs";
 import { waitForJob } from "@/shared/api/jobs";
 import type { MaskResponse, UnmaskResponse } from "@/shared/api/mask";
@@ -36,11 +37,15 @@ export function operationError(error: unknown, fallback: string): string {
     return error instanceof Error ? error.message : fallback;
 }
 
-export function postMaskText(text: string, snapshot?: ProfileSnapshot): Promise<Response> {
+export function postMaskText(
+    text: string,
+    snapshot?: ProfileSnapshot,
+    protection: ProtectionProfile = "basic",
+): Promise<Response> {
     return fetch("/api/mask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, profile_snapshot: snapshot }),
+        body: JSON.stringify({ text, profile_snapshot: snapshot, processing_profile: protection }),
     });
 }
 
@@ -51,11 +56,15 @@ export function postMaskFile(file: File, snapshot?: ProfileSnapshot): Promise<Re
     return fetch("/api/mask-file", { method: "POST", body: formData });
 }
 
-export function postUnmaskText(text: string, keys: string): Promise<Response> {
+export function postUnmaskText(
+    text: string,
+    keys: string,
+    protection: ProtectionProfile = "basic",
+): Promise<Response> {
     return fetch("/api/unmask", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text, keys }),
+        body: JSON.stringify({ text, keys, processing_profile: protection }),
     });
 }
 

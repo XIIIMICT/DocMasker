@@ -118,12 +118,48 @@ def execute(
 
     progress("validation", 10)
 
+    if kind in {"mask_text", "unmask_text"}:
+        from src.jobs.dependencies import job_repository
+        from src.processing_profiles import load
+
+        job = job_repository().get(job_id)
+        security = load((job.processing_policy or {}).get("processing_profile", "basic"))
+        if security.profile != "basic":
+            from src.office.engine_client import execute as run_engine
+
+            request = {
+                "kind": "text",
+                "action": "mask" if kind == "mask_text" else "unmask",
+                "profile": selection.model_dump() if selection else None,
+                "processing_profile": security.profile,
+            }
+            inputs = {"capsule": safe_read("keys")} if kind == "unmask_text" else {}
+            progress("detection" if kind == "mask_text" else "rewrite", 60)
+            return {
+                name: value
+                for name, value in run_engine(
+                    store.root, safe_read("input"), request, inputs, checkpoint=check, path=security.socket("office")
+                ).items()
+            }
+
     if kind in {"office_review", "office_confirm"}:
         from src.office.jobs import execute as execute_office
 
         return {
             name: value for name, value in execute_office(store, job_id, progress=progress, checkpoint=check).items()
         }
+
+    if kind == "restore_original":
+        from src.office.jobs import restore as restore_office
+
+        return {
+            name: value for name, value in restore_office(store, job_id, progress=progress, checkpoint=check).items()
+        }
+
+    if kind in {"review_pdf", "apply_pdf", "restore_pdf", "review_pdf_docx"}:
+        from src.pdf_ocr.jobs import execute as execute_pdf
+
+        return {name: value for name, value in execute_pdf(store, job_id, progress=progress, checkpoint=check).items()}
 
     if kind == "mask_text":
         text = safe_read("input").decode("utf-8")

@@ -171,7 +171,7 @@ as for a restore:
    reads or writes it. Without both a dump and the artifact copy there is no
    recovery point (`docs/OPERATIONS.md` §2.2/§3, "Artifact consistency" above).
 3. Run exactly one migration container to `head` (currently
-   `0006_office_reservation`), verify `alembic current` equals head and that
+   `0008_pdf_drafts`), verify `alembic current` equals head and that
    the full schema contract passes, then restart
    `back`/`worker`/`front` with
    `--no-build`. Do not delete rows or run destructive cleanup: the maintainer
@@ -203,14 +203,14 @@ operator shell, never in the root `.env`.
    action even when the database is already at head.
 2. Verify the baseline with `just seed-docker-current`: it prints
    `alembic current` and the owner/workflow schema contract. Head alone is
-   not enough; a database below `0006_office_reservation` or with any missing
+   not enough; a database below `0008_pdf_drafts` or with any missing
    schema-contract item must be repaired before the application is trusted
    (`docs/OPERATIONS.md` §2.1).
 3. Take the same pre-window dump **and** artifact copy as above, then run one
    `just seed-docker` (no `--reset`). Re-running it is additive/idempotent:
    no rows are deleted and an existing canary row survives. Do not treat the
    seed as an artifact recovery point or clean the spool as a side effect.
-4. Verify with `just seed-docker-current` (expect `0006_office_reservation` and
+4. Verify with `just seed-docker-current` (expect `0008_pdf_drafts` and
    every schema item `PRESENT`), then restart the stack and check a round-trip job.
 
 `just seed-docker-reset` is a **separate destructive recipe**: it passes

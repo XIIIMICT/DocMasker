@@ -107,7 +107,26 @@ class WorkerMaintenanceMixin:
                 outcome="ok",
             )
         self._sweep_office()
+        self._sweep_private_temporaries()
         self._refresh_runtime_metrics()
+
+    def _sweep_private_temporaries(self) -> None:
+        """Collect only old, regular private work files after the longest handler deadline."""
+        cutoff = time.time() - 2 * 60 * 60
+        prefixes = (".dm-pdf-", ".dm-office-", ".dm-result-")
+        removed = 0
+        with os.scandir(self._store.root) as entries:
+            for entry in entries:
+                if removed >= 100:
+                    break
+                if not entry.name.startswith(prefixes):
+                    continue
+                try:
+                    if entry.is_file(follow_symlinks=False) and entry.stat(follow_symlinks=False).st_mtime < cutoff:
+                        Path(entry.path).unlink()
+                        removed += 1
+                except OSError:
+                    continue
 
     def _sweep_office(self) -> None:
         """Revoke expired Office reviews before collecting private artifacts."""
@@ -194,6 +213,7 @@ class WorkerMaintenanceMixin:
                 lease_seconds=self._settings.jobs_lease_seconds,
                 concurrency=self._settings.jobs_concurrency,
                 worker_id=self._worker_id,
+                lane=self._settings.worker_lane,
             )
         except Exception as error:  # noqa: BLE001 - never log DB messages or PII
             log_warning(

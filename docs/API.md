@@ -32,7 +32,7 @@ below. Generated types provide **no runtime validation**.
 | Content types | JSON bodies for text endpoints; `multipart/form-data` for file endpoints; `application/zip` for all file responses |
 | Filenames | RFC 5987 `Content-Disposition`: ASCII fallback + `filename*=UTF-8''…` for Cyrillic names |
 | Errors | one stable envelope (below): Russian user-facing `detail` + machine `code` + `request_id` |
-| PII | Raw entity values/offsets never leave the API in JSON (`stats` is aggregate-only); keys files are the only carrier of originals. Error bodies never contain tracebacks, paths, DB messages, submitted PII or keys |
+| PII | `stats` is aggregate-only; owner-scoped reviews intentionally return fragments, OCR and coordinates. Error bodies never contain tracebacks, paths, DB messages, submitted PII or keys |
 | Authentication | Required Keycloak session; the Next proxy signs identity headers, and FastAPI verifies them. Job status/result/cancel use the authenticated user's OIDC `sub`; profile theme uses the same identity (`docs/KEYCLOAK.md`) |
 | Caching | Every `/api/*` response sends `Cache-Control: no-store` and `Pragma: no-cache` (ASGI middleware); per-route `Content-Disposition`/`Content-Type` are preserved. Proxies use `cache: "no-store"` and forward both headers |
 
@@ -262,8 +262,8 @@ Built-in presets are `ai` («Передача в нейросеть»), `externa
 every category supported by the selected format. Money amounts run only when
 the selection includes `amount`. Pasted text and TXT share the `text` catalogue.
 The Next proxy adds an opaque, account-scoped `storage_scope` for local
-preferences. Catalogue availability for XLSX and PDF does not imply execution
-support.
+preferences. Category selection is separate from the processing-protection
+profile; availability of each handler is reported by the feature endpoints.
 
 `POST /api/masking-profiles/snapshot` accepts a strict JSON object with
 `format`, `profile_id`, `profile_version`, `registry_version` and
@@ -279,8 +279,9 @@ A mask request may include the complete returned `profile_snapshot`. For
 is a JSON-encoded multipart field. The server verifies format, versions,
 canonical attribute order and digest before cache access. A stale, altered or
 incompatible snapshot yields 422. Omitting it retains legacy detection.
-The ID contributes to the owner- and input-specific cache and deduplication
-key. Workers validate the stored selection again before reading a cached result.
+The ID contributes to the owner- and input-specific deduplication key. Workers
+revalidate the stored selection before execution. Personal-result cache access
+is disabled pending end-to-end isolation verification.
 
 ## Office review and original recovery
 
@@ -289,8 +290,9 @@ check for writes. `GET /api/office/features` reports readiness for each of
 `docx`, `xlsx`, `xlsm` and `rtf`. RTF is available only when the isolated
 converter passes its readiness probe.
 
-`POST /api/office/documents` accepts one multipart `file` and a JSON-encoded
-`profile_snapshot`. It returns 202 with an opaque document id, revision and
+`POST /api/office/documents` accepts one multipart `file`, a JSON-encoded
+`profile_snapshot` and `processing_profile` (`basic`, `enhanced`, `strict`,
+default `basic`). It returns 202 with an opaque document id, revision and
 state. The snapshot format must be `docx` for DOCX/RTF or `xlsx` for
 XLSX/XLSM. `GET /api/office/documents/{id}` reports processing progress and,
 when ready, the review fragments and proposals for that owner. The review JSON
@@ -311,20 +313,22 @@ boolean `allow_no_matches`. It returns 202 while the worker verifies the
 decisions and creates the result. Unresolved or overlapping decisions and
 unsupported content prevent publication. Zero proposals require explicit
 `allow_no_matches=true`. `GET /api/office/documents/{id}/artifacts/result`
-and `/artifacts/keys` serve only the current confirmed revision.
+and `/artifacts/keys` serve only the current confirmed revision. `/artifacts/pair`
+returns its bound document and keys together for browser-side packaging.
 `DELETE /api/office/documents/{id}` revokes the review and requests
 cancellation. Internal Office job results are not exposed by the generic job
 result endpoint. `POST /api/office/documents/{id}/retry` restarts a failed
 analysis only while the original is still available; a failed confirmation
 must be reopened and confirmed from its review instead.
 
-`POST /api/office/recover` accepts the result as multipart `file` and its
-separate `keys` file. The result bytes must match the pair exactly; the
-response is the original DOCX, RTF, XLSX or XLSM bytes. Saving the result in
-another program can break the binding. The masked result of an XLSM is an
-XLSX without macros; the recovered original can contain macros. PDF execution
-remains outside this Office endpoint. The format-specific admission
-rules and limitations are in `docs/DOCX_SUPPORT.md` and `docs/XLSX_SUPPORT.md`.
+`POST /api/office/recover` accepts multipart `file`, separate `keys` and
+`processing_profile`; it returns 202 `{job_id, status_url}`. Poll the generic
+job status, then `GET /api/office/recover/{job_id}` streams the recovered
+original DOCX, RTF, XLSX or XLSM for that owner. The result bytes must match the
+pair exactly; saving them elsewhere can break the binding. An XLSM result is
+an XLSX without macros, while its recovered original can contain macros.
+Re-uploading a valid pair in another authenticated session is supported. See
+`docs/DOCX_SUPPORT.md` and `docs/XLSX_SUPPORT.md` for admission and limitations.
 
 `POST /api/office/batches` accepts a ZIP and a DOCX `profile_snapshot`. Before
 submitting any review it validates all archive paths, duplicate names,
@@ -337,13 +341,60 @@ RTF, XLSX or XLSM becomes a separate owner-scoped Office review in the queue;
 Excel receives a newly validated snapshot of the same selected categories.
 The 202 response reports acceptance or a safe error for each entry, including
 when queue admission or RTF availability fails for an individual file. The
-current implementation downloads and recovers these reviews separately; a
-combined package and all-or-nothing batch recovery remain future work.
+browser can package confirmed results and bound keys into numbered pairs and
+recover all of them before offering an originals-only ZIP. Recovery accepts at
+most 20 pairs and 100 MiB, rejects unexpected paths, duplicates and nested
+entries, and does not publish an archive if any pair fails.
+
+## PDF review and conversion (`/api/pdf`)
+
+`GET /api/pdf/features` reports handler readiness. `POST /api/pdf/reviews`
+accepts multipart `file`, `mode` (`mask` or `convert`), the applicable category
+snapshot and `processing_profile`; it returns 202 `{job_id, status_url}`.
+`GET /api/pdf/jobs/{id}` reports status, phase, progress, safe error details,
+the bound profile and the review when ready. Each id and artifact is scoped to
+the authenticated owner. Upload, page, raster, OCR and result limits are in
+`docs/PDF_OCR_MVP.md`.
+
+`POST /api/pdf/jobs/{id}/actions` submits `mask_export`, `mask_rotate`,
+`convert_docx`, `convert_xlsx`, `convert_rotate`, `convert_spelling` or
+`convert_reocr`; the 202 response names another job. Action requests bind to
+the review source and page hashes. Export also carries `draft_revision` and
+must match the saved draft; stale revisions and changed runtimes return 409.
+`GET`/`PUT /api/pdf/jobs/{id}/draft` reads or updates `{revision, draft}` with
+optimistic concurrency. JSON edits are limited to 4 MiB plus envelope.
+`GET /api/pdf/jobs/{id}/files/{name}` serves only a fixed set of owner-matched
+page images, export files, optional pixel keys and helper/handoff JSON.
+`POST /api/pdf/recover` accepts the masked PDF and pixel keys and returns a
+202 job; `restored.pdf` is downloaded from its file endpoint. A failed PDF job
+with retained input may be retried at `POST /api/pdf/jobs/{id}/retry`.
+
+Masking produces a flattened raster PDF; optional pixel keys recover the
+visible raster, not the original PDF bytes. Recognized DOCX/XLSX contain
+unmasked text until handed to Office review. Re-OCR and spelling suggestions
+require user approval. PDF formats and safety limitations are documented in
+`docs/PDF_OCR_MVP.md` and `docs/PDF_TO_DOCX_MVP.md`.
+
+## Protection and browser packages
+
+Processing protection is separate from category presets. Each Office or PDF
+review stores its selected profile; enhanced text uses the enhanced worker and
+strict operations use a one-shot handler. An unavailable or mismatched
+handler returns a safe 503/409 and is never replaced with a weaker profile.
+The browser uses the stronger of the document's recorded minimum and the
+current choice when offering keys. Basic keys may be plain or protected with a
+password of at least eight characters. Enhanced keys require at least eight;
+their ZIP leaves the document readable by default. Strict keys and ZIP require
+at least twelve. The optional whole-ZIP encryption is separate from protected
+YAML. Passwords and key encryption are handled in the browser and are never
+sent to the service. Document-only and originals-only ZIPs have no automatic
+password protection.
 
 ## Personal queue (`/api/queue`)
 
-`GET /api/queue` returns this authenticated owner's Office reviews and generic
-jobs in descending creation/id order. `category` accepts `all`, `active`,
+`GET /api/queue` returns this authenticated owner's Office reviews, PDF
+workflows, recovery operations and generic jobs in descending creation/id
+order. `category` accepts `all`, `active`,
 `review`, `done`, `error` or `cancelled`; `limit` is 1–50 (default 20) and
 `cursor` continues the current ordering. Counts cover all categories, not only
 the current page. Each request reconciles up to 50 finished Office operations
@@ -353,17 +404,19 @@ display name read from private artifacts; the name is never stored in SQL or
 logs. Missing names fall back to a format label. Internal Office jobs and their
 archives do not appear as generic entries.
 
-`DELETE /api/queue/jobs/{id}` revokes an owned terminal generic result and
+`DELETE /api/queue/jobs/{id}` revokes an owned terminal result (including PDF
+descendants) and
 returns 202; worker cleanup removes its files. Active generic jobs use the
 existing cancellation endpoint. Office entries use the Office delete endpoint.
 The queue and artifacts use the same authentication and no-store policy as the
 rest of the API.
 
-The queue can collect up to 20 confirmed Office result files into a
-documents-only ZIP in the browser, with a 100 MiB total limit. Each result is
-fetched through the authenticated artifact endpoint; any failed or cancelled
-fetch prevents archive download. Keys and originals are not included and must
-be handled separately. This is not a recovery-pair package.
+The queue can collect up to 20 confirmed Office results in a documents-only
+ZIP or a bound-pair ZIP, each limited to 100 MiB. Any failed or cancelled
+fetch prevents archive download. `POST /api/queue/jobs/{id}/retry` retries a
+failed Office recovery while its input and keys are retained; the profile and
+owner are preserved. Failed PDF and Office recovery inputs are retained only
+until job expiry or owner deletion for this retry.
 
 `DELETE /api/queue` revokes the owner's current database snapshot across all
 pages, marks running jobs for cancellation and returns `{deleted, pending,

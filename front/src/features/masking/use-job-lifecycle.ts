@@ -150,7 +150,9 @@ export function useJobLifecycle({
                 }
                 const json = await jsonEntry.text();
                 if (controller.signal.aborted) return;
-                const payload = JSON.parse(json) as Partial<MaskResponse>;
+                const payload = JSON.parse(json) as Partial<MaskResponse> & {
+                    processing_profile?: "basic" | "enhanced" | "strict";
+                };
                 // Rebuild the review from the owner's authenticated job result.
                 // The original file name was deliberately never persisted.
                 const resumedTxt = jobMode === "mask" && resumeTxt ? resumeTextFile(payload) : null;
@@ -162,6 +164,8 @@ export function useJobLifecycle({
                         jobProgress: null,
                         resumedProfile:
                             jobMode === "mask" ? (payload.profile_snapshot ?? null) : null,
+                        resultProtection:
+                            jobMode === "mask" ? (payload.processing_profile ?? "basic") : "basic",
                     };
                     if (resumedTxt) return { ...current, mask: { ...slice, ...resumedTxt } };
                     if (jobMode === "mask" && payload.stats !== undefined) {
@@ -227,12 +231,19 @@ export function useJobLifecycle({
     };
 }
 
-function resumeTextFile(payload: Partial<MaskResponse>) {
+function resumeTextFile(
+    payload: Partial<MaskResponse> & { processing_profile?: "basic" | "enhanced" | "strict" },
+) {
     const { text, keys, stats } = payload;
     if (typeof text !== "string" || typeof keys !== "string" || !stats)
         throw new Error("Не удалось восстановить проверку TXT.");
     const input = restoreReviewInput(text, keys);
-    return { input, textBaseName: "текст", ...textMaskResult(input, { text, keys, stats }, true) };
+    return {
+        input,
+        textBaseName: "текст",
+        ...textMaskResult(input, { text, keys, stats }, true),
+        resultProtection: payload.processing_profile ?? "basic",
+    };
 }
 
 type StoredJob = { mode: AppMode; accepted: JobAccepted; reviewTxt?: boolean };

@@ -40,6 +40,7 @@ function document(overrides: Partial<OfficeDocument> = {}): OfficeDocument {
         error_code: null,
         error_detail: null,
         processing: null,
+        processing_profile: "basic",
         profile_snapshot: snapshot,
         ...overrides,
     };
@@ -87,8 +88,19 @@ describe("office API", () => {
                     headers: { "Content-Disposition": 'attachment; filename="keys.yaml"' },
                 });
             if (String(url).endsWith("/features"))
-                return json({ docx: true, rtf: false, xlsx: true, xlsm: true });
-            if (String(url).includes("/recover"))
+                return json({
+                    docx: true,
+                    rtf: false,
+                    xlsx: true,
+                    xlsm: true,
+                    basic: true,
+                    enhanced: false,
+                    strict: false,
+                });
+            if (String(url) === "/api/office/recover")
+                return json({ job_id: ID, status_url: `/api/jobs/${ID}` }, 202);
+            if (String(url) === `/api/jobs/${ID}`) return json({ status: "succeeded" });
+            if (String(url) === `/api/office/recover/${ID}`)
                 return new Response("original", {
                     headers: { "Content-Disposition": 'attachment; filename="original.xlsm"' },
                 });
@@ -105,6 +117,9 @@ describe("office API", () => {
             rtf: false,
             xlsx: true,
             xlsm: true,
+            basic: true,
+            enhanced: false,
+            strict: false,
         });
         expect(
             await recoverOffice(
@@ -121,6 +136,8 @@ describe("office API", () => {
             `/api/office/documents/${ID}/artifacts/keys`,
             "/api/office/features",
             "/api/office/recover",
+            `/api/jobs/${ID}`,
+            `/api/office/recover/${ID}`,
         ]);
         expect(calls[1]?.init?.method).toBe("PATCH");
         expect(JSON.parse(String(calls[1]?.init?.body))).toEqual({
@@ -142,7 +159,12 @@ describe("office API", () => {
     });
 
     it("rejects an unknown recovery filename instead of guessing an extension", async () => {
-        globalThis.fetch = mock(async () => new Response("x")) as unknown as typeof fetch;
+        globalThis.fetch = mock(async (url: RequestInfo | URL) => {
+            if (String(url) === "/api/office/recover")
+                return json({ job_id: ID, status_url: `/api/jobs/${ID}` }, 202);
+            if (String(url) === `/api/jobs/${ID}`) return json({ status: "succeeded" });
+            return new Response("x");
+        }) as unknown as typeof fetch;
         await expect(recoverOffice(new File(["x"], "a.xlsx"), "keys")).rejects.toThrow(
             "Сервер вернул неизвестный формат документа.",
         );

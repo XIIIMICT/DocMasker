@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 import type { ProfileSnapshot } from "@/features/masking-profiles/model";
 import { canDemask } from "@/features/masking/demask-guard";
@@ -28,6 +28,14 @@ import { useFileInput } from "@/features/masking/use-file-input";
 import { useJobLifecycle } from "@/features/masking/use-job-lifecycle";
 import { useModeDrafts } from "@/features/masking/use-mode-drafts";
 import { isOfficeCapsule, recoverOffice } from "@/features/office/api";
+import {
+    cancelPdf,
+    isPdfPixelKeys,
+    pdfFile,
+    pdfStatus,
+    startPdfRecovery,
+} from "@/features/pdf/api";
+import { strongerProfile, type ProtectionProfile } from "@/features/protection/profile";
 import { validateKeysYaml } from "@/shared/api/mask";
 import { countPlaceholdersInDocx } from "@/shared/api/placeholder-count";
 import { useSyncedScroll } from "@/shared/hooks/use-synced-scroll";
@@ -42,12 +50,17 @@ import { parseKeys } from "@/shared/masking/keys-parse";
  * wiring and the two operation boundaries; the shape returned here is the
  * contract consumed by `app/masker-page.tsx`.
  */
-export function useMaskerWorkflow() {
+export function useMaskerWorkflow(
+    unlockKeys?: (file: File) => Promise<File>,
+    askPassword?: () => Promise<string>,
+    protection: ProtectionProfile = "basic",
+) {
     const { mode, inMaskMode, state, setStateByMode, update, resetResult, onModeChange } =
         useModeDrafts();
     const {
         input,
         selectedFile,
+        recoveryArchive,
         textBaseName,
         result,
         keys,
@@ -77,9 +90,17 @@ export function useMaskerWorkflow() {
     const { finish, onCancelJob } = jobs;
 
     const hasText = input.trim().length > 0;
-    const hasFile = selectedFile !== null;
+    const hasFile = selectedFile !== null || recoveryArchive !== null;
     // Exactly one input mode is active; a selected DOCX takes precedence.
     const inFileMode = hasFile;
+    const batchRecovery = useRef<AbortController | null>(null);
+    const pdfRecoveryJob = useRef<string | null>(null);
+    const [recoveryProgress, setRecoveryProgress] = useState<{
+        done: number;
+        total: number;
+        kind: "pairs" | "pdf" | "office";
+    } | null>(null);
+    useEffect(() => () => batchRecovery.current?.abort(), []);
 
     const {
         format,
@@ -108,6 +129,7 @@ export function useMaskerWorkflow() {
         onCancelJob: () => void onCancelJob(),
         update,
         resetResult,
+        ...(unlockKeys ? { unlockKeys } : {}),
     });
 
     // Demasking a DOCX: the masked placeholders live inside the file, so
@@ -152,26 +174,32 @@ export function useMaskerWorkflow() {
     // parsed once per edit and the same result feeds validation, the tooltip
     // counts and (through mask.ts) the preview highlights.
     const portablePair = useMemo(() => isOfficeCapsule(demaskKeys), [demaskKeys]);
+    const pdfPair = useMemo(() => isPdfPixelKeys(demaskKeys), [demaskKeys]);
     const parsedDemaskKeys = useMemo(
-        () => parseKeys(portablePair ? "" : demaskKeys),
-        [demaskKeys, portablePair],
+        () => parseKeys(portablePair || pdfPair ? "" : demaskKeys),
+        [demaskKeys, portablePair, pdfPair],
     );
-    const keysError = portablePair
-        ? selectedFile
-            ? null
-            : "Для восстановления пары выберите документ."
-        : demaskKeys.trim().length > 0
-          ? validateKeysYaml(parsedDemaskKeys)
-          : null;
+    const keysError =
+        portablePair || pdfPair
+            ? selectedFile && (!pdfPair || /\.pdf$/i.test(selectedFile.name))
+                ? null
+                : pdfPair
+                  ? "Для этих ключей выберите замаскированный PDF."
+                  : "Для восстановления пары выберите документ."
+            : demaskKeys.trim().length > 0
+              ? validateKeysYaml(parsedDemaskKeys)
+              : null;
     const keysInvalid = keysError !== null;
     const hasDemaskKeys = demaskKeys.trim().length > 0 && !keysInvalid;
-    const unmaskEnabled = canDemask({
-        busy,
-        hasText,
-        hasFile,
-        hasKeys: hasDemaskKeys,
-        keysError,
-    });
+    const unmaskEnabled = recoveryArchive
+        ? !busy
+        : canDemask({
+              busy,
+              hasText,
+              hasFile,
+              hasKeys: hasDemaskKeys,
+              keysError,
+          });
     // For demasking, the counts mirror masking; entries whose placeholder is
     // absent from the masked input are reported as "не применено". In file mode
     // the document text is only known to the backend, so the unused list comes
@@ -229,6 +257,7 @@ export function useMaskerWorkflow() {
         update({
             input: value,
             selectedFile: null,
+            recoveryArchive: null,
             textBaseName: value ? textBaseName : null,
             textFile: null,
         });
@@ -251,6 +280,11 @@ export function useMaskerWorkflow() {
 
     async function runMask(resolveSnapshot?: () => Promise<ProfileSnapshot>) {
         if (busy || format !== "office" || preview) return;
+        if (
+            protection === "strict" &&
+            !window.confirm("Для маскировки будет использован одноразовый обработчик. Продолжить?")
+        )
+            return;
         cancelRead();
         update({ error: null });
         if (!hasText && !hasFile) return;
@@ -278,7 +312,7 @@ export function useMaskerWorkflow() {
 
     async function handleTextMask(snapshot?: ProfileSnapshot) {
         try {
-            const response = await postMaskText(input, snapshot);
+            const response = await postMaskText(input, snapshot, protection);
             if (!response.ok) {
                 throw new Error(await readErrorDetail(response));
             }
@@ -354,6 +388,53 @@ export function useMaskerWorkflow() {
     }
 
     async function handleUnmask() {
+        if (recoveryArchive) {
+            if (busy) return;
+            const controller = new AbortController();
+            batchRecovery.current = controller;
+            cancelRead();
+            update({ error: null, busy: true });
+            setRecoveryProgress({ done: 0, total: 0, kind: "pairs" });
+            try {
+                const { recoverPairsArchive } = await import("@/features/protection/archive");
+                const blob = await recoverPairsArchive(
+                    recoveryArchive,
+                    askPassword ??
+                        (() => Promise.reject(new Error("Для открытия комплекта нужен пароль."))),
+                    controller.signal,
+                    (done, total) => {
+                        if (!controller.signal.aborted)
+                            setRecoveryProgress({ done, total, kind: "pairs" });
+                    },
+                    protection,
+                    (id) => {
+                        pdfRecoveryJob.current = id;
+                    },
+                );
+                if (!controller.signal.aborted)
+                    update({
+                        restoredFile: { blob, name: "оригиналы.zip" },
+                        restoredFileStale: false,
+                        demaskUnused: null,
+                    });
+            } catch (requestError) {
+                if (
+                    !(requestError instanceof DOMException && requestError.name === "AbortError") &&
+                    !controller.signal.aborted
+                )
+                    update({
+                        restoredFile: null,
+                        error: operationError(requestError, "Не удалось восстановить комплект."),
+                    });
+            } finally {
+                if (batchRecovery.current === controller) {
+                    batchRecovery.current = null;
+                    setRecoveryProgress(null);
+                    finish();
+                }
+            }
+            return;
+        }
         // Revalidate at the operation boundary: a visual `isDisabled` state is
         // not a guard against Enter/Space or a direct handler invocation.
         if (
@@ -372,17 +453,135 @@ export function useMaskerWorkflow() {
         }
         const dataFile = selectedFile;
         if (inFileMode && !dataFile) return;
+        if (portablePair && dataFile) {
+            if (
+                protection === "strict" &&
+                !window.confirm(
+                    "Для восстановления будет использован одноразовый обработчик. Продолжить?",
+                )
+            )
+                return;
+            const controller = new AbortController();
+            batchRecovery.current = controller;
+            cancelRead();
+            update({ error: null, busy: true });
+            setRecoveryProgress({ done: 0, total: 100, kind: "office" });
+            try {
+                const restoredOffice = await recoverOffice(
+                    dataFile,
+                    demaskKeys,
+                    controller.signal,
+                    protection,
+                    (id) => {
+                        pdfRecoveryJob.current = id;
+                    },
+                    (done) => {
+                        if (!controller.signal.aborted)
+                            setRecoveryProgress({ done, total: 100, kind: "office" });
+                    },
+                );
+                if (!controller.signal.aborted)
+                    update({
+                        restoredFile: restoredOffice,
+                        restoredFileStale: false,
+                        demaskUnused: null,
+                    });
+            } catch (requestError) {
+                if (!controller.signal.aborted)
+                    update({
+                        restoredFile: null,
+                        error: operationError(requestError, "Не удалось восстановить пару."),
+                    });
+            } finally {
+                if (batchRecovery.current === controller) {
+                    batchRecovery.current = null;
+                    pdfRecoveryJob.current = null;
+                    setRecoveryProgress(null);
+                    finish();
+                }
+            }
+            return;
+        }
+        if (pdfPair && dataFile) {
+            if (
+                protection === "strict" &&
+                !window.confirm(
+                    "Для восстановления будет использован одноразовый обработчик. Продолжить?",
+                )
+            )
+                return;
+            const controller = new AbortController();
+            batchRecovery.current = controller;
+            cancelRead();
+            update({ error: null, busy: true });
+            setRecoveryProgress({ done: 0, total: 100, kind: "pdf" });
+            try {
+                const accepted = await startPdfRecovery(
+                    dataFile,
+                    demaskKeys,
+                    controller.signal,
+                    protection,
+                );
+                pdfRecoveryJob.current = accepted.job_id;
+                while (!controller.signal.aborted) {
+                    const status = await pdfStatus(accepted.job_id, controller.signal);
+                    setRecoveryProgress({ done: status.progress, total: 100, kind: "pdf" });
+                    if (status.status === "succeeded") {
+                        const blob = await pdfFile(
+                            accepted.job_id,
+                            "restored.pdf",
+                            controller.signal,
+                        );
+                        if (!controller.signal.aborted)
+                            update({
+                                restoredFile: { blob, name: "восстановленный.pdf" },
+                                restoredFileStale: false,
+                                demaskUnused: null,
+                            });
+                        break;
+                    }
+                    if (["failed", "cancelled", "expired"].includes(status.status))
+                        throw new Error(status.error_detail ?? "Не удалось восстановить PDF.");
+                    await new Promise<void>((resolve, reject) => {
+                        const timer = setTimeout(() => {
+                            controller.signal.removeEventListener("abort", abort);
+                            resolve();
+                        }, 800);
+                        function abort() {
+                            clearTimeout(timer);
+                            reject(new DOMException("Отменено", "AbortError"));
+                        }
+                        controller.signal.addEventListener("abort", abort, { once: true });
+                    });
+                }
+            } catch (requestError) {
+                if (!controller.signal.aborted)
+                    update({
+                        restoredFile: null,
+                        error: operationError(requestError, "Не удалось восстановить PDF."),
+                    });
+            } finally {
+                if (batchRecovery.current === controller) {
+                    batchRecovery.current = null;
+                    pdfRecoveryJob.current = null;
+                    setRecoveryProgress(null);
+                    finish();
+                }
+            }
+            return;
+        }
+        if (
+            !inFileMode &&
+            protection === "strict" &&
+            !window.confirm(
+                "Для восстановления будет использован одноразовый обработчик. Продолжить?",
+            )
+        )
+            return;
         cancelRead();
         update({ error: null, busy: true });
         try {
-            if (inFileMode && dataFile && portablePair) {
-                const restoredOffice = await recoverOffice(dataFile, demaskKeys);
-                update({
-                    restoredFile: restoredOffice,
-                    restoredFileStale: false,
-                    demaskUnused: null,
-                });
-            } else if (inFileMode && dataFile) {
+            if (inFileMode && dataFile) {
                 const response = await postUnmaskFile(dataFile, demaskKeys);
                 if (!response.ok) {
                     throw new Error(await readErrorDetail(response));
@@ -395,7 +594,7 @@ export function useMaskerWorkflow() {
                     demaskUnused: bundle.manifest.statistics.unused_keys ?? [],
                 });
             } else {
-                const response = await postUnmaskText(input, demaskKeys);
+                const response = await postUnmaskText(input, demaskKeys, protection);
                 if (!response.ok) {
                     throw new Error(await readErrorDetail(response));
                 }
@@ -430,7 +629,8 @@ export function useMaskerWorkflow() {
     }
 
     function downloadKeys() {
-        if (!canDownloadKeys) return;
+        if (!canDownloadKeys || strongerProfile(protection, state.resultProtection) !== "basic")
+            return;
         saveKeys(keys, maskedFile, textBaseName);
     }
 
@@ -440,6 +640,19 @@ export function useMaskerWorkflow() {
         onModeChange,
         input,
         selectedFile,
+        recoveryArchive,
+        recoveryProgress,
+        resultProtection: state.resultProtection,
+        cancelBatchRecovery: async () => {
+            const controller = batchRecovery.current;
+            if (!controller) return;
+            try {
+                if (pdfRecoveryJob.current) await cancelPdf(pdfRecoveryJob.current);
+                controller.abort();
+            } catch (cause) {
+                update({ error: operationError(cause, "Не удалось отменить восстановление.") });
+            }
+        },
         inFileMode,
         busy,
         activeJob,

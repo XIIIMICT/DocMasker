@@ -47,6 +47,9 @@ export function textMaskResult(input: string, response: MaskResponse, isTxt: boo
     if (isTxt && !textReview)
         throw new Error("Не удалось сверить замены с исходным TXT. Скачивание недоступно.");
     return {
+        resultProtection:
+            (response as MaskResponse & { processing_profile?: "basic" | "enhanced" | "strict" })
+                .processing_profile ?? "basic",
         result: response.text,
         keys: response.keys,
         stats: statsFromAggregate(response.stats),

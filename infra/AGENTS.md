@@ -8,13 +8,16 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
 
 - `compose.yaml` (name `docmasker`) has profiles `prod` and `dev` for the
   **application only**: `back`, `worker`, `front` / `back-dev`, `worker-dev`,
-  `front-dev` plus `office-runner` (dev built with `develop.watch` syncing
+  `front-dev` plus `office-runner` and `pdf-basic` (dev built with `develop.watch` syncing
   API and front source; restart `just dev` to rebuild the worker).
-- The RTF runner has no network or application secrets and receives only its
-  dedicated `office-work` socket volume. Keep its non-root UID, read-only root,
-  resource limits, peer checks and mandatory Landlock ABI 6 / seccomp boundary.
-  Readiness performs a conversion probe and fails closed if isolation or the
-  converter is unavailable.
+- Office and PDF runners have no network, application secrets or jobs volume,
+  and communicate through dedicated socket volumes. Preserve their non-root
+  UID, read-only root, limits, peer checks and mandatory Landlock ABI 6 /
+  seccomp boundary. Probes verify actual handler versions. `just enhanced-stand`
+  starts the separate elevated lane; `just strict-office` / `just strict-pdf`
+  use the host-controlled one-shot starter. The `strict-office-service` and
+  `strict-pdf-service` recipes run a trusted host supervisor that serializes
+  starts and stops on a failed handler. Never silently fall back to basic.
 - PostgreSQL and Valkey are **not** part of those profiles and are not pulled
   in by `depends_on`. They live in `infra/compose.db.yaml` (included from
   `compose.yaml`) and are started explicitly with `just db-stand` — the same
@@ -24,7 +27,7 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
 - `just dev` / `just prod` therefore require a running stand:
   `just db-stand` then `just seed` (starts local Keycloak, seeds the
   `SUPPORT_MAIL` test login and applies Alembic to head, currently
-  `0006_office_reservation`, and verifies the owner/workflow/profile schema contract) before starting the
+  `0008_pdf_drafts`, and verifies the owner/workflow/profile schema contract) before starting the
   app. `just migrate` applies migrations without seeding (legacy host path);
   `just revision "msg"` creates an Alembic revision. Deployment migrations use
   `just migrate-docker`, which rebuilds `docmasker-back:latest` from the current
@@ -58,7 +61,7 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   Keep the redirect URI, `AUTH_APP_ORIGIN`, public issuer and callback host in
   sync. Do not copy production issuers or credentials into the example realm.
   See `docs/KEYCLOAK.md`.
-- Three private volumes: `office-work` holds only the isolated runner socket;
+- Private socket volumes hold only the corresponding isolated runner sockets;
   `postgres-data` (`dm-postgres-data`, PGDATA
   `/var/lib/postgresql/19/docker` on PostgreSQL 19) holds the authoritative job
   state and **must be backed up**; a 19 image must never be pointed at an 18
@@ -98,10 +101,11 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
 - PostgreSQL host/port are split exactly like ReportCollector: `.env` keeps
   `POSTGRES_HOST=localhost` + `POSTGRES_PORT=15433` for **host-side** scripts
   (`just seed`, migrations, local backend), while compose overrides
-  `DATABASE_URL` with `POSTGRES_HOST_DOCKER` (default `postgres`, the compose
-  service name) via the shared `x-db-env` anchor — also mounted into both
-  worker variants. `DATABASE_URL` is optional (CI sets it). Never rewrite
-  docker host values in `.env` just to seed. `POSTGRES_USER/PASSWORD/DB`,
+  the host with `POSTGRES_HOST_DOCKER` (default `postgres`, the compose service
+  name). App containers receive only the restricted runtime role; the owner is
+  used for local provisioning and migrations use the separate migrator role
+  and optional `MIGRATOR_DATABASE_URL`. Never rewrite docker host values in
+  `.env` just to seed. `POSTGRES_USER/PASSWORD/DB`,
   `DB_POOL_SIZE`,
   `DB_MAX_OVERFLOW`, `DB_CONNECT_TIMEOUT_SECONDS`, `VALKEY_URL`,
   `VALKEY_PASSWORD` (Valkey runs with `--requirepass`; prod `back`/`worker`
@@ -189,7 +193,7 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
 - `.github/workflows/nightly.yaml` adds a `seed_smoke` job: pinned `just`,
   `just seed-docker` twice with explicit `ALLOW_SEED=1` / `ALLOW_LOCAL_DB=1`
   and `just seed-docker-current` to assert
-  `0006_office_reservation` + the owner/workflow/profile schema contract, and `DROP SCHEMA ...
+  `0008_pdf_drafts` + the owner/workflow/profile schema contract, and `DROP SCHEMA ...
   CASCADE` cleanup on a throwaway schema. It is not part of `CI required`.
 - Branch protection / required check `CI required` is configured in **GitHub
   repository settings** — the repo cannot enable it; keep the checklist in

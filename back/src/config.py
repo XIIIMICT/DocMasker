@@ -1,6 +1,7 @@
 """Application settings loaded from the environment / root .env."""
 
 from functools import lru_cache
+from typing import Literal
 from urllib.parse import urlsplit
 
 from pydantic import Field, field_validator, model_validator
@@ -39,6 +40,11 @@ class Settings(BaseSettings):
     postgres_db: str = Field(default="dm", validation_alias="POSTGRES_DB")
     postgres_host: str = Field(default="localhost", validation_alias="POSTGRES_HOST")
     postgres_port: int = Field(default=15433, validation_alias="POSTGRES_PORT")
+    postgres_runtime_user: str = Field(default="docmasker_runtime", validation_alias="POSTGRES_RUNTIME_USER")
+    postgres_runtime_password: str = Field(default="", validation_alias="POSTGRES_RUNTIME_PASSWORD")
+    postgres_migrator_user: str = Field(default="docmasker_migrator", validation_alias="POSTGRES_MIGRATOR_USER")
+    postgres_migrator_password: str = Field(default="", validation_alias="POSTGRES_MIGRATOR_PASSWORD")
+    migrator_database_url: str = Field(default="", validation_alias="MIGRATOR_DATABASE_URL")
     db_pool_size: int = Field(default=5, validation_alias="DB_POOL_SIZE")
     db_max_overflow: int = Field(default=5, validation_alias="DB_MAX_OVERFLOW")
     db_connect_timeout_seconds: float = Field(default=5.0, validation_alias="DB_CONNECT_TIMEOUT_SECONDS")
@@ -47,6 +53,12 @@ class Settings(BaseSettings):
     auth_identity_ttl_seconds: int = Field(default=60, validation_alias="AUTH_IDENTITY_TTL_SECONDS")
     #: Private artifact spool (shared volume, single-host boundary).
     office_runner_socket: str = Field(default="", validation_alias="OFFICE_RUNNER_SOCKET")
+    basic_pdf_socket: str = Field(default="", validation_alias="BASIC_PDF_SOCKET")
+    basic_office_socket: str = Field(default="", validation_alias="BASIC_OFFICE_SOCKET")
+    enhanced_pdf_socket: str = Field(default="", validation_alias="ENHANCED_PDF_SOCKET")
+    strict_pdf_socket: str = Field(default="", validation_alias="STRICT_PDF_SOCKET")
+    enhanced_office_socket: str = Field(default="", validation_alias="ENHANCED_OFFICE_SOCKET")
+    strict_office_socket: str = Field(default="", validation_alias="STRICT_OFFICE_SOCKET")
     jobs_dir: str = Field(default="/app/jobs", validation_alias="JOBS_DIR")
     #: Free-space floor for job admission and worker startup. Default 1 GiB;
     #: operators on smaller volumes may lower it explicitly.
@@ -81,6 +93,7 @@ class Settings(BaseSettings):
     #: Dedicated, non-blocking Prometheus listener in the worker process.
     worker_metrics_port: int = Field(default=8002, validation_alias="WORKER_METRICS_PORT")
     worker_metrics_host: str = Field(default="0.0.0.0", validation_alias="WORKER_METRICS_HOST")  # noqa: S104
+    worker_lane: Literal["shared", "enhanced"] = Field(default="shared", validation_alias="WORKER_LANE")
     #: Inputs at or below these thresholds stay synchronous (baseline-anchored).
     sync_max_text_chars: int = Field(default=20_000, validation_alias="SYNC_MAX_TEXT_CHARS")
     sync_max_docx_bytes: int = Field(default=1024 * 1024, validation_alias="SYNC_MAX_DOCX_BYTES")
@@ -107,6 +120,11 @@ class Settings(BaseSettings):
     jobs_lease_seconds: float = Field(default=30.0, validation_alias="JOBS_LEASE_SECONDS")
     jobs_poll_seconds: float = Field(default=1.0, validation_alias="JOBS_POLL_SECONDS")
     jobs_ttl_seconds: float = Field(default=3600.0, validation_alias="JOBS_TTL_SECONDS")
+
+    @field_validator("database_url", mode="before")
+    @classmethod
+    def _empty_database_url(cls, value: object) -> object:
+        return None if value == "" else value
 
     @field_validator("auth_app_origin", mode="after")
     @classmethod

@@ -13,6 +13,14 @@
  * ---------------------------------------------------------------
  */
 
+/** Accepted */
+export interface Accepted {
+    /** Job Id */
+    job_id: string;
+    /** Status Url */
+    status_url: string;
+}
+
 /**
  * ApiErrorResponse
  * The one error envelope documented in OpenAPI; never carries submitted data.
@@ -61,6 +69,11 @@ export interface BatchItem {
 export interface BodyCreateBatchApiOfficeBatchesPost {
     /** File */
     file: File | Blob;
+    /**
+     * Processing Profile
+     * @default "basic"
+     */
+    processing_profile?: "basic" | "enhanced" | "strict";
     /** Profile Snapshot */
     profile_snapshot: string;
 }
@@ -69,8 +82,33 @@ export interface BodyCreateBatchApiOfficeBatchesPost {
 export interface BodyCreateDocumentApiOfficeDocumentsPost {
     /** File */
     file: File | Blob;
+    /** Pdf Handoff */
+    pdf_handoff?: string | null;
+    /**
+     * Processing Profile
+     * @default "basic"
+     */
+    processing_profile?: "basic" | "enhanced" | "strict";
     /** Profile Snapshot */
     profile_snapshot: string;
+}
+
+/** Body_create_review_api_pdf_reviews_post */
+export interface BodyCreateReviewApiPdfReviewsPost {
+    /** File */
+    file: File | Blob;
+    /**
+     * Mode
+     * @default "mask"
+     */
+    mode?: "mask" | "convert";
+    /**
+     * Processing Profile
+     * @default "basic"
+     */
+    processing_profile?: "basic" | "enhanced" | "strict";
+    /** Profile Snapshot */
+    profile_snapshot?: string | null;
 }
 
 /** Body_mask_file_endpoint_api_mask_file_post */
@@ -93,6 +131,24 @@ export interface BodyRecoverApiOfficeRecoverPost {
     file: File | Blob;
     /** Keys */
     keys: File | Blob;
+    /**
+     * Processing Profile
+     * @default "basic"
+     */
+    processing_profile?: "basic" | "enhanced" | "strict";
+}
+
+/** Body_recover_pdf_api_pdf_recover_post */
+export interface BodyRecoverPdfApiPdfRecoverPost {
+    /** File */
+    file: File | Blob;
+    /** Keys */
+    keys: File | Blob;
+    /**
+     * Processing Profile
+     * @default "basic"
+     */
+    processing_profile?: "basic" | "enhanced" | "strict";
 }
 
 /** Body_submit_job_api_jobs_post */
@@ -179,6 +235,25 @@ export interface DecisionRequest {
      * Revision
      * @min 1
      */
+    revision: number;
+}
+
+/** DraftRequest */
+export interface DraftRequest {
+    /** Draft */
+    draft: Record<string, any>;
+    /**
+     * Revision
+     * @min 0
+     */
+    revision: number;
+}
+
+/** DraftStatus */
+export interface DraftStatus {
+    /** Draft */
+    draft: Record<string, any> | null;
+    /** Revision */
     revision: number;
 }
 
@@ -296,6 +371,11 @@ export interface LabelsResponse {
  * Incoming text to mask.
  */
 export interface MaskRequest {
+    /**
+     * Processing Profile
+     * @default "basic"
+     */
+    processing_profile?: "basic" | "enhanced" | "strict";
     /** Validated category selection for text or TXT. */
     profile_snapshot?: ProfileSnapshot | null;
     /**
@@ -320,6 +400,11 @@ export interface MaskResponse {
      * Demasking keys as YAML (empty when nothing was masked).
      */
     keys: string;
+    /**
+     * Processing Profile
+     * @default "basic"
+     */
+    processing_profile?: "basic" | "enhanced" | "strict";
     /** Explicit selection for this analysis, including after a job is resumed. */
     profile_snapshot?: ProfileSnapshot | null;
     /** Aggregate counts per label — the client never receives raw entity values. */
@@ -362,6 +447,53 @@ export interface NotReadyResponse {
     reason: string;
     /** Status */
     status: "not_ready";
+}
+
+/** PdfAction */
+export interface PdfAction {
+    /** Action */
+    action:
+        | "mask_export"
+        | "mask_rotate"
+        | "convert_docx"
+        | "convert_xlsx"
+        | "convert_rotate"
+        | "convert_spelling"
+        | "convert_reocr";
+    /** Draft Revision */
+    draft_revision?: number | null;
+    /** Request */
+    request?: Record<string, any>;
+    /**
+     * Reversible
+     * @default false
+     */
+    reversible?: boolean;
+}
+
+/** PdfStatus */
+export interface PdfStatus {
+    /** Error Code */
+    error_code: string | null;
+    /** Error Detail */
+    error_detail: string | null;
+    /** Job Id */
+    job_id: string;
+    /** Kind */
+    kind: string;
+    /** Phase */
+    phase: string;
+    /**
+     * Processing Profile
+     * @default "basic"
+     */
+    processing_profile?: "basic" | "enhanced" | "strict";
+    /** Progress */
+    progress: number;
+    /** Review */
+    review?: Record<string, any> | null;
+    /** Status */
+    status: string;
 }
 
 /** ProfileSnapshot */
@@ -423,6 +555,11 @@ export interface QueueItem {
     name: string | null;
     /** Phase */
     phase: string | null;
+    /**
+     * Processing Profile
+     * @default "basic"
+     */
+    processing_profile?: "basic" | "enhanced" | "strict";
     /** Progress */
     progress: number;
     /** Retryable */
@@ -430,7 +567,7 @@ export interface QueueItem {
     /** State */
     state: string;
     /** Type */
-    type: "office" | "job";
+    type: "office" | "job" | "pdf";
 }
 
 /** QueuePage */
@@ -457,6 +594,14 @@ export interface ReadyResponse {
     status: "ready";
 }
 
+/** RestoreAccepted */
+export interface RestoreAccepted {
+    /** Job Id */
+    job_id: string;
+    /** Status Url */
+    status_url: string;
+}
+
 /** ReviewState */
 export interface ReviewState {
     /** Decisions */
@@ -473,6 +618,8 @@ export interface ReviewState {
     kind: "docx" | "rtf" | "xlsx" | "xlsm";
     /** Processing */
     processing: Record<string, any> | null;
+    /** Processing Profile */
+    processing_profile: "basic" | "enhanced" | "strict";
     /** Profile Snapshot */
     profile_snapshot: Record<string, any>;
     /** Review */
@@ -527,6 +674,11 @@ export interface UnmaskRequest {
      * @minLength 1
      */
     keys: string;
+    /**
+     * Processing Profile
+     * @default "basic"
+     */
+    processing_profile?: "basic" | "enhanced" | "strict";
     /**
      * Text
      * Masked text to restore.

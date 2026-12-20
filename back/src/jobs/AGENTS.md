@@ -31,9 +31,19 @@ no runtime behaviour lives there.
 - PostgreSQL only (ADR-0003 supersedes ADR-0002's SQLite decision): `repository/` uses SQLAlchemy 2 sync + psycopg 3 and Alembic `0001_jobs`. **No SQLite fallback**, no `create_all()`. Integration tests need a real `TEST_DATABASE_URL`; without it the job tests skip.
 - One shared `MetaData` (`schema.py`) backs the migration and the repository, so they cannot drift. The `jobs` table stores the owner's pseudonymous OIDC subject, opaque artifact ids and a safe `error_code` — no document text, keys, entity values, filenames or raw exception text in rows, logs or metrics.
 - `owner_sub` is the stable OIDC owner for new user jobs. It stays nullable only for legacy rows created before `0004_job_ownership`; never backfill those rows to the first user. API reads and cancellation must pass `owner_sub` so another subject and an absent/ownerless id both produce `JobNotFoundError`. Cache fingerprints and active-job dedupe include the owner scope; don't re-enable cross-user result sharing without a reviewed isolation proof.
-- Mask jobs store only the validated `masking_snapshot` in `processing_policy`. Its ID participates in admission deduplication and cache identity. Revalidate it before worker cache access and fail closed on stale or malformed policy. Text `result.json` includes the explicit selection so reload can reproduce manual choices. Keep profile names, descriptions and job policy out of status responses.
-- `processing_lane` is `shared` by default; `processing_policy` contains only the bounded profile policy. The database reserves kinds for upcoming review and conversion workers, but the generic submit route exposes only kinds with implemented handlers. Keep Office review/batch ownership and artifact rules in `back/src/office/AGENTS.md`.
-- `personal_queue.py` exposes an owner-scoped page across Office sessions and generic jobs. Only an authenticated owner can see a sanitized filename from private artifacts; never put it in SQL or logs. Terminal generic deletion revokes the row first and lets worker GC remove the artifacts. Bulk cleanup revokes a repeatable-read snapshot, cancels running work and reports pending file cleanup; it must not affect later work. Internal workflow jobs are never listed as generic results.
+- `processing_policy` holds only a validated category snapshot, protection
+  profile and bounded workflow identifiers. Revalidate policy before execution;
+  deduplication binds owner, input and policy. Personal-result cache is disabled
+  until isolation is verified. Status may report the safe protection profile.
+- `processing_lane` is `shared` by default; enhanced jobs use their dedicated
+  worker lane. The generic result route exposes only its explicitly allowed
+  kinds, not Office/PDF intermediate archives.
+- `personal_queue.py` joins owner-scoped Office sessions, generic jobs and PDF
+  workflows. Names come only from private artifacts. Terminal deletion revokes
+  the row and its PDF descendants; bulk cleanup revokes a repeatable-read
+  snapshot, requests cancellation and reports pending cleanup without touching
+  later work. Failed PDF and Office recovery inputs are retained only until
+  owner deletion or TTL for explicit retry; partial attempts are removed.
 - State machine: `staging → queued → running → succeeded | failed | cancelled | expired`, plus `cancelling` for in-flight cancellation. `ALLOWED_TRANSITIONS` is enforced centrally in the repository; the DB CHECK only guards the status vocabulary. Terminal states may only go to `expired` (GC); nothing leaves `expired`.
 
 ## Enqueue & claim

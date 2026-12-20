@@ -4,7 +4,7 @@
 # the one-off container always uses the newest available source. There is no
 # image version parameter and no `image:` override here.
 #
-# Only `extra_hosts` is overridden; env_file, environment, networks and volumes
+# Environment and `extra_hosts` are overridden; env_file, networks and volumes
 # are INHERITED from the base `back` service. Measured by `docker compose config`:
 # the one-off container does see `jobs-data:/app/jobs` and the read-only
 # exceptions bind. Seeding/migrating never reads or writes that spool — do not
@@ -14,9 +14,15 @@
 #   docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
 #     build back
 #   docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-#     run --rm --no-deps -T -e DATABASE_URL back alembic upgrade head
+#     run --rm --no-deps -T back python -m src.scripts.migrate_database
 services:
   back:
+    environment:
+      DATABASE_URL: ${MIGRATOR_DATABASE_URL:-}
+      POSTGRES_USER: ${POSTGRES_MIGRATOR_USER:-docmasker_migrator}
+      POSTGRES_PASSWORD: ${POSTGRES_MIGRATOR_PASSWORD:?}
+      POSTGRES_MIGRATOR_PASSWORD: ${POSTGRES_MIGRATOR_PASSWORD:?}
+      MIGRATOR_DATABASE_URL: ${MIGRATOR_DATABASE_URL:-}
     # Escape hatch for an external DB published on the Docker host (including
     # the disposable CI Postgres service). Harmless when the target is the
     # compose `postgres` service or a production network address.

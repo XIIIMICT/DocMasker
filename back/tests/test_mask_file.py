@@ -352,8 +352,8 @@ async def test_mask_file_plain_docx_is_complete() -> None:
     assert manifest["coverage"]["rejected_parts"] == []
 
 
-async def test_sync_cache_hit_marks_manifest_for_this_request(monkeypatch: pytest.MonkeyPatch) -> None:
-    """P2.13: a cached ZIP is immutable; the served copy reports the hit."""
+async def test_sync_personal_result_ignores_shared_cache(monkeypatch: pytest.MonkeyPatch) -> None:
+    """An authenticated document is recomputed without reading the shared cache."""
     from src.masking import router
     from src.masking.archives import mask_archive
 
@@ -387,6 +387,6 @@ async def test_sync_cache_hit_marks_manifest_for_this_request(monkeypatch: pytes
     assert response.status_code == 200
     with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
         manifest = json.loads(archive.read("manifest.json"))
-    assert manifest["cache"]["hit"] is True
+    assert manifest["cache"]["hit"] is False
     with zipfile.ZipFile(io.BytesIO(cached_archive)) as archive:
         assert json.loads(archive.read("manifest.json"))["cache"]["hit"] is False

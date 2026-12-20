@@ -56,7 +56,7 @@ def _schema_from_query(query: str) -> str:
 
 
 def target_from_url(url: str) -> MigrationTarget:
-    """Parse an explicit DATABASE_URL without ever echoing its credentials."""
+    """Parse an explicit migrator URL without ever echoing its credentials."""
     parts = urlsplit(url.strip())
     if parts.scheme not in {"postgresql", "postgresql+psycopg"}:
         msg = "DATABASE_URL must be a PostgreSQL URL"
@@ -73,7 +73,7 @@ def target_from_url(url: str) -> MigrationTarget:
     if not database:
         msg = "DATABASE_URL must include a database name"
         raise ValueError(msg)
-    return MigrationTarget(parts.hostname, port, database, _schema_from_query(parts.query), "DATABASE_URL (-e)")
+    return MigrationTarget(parts.hostname, port, database, _schema_from_query(parts.query), "MIGRATOR_DATABASE_URL")
 
 
 def target_from_compose(env: Mapping[str, str]) -> MigrationTarget:
@@ -82,7 +82,7 @@ def target_from_compose(env: Mapping[str, str]) -> MigrationTarget:
     if not database:
         msg = "POSTGRES_DB is required to resolve the compose database target"
         raise ValueError(msg)
-    for name in ("POSTGRES_USER", "POSTGRES_PASSWORD"):
+    for name in ("POSTGRES_MIGRATOR_USER", "POSTGRES_MIGRATOR_PASSWORD"):
         if not env.get(name):
             msg = f"{name} is required by the compose x-db-env anchor"
             raise ValueError(msg)
@@ -96,8 +96,8 @@ def target_from_compose(env: Mapping[str, str]) -> MigrationTarget:
 
 
 def resolve_target(env: Mapping[str, str]) -> MigrationTarget:
-    """Resolve the target: an explicit URL wins, as in env.py and `compose run -e`."""
-    explicit = env.get("DATABASE_URL")
+    """Resolve the target: the explicit migrator URL wins over Compose defaults."""
+    explicit = env.get("MIGRATOR_DATABASE_URL")
     return target_from_url(explicit) if explicit else target_from_compose(env)
 
 

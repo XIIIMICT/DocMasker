@@ -10,10 +10,13 @@ from src.scripts.check_migration_target import main, resolve_target
 
 _ENVVARS = (
     "DATABASE_URL",
+    "MIGRATOR_DATABASE_URL",
     "POSTGRES_HOST_DOCKER",
     "POSTGRES_DB",
     "POSTGRES_USER",
     "POSTGRES_PASSWORD",
+    "POSTGRES_MIGRATOR_USER",
+    "POSTGRES_MIGRATOR_PASSWORD",
     "ALLOW_LOCAL_DB",
 )
 
@@ -30,6 +33,8 @@ def _compose_env(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("POSTGRES_DB", "docmasker")
     monkeypatch.setenv("POSTGRES_USER", "dm")
     monkeypatch.setenv("POSTGRES_PASSWORD", "super-secret-value")
+    monkeypatch.setenv("POSTGRES_MIGRATOR_USER", "docmasker_migrator")
+    monkeypatch.setenv("POSTGRES_MIGRATOR_PASSWORD", "synthetic-migrator-password")
 
 
 def test_local_compose_target_is_refused_without_confirmation(
@@ -63,7 +68,7 @@ def test_external_url_reports_schema_and_never_prints_password(
     clean_env: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
     clean_env.setenv(
-        "DATABASE_URL",
+        "MIGRATOR_DATABASE_URL",
         "postgresql+psycopg://dm:super-secret-value@db.example.org:6432/docmasker"
         "?options=-csearch_path%3Ddm_migration_smoke",
     )
@@ -73,13 +78,13 @@ def test_external_url_reports_schema_and_never_prints_password(
     assert "target port     : 6432" in out
     assert "target database : docmasker" in out
     assert "target schema   : dm_migration_smoke" in out
-    assert "DATABASE_URL (-e)" in out
+    assert "MIGRATOR_DATABASE_URL" in out
     assert "super-secret-value" not in out + err
     assert err == ""
 
 
 def test_explicit_schema_query_param_is_supported(clean_env: pytest.MonkeyPatch) -> None:
-    clean_env.setenv("DATABASE_URL", "postgresql://dm:pw@db.example.org/dm?schema=scratch")
+    clean_env.setenv("MIGRATOR_DATABASE_URL", "postgresql://dm:pw@db.example.org/dm?schema=scratch")
     target = resolve_target(dict(os.environ))
     assert target.schema == "scratch"
     assert target.port == 5432
@@ -87,7 +92,7 @@ def test_explicit_schema_query_param_is_supported(clean_env: pytest.MonkeyPatch)
 
 def test_local_url_is_refused_even_when_compose_values_are_present(clean_env: pytest.MonkeyPatch) -> None:
     _compose_env(clean_env)
-    clean_env.setenv("DATABASE_URL", "postgresql://dm:super-secret-value@127.0.0.1:15433/docmasker")
+    clean_env.setenv("MIGRATOR_DATABASE_URL", "postgresql://dm:super-secret-value@127.0.0.1:15433/docmasker")
     clean_env.setenv("POSTGRES_HOST_DOCKER", "external.example.org")
     assert main() == 1
     target = resolve_target(dict(os.environ))
@@ -98,7 +103,7 @@ def test_local_url_is_refused_even_when_compose_values_are_present(clean_env: py
 def test_invalid_url_port_fails_without_echoing_the_url(
     clean_env: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    clean_env.setenv("DATABASE_URL", "postgresql://dm:super-secret-value@db.example.org:notaport/dm")
+    clean_env.setenv("MIGRATOR_DATABASE_URL", "postgresql://dm:super-secret-value@db.example.org:notaport/dm")
     assert main() == 1
     out, err = capsys.readouterr()
     assert "invalid port" in err

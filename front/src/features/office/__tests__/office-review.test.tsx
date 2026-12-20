@@ -86,6 +86,7 @@ function document(overrides: Partial<OfficeDocument> = {}): OfficeDocument {
         error_code: null,
         error_detail: null,
         processing: null,
+        processing_profile: "basic",
         profile_snapshot: snapshot,
         ...overrides,
     };

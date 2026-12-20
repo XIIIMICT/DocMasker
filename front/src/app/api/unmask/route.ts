@@ -14,10 +14,17 @@ export async function POST(request: Request) {
     const payload = (await request.json().catch(() => null)) as {
         text?: unknown;
         keys?: unknown;
+        processing_profile?: unknown;
     } | null;
     if (!payload || typeof payload.text !== "string" || typeof payload.keys !== "string") {
         return proxyError(422, "validation_error", "Нужны поля «text» и «keys».");
     }
 
-    return proxyUnmaskRequest(payload.text, payload.keys, request.signal, request);
+    return proxyUnmaskRequest(
+        payload.text,
+        payload.keys,
+        request.signal,
+        request,
+        payload.processing_profile,
+    );
 }

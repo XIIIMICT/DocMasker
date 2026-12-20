@@ -34,6 +34,8 @@ export function MaskResultPane({
     canDownloadKeys,
     onDownloadResult,
     onDownloadKeys,
+    onDownloadProtectedKeys,
+    allowPlainKeys = true,
 }: {
     needsTextReview?: boolean;
     reviewedWithoutMasks?: boolean;
@@ -53,6 +55,8 @@ export function MaskResultPane({
     canDownloadKeys: boolean;
     onDownloadResult: () => void;
     onDownloadKeys: () => void;
+    onDownloadProtectedKeys?: () => void;
+    allowPlainKeys?: boolean;
 }) {
     return (
         <>
@@ -139,16 +143,27 @@ export function MaskResultPane({
                     >
                         Скачать результат маскировки
                     </Button>
+                    {allowPlainKeys ? (
+                        <Button
+                            variant="tertiary"
+                            onPress={onDownloadKeys}
+                            fullWidth
+                            {...disabledProps(!canDownloadKeys)}
+                            {...(error !== null ? { "aria-describedby": MASK_ERROR_ID } : {})}
+                        >
+                            Скачать ключи демаскировки
+                        </Button>
+                    ) : null}
+                </ButtonGroup>
+                {onDownloadProtectedKeys ? (
                     <Button
                         variant="tertiary"
-                        onPress={onDownloadKeys}
-                        fullWidth
+                        onPress={onDownloadProtectedKeys}
                         {...disabledProps(!canDownloadKeys)}
-                        {...(error !== null ? { "aria-describedby": MASK_ERROR_ID } : {})}
                     >
-                        Скачать ключи демаскировки
+                        Скачать ключи с паролем
                     </Button>
-                </ButtonGroup>
+                ) : null}
             </div>
         </>
     );
@@ -301,7 +316,9 @@ export function UnmaskResultPane({
                     />
                 ) : (
                     <p>
-                        Оригинал готов к скачиванию.
+                        {restoredFile.name.toLowerCase().endsWith(".zip")
+                            ? "Архив оригиналов готов к скачиванию. Восстановленные XLSM могут содержать макросы."
+                            : "Оригинал готов к скачиванию."}
                         {restoredFile.name.toLowerCase().endsWith(".xlsm")
                             ? " Восстановленный файл может содержать макросы."
                             : ""}

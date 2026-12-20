@@ -1,0 +1,114 @@
+.pdf-workspace {
+    display: flex;
+    flex: 1;
+    min-height: 0;
+    flex-direction: column;
+    gap: 1rem;
+    overflow: auto;
+}
+.pdf-workspace__header,
+.pdf-workspace__toolbar,
+.pdf-workspace__actions,
+.pdf-workspace__footer {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+}
+.pdf-workspace__header h1 {
+    font-size: 1.3rem;
+    font-weight: 700;
+}
+.pdf-workspace__header p,
+.pdf-workspace__pane > p {
+    color: var(--muted);
+}
+.pdf-workspace__grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    min-height: 0;
+    flex: 1;
+    gap: 1rem;
+}
+.pdf-workspace__pane {
+    min-width: 0;
+    overflow: auto;
+    background: var(--surface);
+    border-radius: var(--radius);
+    padding: 1rem;
+}
+.pdf-workspace__pane h2 {
+    font-weight: 700;
+    margin-bottom: 0.5rem;
+}
+.pdf-workspace__image {
+    position: relative;
+    line-height: 0;
+    touch-action: none;
+    user-select: none;
+}
+.pdf-workspace__image img {
+    width: 100%;
+    height: auto;
+}
+.pdf-workspace__region {
+    position: absolute;
+    pointer-events: none;
+    border: 2px solid #d88a00;
+    background: #ffd35a66;
+}
+.pdf-workspace__region--accepted {
+    border-color: #b62020;
+    background: #e2343466;
+}
+.pdf-workspace__region--rejected {
+    border-color: #528065;
+    background: #6aab8266;
+}
+.pdf-workspace__region--focus {
+    border-color: #286fce;
+    background: #4a9cff55;
+}
+.pdf-workspace__candidate {
+    border-bottom: 1px solid var(--border);
+    padding: 0.7rem 0;
+    overflow-wrap: anywhere;
+}
+.pdf-workspace__candidate small {
+    color: var(--muted);
+}
+.pdf-workspace__coordinates,
+.pdf-workspace__row {
+    display: flex;
+    gap: 0.4rem;
+    overflow-x: auto;
+}
+.pdf-workspace input:not([type="checkbox"]),
+.pdf-workspace select {
+    min-width: 4rem;
+    max-width: 100%;
+    padding: 0.35rem;
+    border: 1px solid var(--border);
+    border-radius: 0.35rem;
+    background: var(--field-background);
+}
+.pdf-workspace__coordinates label {
+    display: grid;
+    width: 5rem;
+}
+.pdf-workspace__check {
+    display: block;
+    margin-top: 1rem;
+}
+.pdf-workspace__error {
+    color: var(--danger);
+}
+.pdf-workspace__table {
+    margin: 0.7rem 0;
+}
+@media (max-width: 64rem) {
+    .pdf-workspace__grid {
+        grid-template-columns: 1fr;
+    }
+}

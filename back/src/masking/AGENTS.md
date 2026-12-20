@@ -25,6 +25,11 @@ contracts and durable specs live in `docs/` — link, do not duplicate:
 - `service.py` — text `mask_document` / `unmask_document` and `mask_text` (validated one-pass join).
 - `schemas.py` — canonical text DTOs (`MaskResponse` / `UnmaskResponse`, `MaskedEntity`, stats).
 - `validate_config.py` CLI — `uv run --directory back python -m src.masking.validate_config` validates config without the app.
+- `xlsx_manual_money.py` validates manually selected cells and recomputes money
+  proposals for a hash-bound PDF workbook handoff; proposals stay unconfirmed.
+- Enhanced/strict text jobs use the isolated Office handler. A processing
+  protection profile is independent of the category snapshot and cannot fall
+  back to a weaker handler.
 
 ## Immutable detector configuration and review selection
 

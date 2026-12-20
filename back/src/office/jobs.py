@@ -3,15 +3,13 @@
 from __future__ import annotations
 
 import json
-from typing import TYPE_CHECKING, Any, NoReturn
+from typing import TYPE_CHECKING, NoReturn
 
 from src.jobs.dependencies import job_repository
 from src.jobs.operations import JobExecutionError
 from src.masking.profiles import checked_snapshot
-from src.masking.review_types import analysis_context
 from src.office.dependencies import office_repository, office_store
 from src.office.errors import OfficeContentError
-from src.office.recovery import seal_pair
 from src.office.storage import digest
 from src.office.version import engine_version
 
@@ -30,6 +28,34 @@ def _fail(code: str) -> NoReturn:
 
 def encoded(value: object) -> bytes:
     return json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+
+
+def restore(
+    store: ArtifactStore, job_id: str, *, progress: Callable[[JobPhase, int], None], checkpoint: Callable[[], None]
+) -> dict[str, bytes]:
+    from src.office.engine_client import execute as run_engine  # noqa: PLC0415
+    from src.processing_profiles import load  # noqa: PLC0415
+
+    job = job_repository().get(job_id)
+    if job.kind != "restore_original" or not job.owner_sub:
+        _fail("invalid_configuration")
+    security = load((job.processing_policy or {}).get("processing_profile", "basic"))
+    if job.processing_policy != {"processing_profile": security.profile}:
+        _fail("invalid_configuration")
+    source, capsule = store.read(job_id, "input"), store.read(job_id, "keys")
+    checkpoint()
+    progress("rewrite", 60)
+    result = run_engine(
+        store.root,
+        source,
+        {"action": "restore", "kind": "portable"},
+        {"capsule": capsule},
+        checkpoint=checkpoint,
+        path=security.socket("office"),
+    )
+    checkpoint()
+    progress("archive", 95)
+    return result
 
 
 def execute(
@@ -58,98 +84,57 @@ def execute(
         row = repo.get(options["document_id"], job.owner_sub)
         if str(row["operation_token"]) != options["token"] or row["revision"] != options["revision"]:
             _fail("invalid_configuration")
+        from src.processing_profiles import load  # noqa: PLC0415
+
+        security = load(row["processing_profile"])
+        if job.processing_policy != {"processing_profile": security.profile} and not (
+            job.processing_policy is None and security.profile == "basic"
+        ):
+            _fail("invalid_configuration")
         doc_format = "xlsx" if row["kind"] in {"xlsx", "xlsm"} else "docx"
         selected = checked_snapshot(row["profile"], doc_format)
-        labels = list(selected.attribute_ids)
         source = store.read(job_id, "input")
         if digest(source) != (row["source_sha256"] if job.kind == "office_review" else row["normalized_sha256"]):
             _fail("invalid_configuration")
         checkpoint()
         progress("validation", 10)
 
-        if job.kind == "office_review":
-            if row["kind"] in {"xlsx", "xlsm"}:
-                from src.office import xlsx  # noqa: PLC0415 - avoid loading unused format handlers
+        from src.office.engine_client import execute as run_engine  # noqa: PLC0415
 
-                normalized = xlsx.inspect(source, expected_kind=row["kind"])["source"]
-                review = xlsx.review(normalized, labels)
-                extension = "xlsx"
-            else:
-                from src.office import docx  # noqa: PLC0415 - avoid loading unused format handlers
-
-                if row["kind"] == "rtf":
-                    from src.office.rtf_client import CONVERTER_VERSION, convert_rtf  # noqa: PLC0415 - RTF is optional
-
-                    normalized = convert_rtf(source, checkpoint=checkpoint)
-                    converter = CONVERTER_VERSION
-                else:
-                    normalized = docx.normalize_docx(source, strip_unbound_xml=True)
-                    converter = "docx-safe-v1"
-                review = docx.review(normalized, labels, allow_page_fields=True)
-                review["converter"] = converter
-                extension = "docx"
-            if len(normalized) > _LIMIT:
-                _fail("invalid_input")
-            # Bind the complete validated profile, source and current rules to the analysis.
-            review["analysis"] = analysis_context(normalized, doc_format, labels, selected.model_dump())
-            review["engine"] = engine_version()
-            checkpoint()
-            progress("detection", 60)
-            data = encoded(review)
-            if len(data) > _LIMIT:
-                _fail("invalid_input")
-            progress("archive", 95)
-            return {f"normalized.{extension}": normalized, "analysis.json": data}
-
-        analysis_data = files.read(options["document_id"], row["analysis_artifact"], limit=_LIMIT)
-        if digest(analysis_data) != row["analysis_sha256"]:
-            _fail("invalid_configuration")
-        review = json.loads(analysis_data)
-        expected = analysis_context(source, doc_format, labels, selected.model_dump())
-        if review["analysis"] != expected or row["engine_version"] != engine_version():
-            _fail("invalid_configuration")
-        decision_data = files.read(options["document_id"], f"decisions-{row['decisions_sha256']}.json", limit=_LIMIT)
-        if digest(decision_data) != row["decisions_sha256"]:
-            _fail("invalid_configuration")
-        decisions: Any = json.loads(decision_data)
-        if not isinstance(decisions, list):
-            _fail("invalid_configuration")
-        checkpoint()
-        progress("rewrite", 60)
-        if doc_format == "xlsx":
-            from src.office import xlsx  # noqa: PLC0415 - avoid loading unused format handlers
-
-            output, _mapping, binding = xlsx.confirm(
-                source, decisions, labels, allow_no_matches=options["allow_no_matches"]
-            )
-            extension = "xlsx"
-        else:
-            from src.office import docx  # noqa: PLC0415 - avoid loading unused format handlers
-
-            output, _mapping, binding = docx.confirm(
-                source,
-                decisions,
-                labels,
-                allow_no_matches=options["allow_no_matches"],
-                converter=row["converter_version"],
-                allow_page_fields=True,
-            )
-            extension = "docx"
-        if binding != {
-            "source_sha256": row["normalized_sha256"],
-            "decisions_sha256": row["decisions_sha256"],
-            "result_sha256": digest(output),
-            "engine": row["engine_version"],
+        inputs: dict[str, bytes] = {}
+        if files.path(options["document_id"], "handoff.json").is_file():
+            inputs["handoff.json"] = files.read(options["document_id"], "handoff.json", limit=2 * 1024**2)
+        request = {
+            "action": "review" if job.kind == "office_review" else "confirm",
+            "kind": row["kind"],
+            "profile": selected.model_dump(),
+            "source_digest": digest(source),
+            "engine": engine_version(),
+            "allow_no_matches": options["allow_no_matches"],
             "converter": row["converter_version"],
-        }:
-            _fail("invalid_configuration")
-        original = files.read(options["document_id"], f"original.{row['kind']}", limit=_LIMIT)
-        if digest(original) != row["source_sha256"]:
-            _fail("invalid_configuration")
-        capsule = seal_pair(original, output, row["kind"])
+            "decisions_digest": row["decisions_sha256"],
+            "original_digest": row["source_sha256"],
+        }
+        if job.kind == "office_confirm":
+            analysis_data = files.read(options["document_id"], row["analysis_artifact"], limit=_LIMIT)
+            decision_data = files.read(
+                options["document_id"], f"decisions-{row['decisions_sha256']}.json", limit=_LIMIT
+            )
+            original = files.read(options["document_id"], f"original.{row['kind']}", limit=_LIMIT)
+            if (
+                digest(analysis_data) != row["analysis_sha256"]
+                or digest(decision_data) != row["decisions_sha256"]
+                or digest(original) != row["source_sha256"]
+                or row["engine_version"] != engine_version()
+            ):
+                _fail("invalid_configuration")
+            inputs.update({"analysis.json": analysis_data, "decisions.json": decision_data, "original": original})
+        checkpoint()
+        progress("detection" if job.kind == "office_review" else "rewrite", 60)
+        outputs = run_engine(store.root, source, request, inputs, checkpoint=checkpoint, path=security.socket("office"))
         checkpoint()
         progress("archive", 95)
-        return {f"result.{extension}": output, "keys.yaml": capsule, "binding.json": encoded(binding)}
+        return outputs  # noqa: TRY300
     except OfficeContentError as error:
         # Only known, constant parser codes leave this layer.
         allowed = {

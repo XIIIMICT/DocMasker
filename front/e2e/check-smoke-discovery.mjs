@@ -21,12 +21,13 @@ const REQUIRED_SPECS = [
     "smoke-review.spec.ts",
     "smoke-profiles.spec.ts",
     "smoke-office.spec.ts",
+    "smoke-pdf.spec.ts",
     "smoke-a11y.spec.ts",
     "rerender-smoke.spec.ts",
     "hover-smoke.spec.ts",
 ];
-// The original 74 scenarios plus five Office workflow and isolation checks.
-const MIN_TOTAL_TESTS = 79;
+// The original 74 scenarios plus Office and PDF workflow checks.
+const MIN_TOTAL_TESTS = 80;
 const MIN_MAIN_SPEC_TESTS = 16;
 const MIN_SPEC_TESTS = {
     "auth.spec.ts": 8,
@@ -36,6 +37,7 @@ const MIN_SPEC_TESTS = {
     "smoke-review.spec.ts": 3,
     "smoke-profiles.spec.ts": 4,
     "smoke-office.spec.ts": 5,
+    "smoke-pdf.spec.ts": 1,
     "smoke-a11y.spec.ts": 20,
 };
 // Match the `file.spec.ts:line:col` token itself rather than Playwright's

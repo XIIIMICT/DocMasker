@@ -45,10 +45,21 @@ def test_paths_and_methods(schema: dict[str, Any]) -> None:
         "/api/labels": ["get"],
         "/api/office/features": ["get"],
         "/api/office/documents": ["post"],
+        "/api/office/batches": ["post"],
         "/api/office/documents/{identifier}": ["delete", "get", "patch"],
         "/api/office/documents/{identifier}/confirm": ["post"],
+        "/api/office/documents/{identifier}/retry": ["post"],
         "/api/office/documents/{identifier}/artifacts/{kind}": ["get"],
         "/api/office/recover": ["post"],
+        "/api/office/recover/{identifier}": ["get"],
+        "/api/pdf/features": ["get"],
+        "/api/pdf/reviews": ["post"],
+        "/api/pdf/jobs/{identifier}": ["get"],
+        "/api/pdf/jobs/{identifier}/actions": ["post"],
+        "/api/pdf/jobs/{identifier}/retry": ["post"],
+        "/api/pdf/jobs/{identifier}/draft": ["get", "put"],
+        "/api/pdf/jobs/{identifier}/files/{name}": ["get"],
+        "/api/pdf/recover": ["post"],
         "/api/masking-profiles": ["get"],
         "/api/masking-profiles/snapshot": ["post"],
         "/api/mask": ["post"],
@@ -58,6 +69,9 @@ def test_paths_and_methods(schema: dict[str, Any]) -> None:
         "/api/jobs": ["post"],
         "/api/jobs/{job_id}": ["delete", "get"],
         "/api/jobs/{job_id}/result": ["get"],
+        "/api/queue": ["delete", "get"],
+        "/api/queue/jobs/{identifier}": ["delete"],
+        "/api/queue/jobs/{identifier}/retry": ["post"],
         "/health": ["get"],
         "/ready": ["get"],
     }
@@ -169,8 +183,14 @@ def test_internal_pii_bearing_models_are_not_exposed(schema: dict[str, Any]) -> 
     assert "MaskedEntity" not in components
     assert "JobSubmitText" not in components
     assert "JobKindInfo" not in components
-    assert set(components["MaskRequest"]["properties"]) == {"text", "profile_snapshot"}
-    assert set(components["MaskResponse"]["properties"]) == {"text", "stats", "keys", "profile_snapshot"}
+    assert set(components["MaskRequest"]["properties"]) == {"text", "profile_snapshot", "processing_profile"}
+    assert set(components["MaskResponse"]["properties"]) == {
+        "text",
+        "stats",
+        "keys",
+        "profile_snapshot",
+        "processing_profile",
+    }
     assert set(components["MaskStats"]["properties"]) == {
         "total",
         "occurrences_by_label",

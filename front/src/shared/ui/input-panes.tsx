@@ -59,7 +59,7 @@ export function MaskInputPane({
             {!inFileMode && !activeJob ? (
                 <UploadDropzone
                     label="Перетащите документ сюда"
-                    description="Word, Excel или TXT. Доступность RTF показывается после выбора. PDF и ZIP пока недоступны."
+                    description="Word, Excel, RTF или TXT. Для PDF и ZIP выберите соответствующий формат выше."
                     buttonLabel={textName != null ? "Выбрать другой файл" : "Выбрать файл"}
                     onChoose={onFileActionPress}
                     dragging={dragging}
@@ -122,6 +122,7 @@ export function DemaskInputPane({
     inputTextRef,
     sourceDocRef,
     selectedFile,
+    recoveryArchive = null,
     inFileMode,
     busy,
     unmaskEnabled,
@@ -145,6 +146,7 @@ export function DemaskInputPane({
     inputTextRef: RefObject<HTMLTextAreaElement | null>;
     sourceDocRef: RefObject<HTMLDivElement | null>;
     selectedFile: File | null;
+    recoveryArchive?: File | null;
     inFileMode: boolean;
     busy: boolean;
     unmaskEnabled: boolean;
@@ -207,7 +209,7 @@ export function DemaskInputPane({
                 {!activeJob ? (
                     <UploadDropzone
                         label="Перетащите документ и ключи сюда"
-                        description="DOCX, XLSX или TXT вместе с YAML. Можно выбрать оба файла сразу."
+                        description="DOCX, XLSX, PDF или TXT с YAML либо ZIP-комплект."
                         buttonLabel="Выбрать документ и ключи"
                         dragging={dragging}
                         disabled={busy}
@@ -216,7 +218,9 @@ export function DemaskInputPane({
                     />
                 ) : null}
                 <Tabs.Panel id="data" className="pane-tabs__panel">
-                    {inFileMode && selectedFile ? (
+                    {recoveryArchive ? (
+                        <p className="editor-pane__file">Выбран комплект {recoveryArchive.name}</p>
+                    ) : inFileMode && selectedFile ? (
                         selectedFile.name.toLowerCase().endsWith(".docx") ? (
                             <DocxViewer blob={selectedFile} surfaceRef={sourceDocRef} />
                         ) : (
@@ -247,7 +251,7 @@ export function DemaskInputPane({
                             className="result-area--keys"
                             placeholder="Вставьте ключи демаскировки или перетащите файл .yaml"
                             value={demaskKeys}
-                            disabled={busy}
+                            disabled={busy || !!recoveryArchive}
                             onChange={(event) => onDemaskKeysChange(event.target.value)}
                             rows={12}
                         />

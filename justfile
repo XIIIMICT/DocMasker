@@ -8,15 +8,33 @@ export NODE_OPTIONS := "--use-system-ca"
 
 # Запуск prod-стека: бэкенд, воркер заданий и фронтенд
 prod:
-    docker compose --profile prod up -d back worker front office-runner
+    docker compose --profile prod up -d back worker front office-runner pdf-basic
 
 # То же самое, но с пересборкой
 prod-build:
-    docker compose --profile prod up --build -d back worker front office-runner
+    docker compose --profile prod up --build -d back worker front office-runner pdf-basic
 
 # dev-стек (всегда с пересборкой, compose --watch): + воркер заданий
 dev:
-    docker compose --profile dev up --build --watch back-dev worker-dev front-dev office-runner
+    docker compose --profile dev up --build --watch back-dev worker-dev front-dev office-runner pdf-basic
+
+# The elevated lane is separate from the ordinary dev/prod services.
+enhanced-stand:
+    docker compose --profile enhanced up --build -d office-enhanced pdf-enhanced worker-enhanced
+
+# Explicit host-controlled, single-use handlers. Never restart a busy handler.
+strict-office:
+    uv run --no-sync --directory back -m src.scripts.start_once office
+
+strict-pdf:
+    uv run --no-sync --directory back -m src.scripts.start_once pdf
+
+# Optional trusted-host supervisors: restart only after a successful operation.
+strict-office-service:
+    uv run --no-sync --directory back -m src.scripts.start_once office --service
+
+strict-pdf-service:
+    uv run --no-sync --directory back -m src.scripts.start_once pdf --service
 
 # Поднять отдельный стенд данных (PostgreSQL + Valkey) — как в ReportCollector.
 # Приложение НЕ поднимает их само: just dev / just prod работают с уже
@@ -60,6 +78,7 @@ drift-check:
 # Подготовить PostgreSQL и тестового пользователя локального Keycloak.
 seed:
     uv run --directory back -m src.scripts.seed_database
+    uv run --directory back -m src.scripts.database_roles
     docker compose up -d --wait keycloak
     uv run --directory back -m src.scripts.seed_local_user
 
@@ -67,7 +86,7 @@ seed:
 # host; the working tree may differ from the deployed image). For deployments
 # use `migrate-docker` below so schema and app come from a freshly built image.
 migrate:
-    uv run --directory back alembic upgrade head
+    uv run --directory back -m src.scripts.migrate_database
 
 # One-off migration in the prod backend image. We always rebuild
 # docmasker-back:latest from the current tree first, so the migration uses the
@@ -77,18 +96,18 @@ migrate:
 migrate-docker:
     uv run --no-sync --directory back python -m src.scripts.check_migration_target
     docker compose -f compose.yaml --profile prod build back
-    docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod run --rm --no-deps -T -e DATABASE_URL back alembic upgrade head
+    docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod run --rm --no-deps -T back python -m src.scripts.migrate_database
 
 # Read-only counterpart of `migrate-docker`: current revision before/after.
 migrate-docker-current:
     uv run --no-sync --directory back python -m src.scripts.check_migration_target
     docker compose -f compose.yaml --profile prod build back
-    docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod run --rm --no-deps -T -e DATABASE_URL back alembic current
+    docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod run --rm --no-deps -T back alembic current
 
 # One-off container command shared by the gated Docker seed recipes. The same
 # infra/compose.migrate.yaml override as `migrate-docker` (no second image);
-# --no-deps keeps worker/front out and -e forwards DATABASE_URL only when set.
-_seed_run := "docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod run --rm --no-deps -T -e DATABASE_URL back"
+# --no-deps keeps worker/front out; the override passes the migrator URL.
+_seed_run := "docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod run --rm --no-deps -T back"
 
 # Gated one-off seed in the prod backend image. ALLOW_SEED=1 is mandatory for
 # ANY target; the migration preflight still applies (ALLOW_LOCAL_DB=1 for

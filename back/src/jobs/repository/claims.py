@@ -26,6 +26,7 @@ class ClaimsMixin(RepositoryBase):
         lease_seconds: float,
         concurrency: int,
         worker_id: str | None = None,
+        lane: str = "shared",
     ) -> tuple[Job, Claim] | None:
         """
         Atomically claim the oldest eligible job with `FOR UPDATE SKIP LOCKED`.
@@ -78,7 +79,7 @@ class ClaimsMixin(RepositoryBase):
                         )
                     )
             running = session.execute(
-                select(func.count()).select_from(jobs).where(jobs.c.status == "running")
+                select(func.count()).select_from(jobs).where(jobs.c.status == "running", jobs.c.processing_lane == lane)
             ).scalar_one()
             if running >= concurrency:
                 return None
@@ -86,6 +87,7 @@ class ClaimsMixin(RepositoryBase):
                 select(jobs.c.id)
                 .where(
                     jobs.c.status == "queued",
+                    jobs.c.processing_lane == lane,
                     (jobs.c.next_attempt_at.is_(None)) | (jobs.c.next_attempt_at <= now),
                 )
                 .order_by(jobs.c.created_at)

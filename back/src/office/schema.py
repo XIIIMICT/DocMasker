@@ -17,6 +17,7 @@ office_reviews = sa.Table(
     sa.Column("analysis_artifact", sa.Text()),
     sa.Column("analysis_sha256", sa.String(64)),
     sa.Column("profile", sa.JSON(none_as_null=True)),
+    sa.Column("processing_profile", sa.Text(), nullable=False, server_default="basic"),
     sa.Column("catalog_version", sa.Text()),
     sa.Column("decisions_sha256", sa.String(64)),
     sa.Column("engine_version", sa.Text()),
@@ -38,6 +39,9 @@ office_reviews = sa.Table(
         name="ck_office_reviews_state",
     ),
     sa.CheckConstraint("revision > 0", name="ck_office_reviews_revision_positive"),
+    sa.CheckConstraint(
+        "processing_profile IN ('basic','enhanced','strict')", name="ck_office_reviews_processing_profile"
+    ),
     sa.Index("ix_office_reviews_owner_expiry", "owner_sub", "expires_at"),
     sa.Index("ix_office_reviews_cleanup", "expires_at", "deleted_at"),
 )

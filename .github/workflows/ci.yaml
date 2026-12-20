@@ -28,9 +28,15 @@ jobs:
         env:
           AUTH_SECRET: ci-only-docmasker-auth-secret-at-least-32-bytes
           AUTH_KEYCLOAK_CLIENT_SECRET: ci-only-docmasker-client-secret-32-bytes
+          POSTGRES_RUNTIME_PASSWORD: ci-only-runtime-password-32-chars
+          POSTGRES_MIGRATOR_PASSWORD: ci-only-migrator-password-32-chars
         run: |
           cp .env.example .env
-          docker compose --profile prod --profile dev config --quiet
+          docker compose --profile dev config --quiet
+          docker compose --profile prod config --quiet
+          docker compose --profile prod --profile enhanced config --quiet
+          docker compose --profile prod --profile strict config --quiet
+          docker compose --profile prod --profile enhanced --profile strict config --quiet
           docker compose -f infra/compose.ci.yaml config --quiet
       - name: Validate internal port bindings
         run: python3 infra/check-monitoring-binds.py
@@ -96,6 +102,59 @@ jobs:
             back/test-results.xml
             back/coverage-data
           retention-days: 7
+
+  office:
+    name: Office workflows
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: back
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://dm:ci_password@127.0.0.1:15432/dm_ci
+      DATABASE_URL: postgresql+psycopg://dm:ci_password@127.0.0.1:15432/dm_ci
+      AUTH_APP_ORIGIN: http://127.0.0.1:5001
+      AUTH_SECRET: ci-only-docmasker-auth-secret-at-least-32-bytes
+    services:
+      postgres:
+        image: postgres:19-alpine
+        env:
+          POSTGRES_USER: dm
+          POSTGRES_PASSWORD: ci_password
+          POSTGRES_DB: dm_ci
+        ports: ["127.0.0.1:15432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U dm -d dm_ci"
+          --health-interval 2s --health-timeout 5s --health-retries 30
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.15"
+          enable-cache: true
+          cache-dependency-glob: back/uv.lock
+      - run: uv sync --locked
+      - run: uv run --no-sync alembic upgrade head
+      - run: uv run --no-sync pytest -q tests/test_office_docx.py tests/test_office_xlsx.py tests/test_office_rtf.py tests/test_office_recovery.py tests/test_office_repository.py tests/test_office_storage.py tests/test_office_workflow.py tests/test_office_request_limits.py
+
+  profiles:
+    name: Masking profile policy
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      AUTH_APP_ORIGIN: http://127.0.0.1:5001
+      AUTH_SECRET: ci-only-docmasker-auth-secret-at-least-32-bytes
+    steps:
+      - uses: actions/checkout@v7.0.1
+      - uses: astral-sh/setup-uv@v10.4.0
+        with:
+          python-version: "3.15"
+          enable-cache: true
+          cache-dependency-glob: back/uv.lock
+      - run: uv sync --locked
+        working-directory: back
+      - run: uv run --no-sync pytest -q tests/test_profile_policy.py
+        working-directory: back
 
   secrets:
     name: Secret scan
@@ -183,7 +242,7 @@ jobs:
     name: Production images and browser smoke
     needs: [config, back, front]
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 40
     env:
       E2E_BASE_URL: http://127.0.0.1:15001
     steps:
@@ -215,13 +274,32 @@ jobs:
           tags: dm-front:ci
           cache-from: type=gha,scope=front
           cache-to: type=gha,mode=max,scope=front
-      - name: Start tested production images and local Keycloak
-        run: docker compose -f infra/compose.ci.yaml up -d --no-build --wait --wait-timeout 180 keycloak back worker front
-      - name: Apply Alembic migrations to the isolated CI database
+      - name: Build isolated Office handler
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ./back
+          target: office-runner
+          load: true
+          tags: dm-office:ci
+          cache-from: type=gha,scope=office
+          cache-to: type=gha,mode=max,scope=office
+      - name: Build isolated PDF handler
+        uses: docker/build-push-action@v7.4.0
+        with:
+          context: ./back
+          target: pdf-runner
+          load: true
+          tags: dm-pdf:ci
+          cache-from: type=gha,scope=pdf
+          cache-to: type=gha,mode=max,scope=pdf
+      - name: Start the isolated data and identity services
+        run: docker compose -f infra/compose.ci.yaml up -d --no-build --wait --wait-timeout 180 postgres valkey keycloak
+      - name: Migrate and provision restricted database roles
+        run: docker compose -f infra/compose.ci.yaml run --rm --no-deps bootstrap
+      - name: Start tested production images
         run: |
-          docker compose -f infra/compose.ci.yaml exec -T back alembic upgrade head
+          docker compose -f infra/compose.ci.yaml up -d --no-build --wait --wait-timeout 180 office-runner pdf-basic back worker front
           docker compose -f infra/compose.ci.yaml exec -T back python -m src.scripts.check_schema_contract
-          docker compose -f infra/compose.ci.yaml restart worker
       - name: Install browser
         working-directory: front
         run: |
@@ -241,7 +319,7 @@ jobs:
         run: bun run --cwd front test:e2e --project=smoke --reporter=list
       - name: Export tested release images
         if: startsWith(github.ref, 'refs/tags/v')
-        run: docker save -o production-images.tar dm-back:ci dm-front:ci
+        run: docker save -o production-images.tar dm-back:ci dm-front:ci dm-office:ci dm-pdf:ci
       - uses: actions/upload-artifact@v7.0.2
         if: startsWith(github.ref, 'refs/tags/v')
         with:
@@ -268,7 +346,7 @@ jobs:
   required:
     name: CI required
     if: always()
-    needs: [config, back, front, openapi-contract, secrets, production]
+    needs: [config, back, front, office, profiles, openapi-contract, secrets, production]
     runs-on: ubuntu-24.04
     timeout-minutes: 1
     steps:

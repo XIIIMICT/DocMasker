@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 
 import type { ProfileSnapshot } from "@/features/masking-profiles/model";
+import type { ProtectionProfile } from "@/features/protection/profile";
 
 import {
     confirmOffice,
@@ -99,7 +100,12 @@ export function useOfficeReview() {
         };
     }, [document?.id, document?.state]);
 
-    async function start(file: File, profile: ProfileSnapshot) {
+    async function start(
+        file: File,
+        profile: ProfileSnapshot,
+        protection: ProtectionProfile = "basic",
+        handoff?: unknown,
+    ) {
         if (busy) return;
         mutation.current += 1;
         setBusy(true);
@@ -108,7 +114,7 @@ export function useOfficeReview() {
         const controller = new AbortController();
         upload.current = controller;
         try {
-            const value = await uploadOffice(file, profile, controller.signal);
+            const value = await uploadOffice(file, profile, controller.signal, protection, handoff);
             if (controller.signal.aborted) {
                 void deleteOffice(value.id).catch(() => {});
                 return;
@@ -178,6 +184,13 @@ export function useOfficeReview() {
 
     async function confirm(allowNoMatches: boolean) {
         if (!document || busy) return;
+        if (
+            document.processing_profile === "strict" &&
+            !window.confirm(
+                "Для подготовки документа будет использован одноразовый обработчик. Продолжить?",
+            )
+        )
+            return;
         mutation.current += 1;
         setBusy(true);
         setError("");

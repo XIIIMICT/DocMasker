@@ -13,6 +13,7 @@ REQUIRED_COLUMNS = {
         "id",
         "owner_sub",
         "revision",
+        "processing_profile",
         "source_sha256",
         "decisions_sha256",
         "operation_token",
@@ -20,11 +21,13 @@ REQUIRED_COLUMNS = {
         "expires_at",
     },
     "office_batches": {"id", "owner_sub", "expires_at", "deleted_at"},
+    "pdf_drafts": {"job_id", "owner_sub", "revision", "draft_digest", "updated_at"},
 }
 REQUIRED_INDEXES = {
     "jobs": {"ix_jobs_owner_queue", "ix_jobs_owner_expiry", "ix_jobs_staging_until", "ix_jobs_processing_lane"},
     "office_reviews": {"ix_office_reviews_owner_expiry", "ix_office_reviews_cleanup"},
     "office_batches": {"ix_office_batches_owner_expiry", "ix_office_batches_cleanup"},
+    "pdf_drafts": {"ix_pdf_drafts_owner"},
 }
 
 

@@ -7,6 +7,7 @@
  */
 
 import type { ProfileSnapshot } from "@/features/masking-profiles/model";
+import type { ProtectionProfile } from "@/features/protection/profile";
 import type { JobAccepted, JobStatus } from "@/shared/api/jobs";
 import type { MaskStats } from "@/shared/mask-stats";
 import type { AppMode } from "@/shared/ui/brand";
@@ -41,6 +42,7 @@ export const MODE_STORAGE_KEY = "docmasker.mode";
 export interface ModeState {
     input: string;
     selectedFile: File | null;
+    recoveryArchive: File | null;
     textBaseName: string | null;
     textFile: FileInfo | null;
     keysFile: FileInfo | null;
@@ -51,6 +53,7 @@ export interface ModeState {
     stats: MaskStats | null;
     textReview: TextReview | null;
     resumedProfile: ProfileSnapshot | null;
+    resultProtection: ProtectionProfile;
     maskedFile: MaskedFileResult | null;
     resultTab: string;
     // Demasking input and result.
@@ -78,6 +81,7 @@ export function emptyModeState(): ModeState {
     return {
         input: "",
         selectedFile: null,
+        recoveryArchive: null,
         textBaseName: null,
         textFile: null,
         keysFile: null,
@@ -87,6 +91,7 @@ export function emptyModeState(): ModeState {
         stats: null,
         textReview: null,
         resumedProfile: null,
+        resultProtection: "basic",
         maskedFile: null,
         resultTab: "result",
         demaskKeys: "",

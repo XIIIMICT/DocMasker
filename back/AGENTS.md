@@ -8,6 +8,8 @@ only. Area detail lives in:
   heartbeat, cancellation, TTL, artifact spool, Valkey cache.
 - `back/src/office/AGENTS.md` — owner-scoped Office review metadata and
   private artifact boundaries.
+- `back/src/pdf_ocr/AGENTS.md` and `back/src/pdf_to_docx/AGENTS.md` — isolated
+  PDF masking, pixel recovery, OCR correction and editable export.
 - `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/OPERATIONS.md`,
   `docs/TESTING.md`, `docs/adr/` — durable specifications.
 

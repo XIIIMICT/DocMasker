@@ -28,13 +28,14 @@ export async function proxyUnmaskRequest(
     keys: string,
     signal?: AbortSignal,
     request?: Request,
+    processingProfile?: unknown,
 ): Promise<Response> {
     const response = await postToBackend(
         "/api/unmask",
         {
             method: "POST",
             headers: { "Content-Type": "application/json; charset=utf-8" },
-            body: JSON.stringify({ text, keys }),
+            body: JSON.stringify({ text, keys, processing_profile: processingProfile }),
         },
         "unmask",
         signal,
@@ -57,13 +58,18 @@ export async function proxyMaskRequest(
     signal?: AbortSignal,
     request?: Request,
     profileSnapshot?: unknown,
+    processingProfile?: unknown,
 ): Promise<Response> {
     const response = await postToBackend(
         "/api/mask",
         {
             method: "POST",
             headers: { "Content-Type": "application/json; charset=utf-8" },
-            body: JSON.stringify({ text, profile_snapshot: profileSnapshot }),
+            body: JSON.stringify({
+                text,
+                profile_snapshot: profileSnapshot,
+                processing_profile: processingProfile,
+            }),
         },
         "mask",
         signal,

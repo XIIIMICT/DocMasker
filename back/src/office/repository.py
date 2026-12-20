@@ -97,6 +97,7 @@ class OfficeRepository:
         source_sha256: str,
         *,
         profile: dict[str, Any] | None = None,
+        processing_profile: str = "basic",
         catalog_version: str | None = None,
         expires_at: datetime | None = None,
     ) -> dict[str, Any]:
@@ -119,6 +120,7 @@ class OfficeRepository:
                         revision=1,
                         source_sha256=source_sha256,
                         profile=profile,
+                        processing_profile=processing_profile,
                         catalog_version=catalog_version,
                         created_at=now,
                         expires_at=deadline,

@@ -2,6 +2,7 @@
 
 import base64
 import binascii
+import hashlib
 import uuid
 from contextlib import suppress
 from datetime import datetime, timedelta
@@ -9,7 +10,7 @@ from typing import Annotated, Any, Literal, NoReturn
 
 from fastapi import APIRouter, Depends, Query, Response, status
 from pydantic import BaseModel
-from sqlalchemy import and_, case, false, func, literal, or_, select, union_all, update
+from sqlalchemy import String, and_, case, cast, func, literal, or_, select, union_all, update
 from sqlalchemy.exc import OperationalError
 
 from src.auth.identity import UserIdentity, require_authenticated_user
@@ -17,7 +18,10 @@ from src.config import get_settings
 from src.errors import ApiError, error_responses
 from src.jobs.api import ALLOWED_JOB_KINDS
 from src.jobs.dependencies import artifact_store, job_repository
+from src.jobs.repository import JobNotFoundError, JobQueueFullError
+from src.jobs.routing import enqueue_from_path
 from src.jobs.schema import jobs
+from src.jobs.schemas import JobAccepted
 from src.jobs.storage import ArtifactError
 from src.masking.executor import run_blocking
 from src.office import service
@@ -26,12 +30,23 @@ from src.office.repository import OfficeConflictError, OfficeNotFoundError
 from src.office.schema import office_reviews
 
 Category = Literal["all", "active", "review", "done", "error", "cancelled"]
+PDF_KINDS = ("review_pdf", "review_pdf_docx", "apply_pdf", "restore_pdf")
+PDF_ACTIONS = (
+    "mask_analyze",
+    "mask_rotate",
+    "convert_analyze",
+    "convert_rotate",
+    "mask_export",
+    "convert_docx",
+    "convert_xlsx",
+    "restore",
+)
 router = APIRouter(prefix="/queue", tags=["queue"])
 
 
 class QueueItem(BaseModel):
     id: str
-    type: Literal["office", "job"]
+    type: Literal["office", "job", "pdf"]
     kind: str
     name: str | None
     state: str
@@ -43,6 +58,7 @@ class QueueItem(BaseModel):
     expires_at: datetime | None
     has_result: bool
     retryable: bool
+    processing_profile: Literal["basic", "enhanced", "strict"] = "basic"
 
 
 class QueuePage(BaseModel):
@@ -113,6 +129,7 @@ def _entries(owner: str) -> Any:  # noqa: ANN401 - SQLAlchemy selectable
             (office_reviews.c.state == "confirmed").label("has_result"),
             and_(office_reviews.c.state == "error", office_reviews.c.normalized_sha256.is_(None)).label("retryable"),
             operation.c.status.label("operation_status"),
+            office_reviews.c.processing_profile.label("processing_profile"),
         )
         .select_from(
             office_reviews.outerjoin(
@@ -142,15 +159,59 @@ def _entries(owner: str) -> Any:  # noqa: ANN401 - SQLAlchemy selectable
         jobs.c.created_at.label("created_at"),
         func.coalesce(jobs.c.result_expires_at, jobs.c.queue_expires_at, jobs.c.expires_at).label("expires_at"),
         and_(jobs.c.status == "succeeded", jobs.c.result_artifact.is_not(None)).label("has_result"),
-        false().label("retryable"),
+        and_(jobs.c.kind == "restore_original", jobs.c.status == "failed").label("retryable"),
         jobs.c.status.label("operation_status"),
+        func.coalesce(jobs.c.processing_policy["processing_profile"].as_string(), "basic").label("processing_profile"),
     ).where(
         jobs.c.owner_sub == owner,
-        jobs.c.kind.in_(ALLOWED_JOB_KINDS),
+        jobs.c.kind.in_((*ALLOWED_JOB_KINDS, "restore_original")),
         or_(jobs.c.error_code.is_(None), jobs.c.error_code != "queue_cleared"),
         or_(jobs.c.result_expires_at.is_(None), jobs.c.result_expires_at > func.clock_timestamp()),
     )
-    return union_all(office, generic).subquery("personal_queue")
+    pdf_action = jobs.c.processing_policy["pdf_action"].as_string()
+    pdf_kind = case(
+        (
+            and_(pdf_action == "mask_export", jobs.c.processing_policy["pdf_reversible"].as_boolean().is_(True)),
+            "mask_export_reversible",
+        ),
+        else_=pdf_action,
+    )
+    pdf_category = case(
+        (jobs.c.status.in_(("staging", "queued", "running", "cancelling")), "active"),
+        (
+            and_(
+                jobs.c.status == "succeeded",
+                pdf_action.in_(("mask_analyze", "mask_rotate", "convert_analyze", "convert_rotate")),
+            ),
+            "review",
+        ),
+        (jobs.c.status == "succeeded", "done"),
+        (jobs.c.status.in_(("failed", "expired")), "error"),
+        else_="cancelled",
+    )
+    pdf = select(
+        jobs.c.id.label("id"),
+        literal("pdf").label("type"),
+        pdf_kind.label("kind"),
+        jobs.c.status.label("state"),
+        pdf_category.label("category"),
+        jobs.c.phase.label("phase"),
+        jobs.c.progress.label("progress"),
+        jobs.c.error_code.label("error_code"),
+        jobs.c.created_at.label("created_at"),
+        func.coalesce(jobs.c.result_expires_at, jobs.c.queue_expires_at, jobs.c.expires_at).label("expires_at"),
+        and_(jobs.c.status == "succeeded", jobs.c.result_artifact.is_not(None)).label("has_result"),
+        (jobs.c.status == "failed").label("retryable"),
+        jobs.c.status.label("operation_status"),
+        func.coalesce(jobs.c.processing_policy["processing_profile"].as_string(), "basic").label("processing_profile"),
+    ).where(
+        jobs.c.owner_sub == owner,
+        jobs.c.kind.in_(PDF_KINDS),
+        pdf_action.in_(PDF_ACTIONS),
+        or_(jobs.c.error_code.is_(None), jobs.c.error_code != "queue_cleared"),
+        or_(jobs.c.result_expires_at.is_(None), jobs.c.result_expires_at > func.clock_timestamp()),
+    )
+    return union_all(office, generic, pdf).subquery("personal_queue")
 
 
 def _page(owner: str, category: Category, cursor: str | None, limit: int) -> QueuePage:
@@ -203,11 +264,12 @@ def _page(owner: str, category: Category, cursor: str | None, limit: int) -> Que
             category=row["category"],
             phase=row["phase"],
             progress=row["progress"],
-            error_detail=service.error_detail(row["error_code"]) if row["category"] == "error" else None,
+            error_detail=_error_detail(row) if row["category"] == "error" else None,
             created_at=row["created_at"],
             expires_at=row["expires_at"],
             has_result=row["has_result"],
-            retryable=row["retryable"],
+            retryable=_retryable(row),
+            processing_profile=row["processing_profile"],
         )
         for row in page
     ]
@@ -215,12 +277,80 @@ def _page(owner: str, category: Category, cursor: str | None, limit: int) -> Que
     return QueuePage(items=items, counts=counts, next_cursor=next_cursor)
 
 
+def _error_detail(row: Any) -> str:  # noqa: ANN401 - SQLAlchemy row mapping
+    if row["type"] == "pdf":
+        from src.pdf_ocr.router import _MESSAGES
+
+        return _MESSAGES.get(row["error_code"], "Не удалось обработать PDF.")
+    return service.error_detail(row["error_code"]) or "Не удалось обработать задание."
+
+
+def _retryable(row: Any) -> bool:  # noqa: ANN401 - SQLAlchemy row mapping
+    if not row["retryable"] or row["type"] == "office":
+        return bool(row["retryable"])
+    try:
+        store = artifact_store()
+        identifier = str(row["id"])
+        return store.size(identifier, "input") > 0 and (
+            row["kind"] != "restore_original" or store.size(identifier, "keys") > 0
+        )
+    except ArtifactError, OSError:
+        return False
+
+
+def _retry_restore(owner: str, identifier: str) -> JobAccepted:
+    from src.office.recovery import MAX_KEYS
+    from src.processing_profiles import load, require
+
+    try:
+        job = job_repository().get(identifier, owner_sub=owner)
+        if job.kind != "restore_original" or job.status != "failed":
+            raise JobNotFoundError(identifier)  # noqa: TRY301
+        security = require(load((job.processing_policy or {}).get("processing_profile", "basic")).profile, "office")
+        store = artifact_store()
+        source = store.path_for(job.id, "input")
+        if not 0 < store.size(job.id, "keys") <= MAX_KEYS or store.size(job.id, "name") > 2048:
+            raise JobNotFoundError(identifier)  # noqa: TRY301
+        keys = store.read(job.id, "keys")
+        name = store.read(job.id, "name").decode("utf-8")
+        with source.open("rb") as stream:
+            digest = hashlib.file_digest(stream, "sha256").hexdigest()
+        return enqueue_from_path(
+            "restore_original",
+            input_path=source,
+            input_digest=digest,
+            keys_bytes=keys,
+            filename=name,
+            owner_sub=owner,
+            job_policy=job.processing_policy,
+            processing_lane=security.lane,
+        )
+    except JobQueueFullError as error:
+        raise ApiError("queue_full", "Очередь заданий переполнена. Повторите позже.", 429) from error
+    except JobNotFoundError, ArtifactError, OSError, UnicodeError, ValueError:
+        raise ApiError("job_not_found", "Задание недоступно для повтора.", 404) from None
+
+
+@router.post(
+    "/jobs/{identifier}/retry",
+    response_model=JobAccepted,
+    status_code=202,
+    responses=error_responses(404, 422, 429, 503),
+)
+async def retry_job(
+    identifier: str, identity: Annotated[UserIdentity, Depends(require_authenticated_user)]
+) -> JobAccepted:
+    return await run_blocking(_retry_restore, identity.sub, identifier)
+
+
 def _name(row: Any) -> str | None:  # noqa: ANN401 - SQLAlchemy row mapping
     identifier = str(row["id"])
     try:
         if row["type"] == "office":
             content = office_store().read(identifier, "name.txt", limit=2048)
-        elif row["kind"].endswith("_file") and 0 < artifact_store().size(identifier, "name") <= 2048:
+        elif (
+            row["type"] == "pdf" or row["kind"].endswith("_file") or row["kind"] == "restore_original"
+        ) and 0 < artifact_store().size(identifier, "name") <= 2048:
             content = artifact_store().read(identifier, "name")
         else:
             return None
@@ -261,7 +391,7 @@ def _clear(owner: str) -> ClearResult:
                 update(jobs)
                 .where(
                     jobs.c.owner_sub == owner,
-                    jobs.c.kind.in_(ALLOWED_JOB_KINDS),
+                    jobs.c.kind.in_((*ALLOWED_JOB_KINDS, *PDF_KINDS, "restore_original")),
                     or_(jobs.c.error_code.is_(None), jobs.c.error_code != "queue_cleared"),
                     or_(jobs.c.result_expires_at.is_(None), jobs.c.result_expires_at > now),
                 )
@@ -301,13 +431,54 @@ def _revoke_job(owner: str, identifier: str) -> None:
     except ValueError:
         raise ApiError("job_not_found", "Задание не найдено.", 404) from None
     with job_repository().engine.begin() as connection:
-        now = func.clock_timestamp()
+        target = connection.execute(
+            select(jobs.c.kind, jobs.c.status).where(jobs.c.id == key, jobs.c.owner_sub == owner)
+        ).first()
+        if target is None or target.status in ("staging", "queued", "running", "cancelling"):
+            raise ApiError("job_not_found", "Задание не найдено или ещё выполняется.", 404)
+        now = connection.execute(select(func.clock_timestamp())).scalar_one()
+        if target.kind in PDF_KINDS:
+            tree = (
+                select(jobs.c.id)
+                .where(jobs.c.id == key, jobs.c.owner_sub == owner, jobs.c.kind.in_(PDF_KINDS))
+                .cte("pdf_descendants", recursive=True)
+            )
+            child = jobs.alias("pdf_child")
+            tree = tree.union_all(
+                select(child.c.id).where(
+                    child.c.owner_sub == owner,
+                    child.c.kind.in_(PDF_KINDS),
+                    child.c.processing_policy["pdf_parent"].as_string() == cast(tree.c.id, String),
+                )
+            )
+            active = ("staging", "queued", "running", "cancelling")
+            staging_deadline = now + timedelta(seconds=max(get_settings().staging_lease_seconds * 2, 120.0))
+            connection.execute(
+                update(jobs)
+                .where(jobs.c.owner_sub == owner, jobs.c.id.in_(select(tree.c.id)))
+                .values(
+                    status=case(
+                        (jobs.c.status == "staging", "failed"),
+                        (jobs.c.status == "queued", "cancelled"),
+                        (jobs.c.status.in_(("running", "cancelling")), "cancelling"),
+                        else_="expired",
+                    ),
+                    phase=case((jobs.c.status.in_(("staging", "queued")), "cancelled"), else_=jobs.c.phase),
+                    error_code=case((jobs.c.status == "staging", "queue_cleared"), else_=jobs.c.error_code),
+                    cancel_requested_at=case((jobs.c.status.in_(active), now), else_=jobs.c.cancel_requested_at),
+                    finished_at=case((jobs.c.status.in_(("staging", "queued")), now), else_=jobs.c.finished_at),
+                    result_expires_at=case((jobs.c.status == "staging", staging_deadline), else_=now),
+                    expires_at=case((jobs.c.status == "staging", staging_deadline), else_=now),
+                    updated_at=now,
+                )
+            )
+            return
         row = connection.execute(
             update(jobs)
             .where(
                 jobs.c.id == key,
                 jobs.c.owner_sub == owner,
-                jobs.c.kind.in_(ALLOWED_JOB_KINDS),
+                jobs.c.kind.in_((*ALLOWED_JOB_KINDS, "restore_original")),
                 jobs.c.status.in_(("succeeded", "failed", "cancelled", "expired")),
             )
             .values(status="expired", result_expires_at=now, expires_at=now, updated_at=now)

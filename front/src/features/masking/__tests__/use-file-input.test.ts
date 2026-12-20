@@ -104,7 +104,7 @@ describe("useFileInput — file selection", () => {
         expect(hook.result.current.drafts.state.textBaseName).toBeNull();
     });
 
-    it("routes future formats by extension even when the MIME type says text, without reading bytes", async () => {
+    it("routes PDF by extension in both modes even when the MIME type says text", async () => {
         const { hook } = setup();
         const read = mock(() => Promise.resolve("unexpected"));
         const file = new File(["example"], "sample.PDF", { type: "text/plain" });
@@ -123,8 +123,8 @@ describe("useFileInput — file selection", () => {
         expect(hook.result.current.drafts.state.input).toBe("draft");
         act(() => hook.result.current.drafts.onModeChange("unmask"));
         await act(async () => hook.result.current.file.onFileSelected(changeEvent([file])));
-        expect(hook.result.current.drafts.state.error).toContain("DOCX, XLSX или TXT");
-        expect(hook.result.current.drafts.state.selectedFile).toBeNull();
+        expect(hook.result.current.drafts.state.error).toBeNull();
+        expect(hook.result.current.drafts.state.selectedFile).toBe(file);
         expect(read).not.toHaveBeenCalled();
     });
 

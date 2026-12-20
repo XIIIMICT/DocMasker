@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import io
+import json
+import zipfile
 from collections.abc import Callable, Coroutine
 from typing import Annotated, Any, Literal
 
@@ -12,13 +15,15 @@ from starlette.types import Message
 
 from src.auth.identity import UserIdentity, require_authenticated_user
 from src.errors import ApiError, error_responses
-from src.jobs.repository import JobQueueFullError
+from src.jobs.dependencies import artifact_store, job_repository
+from src.jobs.repository import JobNotFoundError, JobQueueFullError
+from src.jobs.routing import enqueue
 from src.masking.docx_validation import DocxLimits, upload_limits
 from src.masking.executor import run_blocking
 from src.masking.profiles import requested_snapshot
 from src.office import batch, service
 from src.office.limits import MAX_DECISION_BODY
-from src.office.recovery import MAX_KEYS, RecoveryError, restore_original
+from src.office.recovery import MAX_KEYS, RecoveryError
 from src.office.repository import OfficeConflictError, OfficeNotFoundError
 from src.office.rtf_wire import MAX_INPUT as MAX_RTF_INPUT
 from src.uploads import UploadTooLargeError, cleanup, read_staged, stage_upload
@@ -66,6 +71,7 @@ class ReviewState(BaseModel):
     decisions: list[dict[str, Any]]
     processing: dict[str, Any] | None
     profile_snapshot: dict[str, Any]
+    processing_profile: Literal["basic", "enhanced", "strict"]
 
 
 class DecisionRequest(BaseModel):
@@ -91,6 +97,11 @@ class BatchItem(BaseModel):
 
 class BatchAccepted(BaseModel):
     items: list[BatchItem]
+
+
+class RestoreAccepted(BaseModel):
+    job_id: str
+    status_url: str
 
 
 def _safe_call[**P, T](function: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
@@ -124,9 +135,14 @@ def _kind(filename: str | None) -> str:
 
 @router.get("/features", responses=error_responses(401, 403, 422))
 async def features() -> dict[str, bool]:
-    from src.office.rtf_client import rtf_available  # noqa: PLC0415 - RTF is optional
+    from src.processing_profiles import available  # noqa: PLC0415
 
-    return {"docx": True, "xlsx": True, "xlsm": True, "rtf": await run_blocking(rtf_available)}
+    def collect() -> dict[str, bool]:
+        return {name: available(name, "office") for name in ("basic", "enhanced", "strict")}
+
+    levels = await run_blocking(collect)
+    ready = levels["basic"]
+    return {"docx": ready, "xlsx": ready, "xlsm": ready, "rtf": ready, **levels}
 
 
 @router.post(
@@ -136,6 +152,8 @@ async def create_document(
     file: Annotated[UploadFile, File()],
     profile_snapshot: Annotated[str, Form()],
     identity: Annotated[UserIdentity, Depends(require_authenticated_user)],
+    processing_profile: Annotated[Literal["basic", "enhanced", "strict"], Form()] = "basic",
+    pdf_handoff: Annotated[str | None, Form()] = None,
 ) -> dict[str, Any]:
     kind = _kind(file.filename)
     selection = await run_blocking(requested_snapshot, profile_snapshot, "xlsx" if kind in {"xlsx", "xlsm"} else "docx")
@@ -152,7 +170,25 @@ async def create_document(
         raise ApiError(msg, "Размер файла превышает допустимый.", status.HTTP_413_CONTENT_TOO_LARGE) from error
     try:
         source = await run_blocking(read_staged, staged)
-        return await run_blocking(_safe_call, service.create, identity.sub, kind, source, selection, file.filename)
+        try:
+            handoff = json.loads(pdf_handoff) if pdf_handoff is not None and len(pdf_handoff) <= 2 * 1024**2 else None
+        except (ValueError, RecursionError) as error:
+            msg_0 = "invalid_handoff"
+            raise ApiError(msg_0, "Не удалось передать предложения сумм.", 422) from error
+        if pdf_handoff is not None and (len(pdf_handoff) > 2 * 1024**2 or not isinstance(handoff, dict)):
+            msg_0 = "invalid_handoff"
+            raise ApiError(msg_0, "Не удалось передать предложения сумм.", 422)
+        return await run_blocking(
+            _safe_call,
+            service.create,
+            identity.sub,
+            kind,
+            source,
+            selection,
+            file.filename,
+            processing_profile,
+            handoff,
+        )
     finally:
         await run_blocking(cleanup, staged)
 
@@ -162,6 +198,7 @@ async def create_batch(
     file: Annotated[UploadFile, File()],
     profile_snapshot: Annotated[str, Form()],
     identity: Annotated[UserIdentity, Depends(require_authenticated_user)],
+    processing_profile: Annotated[Literal["basic", "enhanced", "strict"], Form()] = "basic",
 ) -> dict[str, Any]:
     if not file.filename or not file.filename.lower().endswith(".zip"):
         code = "invalid_extension"
@@ -183,7 +220,7 @@ async def create_batch(
         code = "upload_too_large"
         raise ApiError(code, "Размер ZIP превышает допустимый.", 413) from error
     try:
-        return {"items": await run_blocking(batch.create, identity.sub, staged.path, selection)}
+        return {"items": await run_blocking(batch.create, identity.sub, staged.path, selection, processing_profile)}
     finally:
         await run_blocking(cleanup, staged)
 
@@ -254,17 +291,40 @@ async def delete_document(
 @router.get("/documents/{identifier}/artifacts/{kind}", response_class=Response, responses=error_responses(404, 409))
 async def download_artifact(
     identifier: str,
-    kind: Literal["result", "keys"],
+    kind: Literal["result", "keys", "pair"],
     identity: Annotated[UserIdentity, Depends(require_authenticated_user)],
 ) -> Response:
     content, extension = await run_blocking(_safe_call, service.artifact, identity.sub, identifier, kind)
     name = f"document.{extension}" if kind == "result" else "keys.yaml"
-    mime = "application/yaml" if kind == "keys" else "application/octet-stream"
+    mime = "application/yaml" if kind == "keys" else "application/zip" if kind == "pair" else "application/octet-stream"
     return Response(content, media_type=mime, headers={"Content-Disposition": f'attachment; filename="{name}"'})
 
 
-@router.post("/recover", response_class=Response, responses=error_responses(413, 422))
-async def recover(file: Annotated[UploadFile, File()], keys: Annotated[UploadFile, File()]) -> Response:
+def _start_restore(
+    owner: str, document: bytes, capsule: bytes, profile: Literal["basic", "enhanced", "strict"], name: str
+) -> RestoreAccepted:
+    from src.processing_profiles import require  # noqa: PLC0415
+
+    security = require(profile, "office")
+    accepted = enqueue(
+        "restore_original",
+        input_bytes=document,
+        keys_bytes=capsule,
+        filename=service.display_name(name),
+        owner_sub=owner,
+        job_policy={"processing_profile": security.profile},
+        processing_lane=security.lane,
+    )
+    return RestoreAccepted(job_id=accepted.job_id, status_url=accepted.status_url)
+
+
+@router.post("/recover", response_model=RestoreAccepted, status_code=202, responses=error_responses(413, 422, 429, 503))
+async def recover(
+    file: Annotated[UploadFile, File()],
+    keys: Annotated[UploadFile, File()],
+    identity: Annotated[UserIdentity, Depends(require_authenticated_user)],
+    processing_profile: Annotated[Literal["basic", "enhanced", "strict"], Form()] = "basic",
+) -> RestoreAccepted:
     try:
         document = await stage_upload(file)
         try:
@@ -279,12 +339,44 @@ async def recover(file: Annotated[UploadFile, File()], keys: Annotated[UploadFil
         raise ApiError(msg, "Файл или ключи превышают допустимый размер.", status.HTTP_413_CONTENT_TOO_LARGE) from error
     try:
         result, encoded_keys = await run_blocking(read_staged, document), await run_blocking(read_staged, capsule)
-        original, kind = await run_blocking(_safe_call, restore_original, result, encoded_keys)
-        return Response(
-            original,
-            media_type="application/octet-stream",
-            headers={"Content-Disposition": f'attachment; filename="original.{kind}"'},
+        return await run_blocking(
+            _safe_call, _start_restore, identity.sub, result, encoded_keys, processing_profile, file.filename or ""
         )
     finally:
         await run_blocking(cleanup, document)
         await run_blocking(cleanup, capsule)
+
+
+def _restore_result(owner: str, identifier: str) -> tuple[bytes, str]:
+    try:
+        job = job_repository().get(identifier, owner_sub=owner)
+        if job.kind != "restore_original" or job.status != "succeeded" or not job.result_key:
+            raise JobNotFoundError(identifier)  # noqa: TRY301
+        packed = artifact_store().read_result(job.result_key)
+        with zipfile.ZipFile(io.BytesIO(packed)) as archive:
+            entries = archive.infolist()
+            if (
+                len(entries) != 1
+                or entries[0].filename not in {"original.docx", "original.rtf", "original.xlsx", "original.xlsm"}
+                or entries[0].file_size > 25 * 1024**2
+            ):
+                raise JobNotFoundError(identifier)  # noqa: TRY301
+            content = archive.read(entries[0])
+            if len(content) != entries[0].file_size:
+                raise JobNotFoundError(identifier)  # noqa: TRY301
+            return content, entries[0].filename
+    except JobNotFoundError, OSError, ValueError, zipfile.BadZipFile:
+        msg = "job_not_found"
+        raise ApiError(msg, "Восстановленный файл не найден.", 404) from None
+
+
+@router.get("/recover/{identifier}", response_class=Response, responses=error_responses(404))
+async def recovered_file(
+    identifier: str, identity: Annotated[UserIdentity, Depends(require_authenticated_user)]
+) -> Response:
+    content, name = await run_blocking(_restore_result, identity.sub, identifier)
+    return Response(
+        content,
+        media_type="application/octet-stream",
+        headers={"Content-Disposition": f'attachment; filename="{name}"'},
+    )

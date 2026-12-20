@@ -25,6 +25,7 @@ interface FileInputDeps {
     onCancelJob: () => void;
     update: Update;
     resetResult: () => void;
+    unlockKeys?: (file: File) => Promise<File>;
 }
 
 /**
@@ -42,6 +43,7 @@ export function useFileInput({
     onCancelJob,
     update,
     resetResult,
+    unlockKeys,
 }: FileInputDeps) {
     const [maskFormat, setMaskFormat] = useState<DocumentFormat>("office");
     const [previews, setPreviews] = useState<Partial<Record<DocumentFormat, PendingDocument>>>({});
@@ -93,8 +95,21 @@ export function useFileInput({
             setPendingFiles((current) => ({ ...current, [next]: files[0] }));
             return;
         }
+        if ("archive" in selection) {
+            resetResult();
+            update({
+                recoveryArchive: selection.archive,
+                selectedFile: null,
+                input: "",
+                demaskKeys: "",
+                keysFile: null,
+                inputTab: "data",
+            });
+            return;
+        }
         const { data, keys } = selection;
         const patch: Partial<ModeState> = {};
+        if (data || keys) patch.recoveryArchive = null;
         // Read a pair atomically. A slower read must not replace a newer file or manual edit.
         if (data && fileKind(data) === "txt") {
             try {
@@ -117,12 +132,20 @@ export function useFileInput({
         }
         if (keys) {
             try {
-                patch.demaskKeys = await keys.text();
+                const unprotected = unlockKeys ? await unlockKeys(keys) : keys;
+                patch.demaskKeys = await unprotected.text();
                 patch.keysFile = { name: keys.name, size: keys.size };
                 patch.inputTab = data ? "data" : "keys";
-            } catch {
+            } catch (error) {
+                if (error instanceof DOMException && error.name === "AbortError") return;
                 if (request === generation.current[mode])
-                    update({ error: "Не удалось прочитать файл ключей." });
+                    update({
+                        error:
+                            error instanceof Error &&
+                            error.message === "Неверный пароль или файл ключей повреждён."
+                                ? error.message
+                                : "Не удалось прочитать файл ключей.",
+                    });
                 return;
             }
         }
@@ -213,7 +236,12 @@ export function useFileInput({
             // the "nothing was masked" notice).
             cancelRead();
             resetResult();
-            update({ selectedFile: null, textBaseName: null, textFile: null });
+            update({
+                selectedFile: null,
+                recoveryArchive: null,
+                textBaseName: null,
+                textFile: null,
+            });
             if (fileInputRef.current) {
                 fileInputRef.current.value = "";
             }

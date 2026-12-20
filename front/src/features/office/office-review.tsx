@@ -4,6 +4,7 @@ import { Button, Input, TextArea } from "@heroui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 
 import { downloadBlob } from "@/features/masking/result-download";
+import { strongerProfile, type ProtectionProfile } from "@/features/protection/profile";
 import { LABEL_CATALOGUE } from "@/shared/api/labels.generated";
 
 import {
@@ -50,6 +51,8 @@ export function OfficeReview({
     onConfirm,
     onClose,
     onCancel,
+    requestPassword,
+    protection = "basic",
 }: {
     document: OfficeDocument;
     busy: boolean;
@@ -58,6 +61,8 @@ export function OfficeReview({
     onConfirm: (allowNoMatches: boolean) => Promise<void>;
     onClose: () => void;
     onCancel: () => Promise<void>;
+    requestPassword?: (minimum: number) => Promise<string>;
+    protection?: ProtectionProfile;
 }) {
     const heading = useRef<HTMLHeadingElement>(null);
     const printHost = useRef<HTMLDivElement>(null);
@@ -70,6 +75,7 @@ export function OfficeReview({
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [downloadError, setDownloadError] = useState("");
     const [printing, setPrinting] = useState(false);
+    const [protecting, setProtecting] = useState(false);
     const review = document.review;
     const blocks = review?.blocks ?? [];
     const proposals = review?.proposals ?? [];
@@ -181,6 +187,61 @@ export function OfficeReview({
         }
     }
 
+    const minimumProfile = strongerProfile(protection, document.processing_profile ?? "basic");
+    const minimumPassword = minimumProfile === "strict" ? 12 : 8;
+
+    async function downloadProtectedKeys() {
+        if (!requestPassword || protecting) return;
+        setProtecting(true);
+        setDownloadError("");
+        try {
+            const password = await requestPassword(minimumPassword);
+            const blob = await officeArtifact(document.id, "keys");
+            const { protectKeys } = await import("@/features/protection/crypto");
+            downloadBlob(
+                await protectKeys(blob, password, minimumPassword),
+                "ключи демаскировки.yaml",
+            );
+        } catch (cause) {
+            if (!(cause instanceof DOMException && cause.name === "AbortError"))
+                setDownloadError(
+                    cause instanceof Error ? cause.message : "Не удалось защитить ключи.",
+                );
+        } finally {
+            setProtecting(false);
+        }
+    }
+
+    async function downloadPair(encrypted: boolean) {
+        const requirePassword = encrypted || minimumProfile !== "basic";
+        if (protecting || (requirePassword && !requestPassword)) return;
+        setProtecting(true);
+        setDownloadError("");
+        try {
+            const password =
+                requirePassword && requestPassword ? await requestPassword(minimumPassword) : null;
+            const pair = await officeArtifact(document.id, "pair");
+            const { makePairsArchive } = await import("@/features/protection/archive");
+            downloadBlob(
+                await makePairsArchive(
+                    [pair],
+                    password,
+                    minimumPassword,
+                    undefined,
+                    encrypted || minimumProfile === "strict",
+                ),
+                "комплект документа и ключей.zip",
+            );
+        } catch (cause) {
+            if (!(cause instanceof DOMException && cause.name === "AbortError"))
+                setDownloadError(
+                    cause instanceof Error ? cause.message : "Не удалось подготовить комплект.",
+                );
+        } finally {
+            setProtecting(false);
+        }
+    }
+
     return (
         <section
             className="office-review"
@@ -199,6 +260,15 @@ export function OfficeReview({
                     </h1>
                     <p>
                         {document.kind.toUpperCase()} · Версия {document.revision}
+                    </p>
+                    <p>
+                        Профиль обработки:{" "}
+                        {
+                            { basic: "базовый", enhanced: "повышенный", strict: "строгий" }[
+                                document.processing_profile ?? "basic"
+                            ]
+                        }
+                        . Выбор выше применяется к новым документам.
                     </p>
                 </div>
                 <div className="office-review__actions">
@@ -480,12 +550,41 @@ export function OfficeReview({
                                     <Button onPress={() => void download("result")}>
                                         Скачать документ
                                     </Button>
+                                    {minimumProfile === "basic" ? (
+                                        <Button
+                                            variant="secondary"
+                                            onPress={() => void download("keys")}
+                                        >
+                                            Скачать ключи
+                                        </Button>
+                                    ) : null}
+                                    {requestPassword ? (
+                                        <Button
+                                            variant="secondary"
+                                            isDisabled={working || protecting}
+                                            onPress={() => void downloadProtectedKeys()}
+                                        >
+                                            {protecting
+                                                ? "Защищаем ключи…"
+                                                : "Скачать ключи с паролем"}
+                                        </Button>
+                                    ) : null}
                                     <Button
                                         variant="secondary"
-                                        onPress={() => void download("keys")}
+                                        isDisabled={working || protecting}
+                                        onPress={() => void downloadPair(false)}
                                     >
-                                        Скачать ключи
+                                        Скачать комплект ZIP
                                     </Button>
+                                    {requestPassword ? (
+                                        <Button
+                                            variant="secondary"
+                                            isDisabled={working || protecting}
+                                            onPress={() => void downloadPair(true)}
+                                        >
+                                            Скачать комплект ZIP с паролем
+                                        </Button>
+                                    ) : null}
                                     <Button
                                         variant="secondary"
                                         isDisabled={working || printing}
@@ -494,6 +593,11 @@ export function OfficeReview({
                                         {printing ? "Подготавливаем печать…" : "Распечатать"}
                                     </Button>
                                 </div>
+                                <p className="office-review__hint">
+                                    Комплект ZIP содержит ключи восстановления. Передавайте пароль
+                                    отдельно; повторное сохранение документа может нарушить связь с
+                                    ключами.
+                                </p>
                                 {document.kind === "xlsx" || document.kind === "xlsm" ? (
                                     <p className="office-review__hint">
                                         Печать Excel содержит видимые значения ячеек; оформление

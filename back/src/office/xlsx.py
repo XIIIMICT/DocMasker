@@ -26,7 +26,7 @@ from src.masking.xlsm_input import (
     normalize_xlsm_to_xlsx,
     validate_simple_xlsx,
 )
-from src.masking.xlsx_manual_money import validate_manual_selection
+from src.masking.xlsx_manual_money import ManualMoneySelection, manual_money_candidate, validate_manual_selection
 from src.masking.xlsx_money import _hidden
 from src.masking.xlsx_money_formulas import formula_references
 from src.masking.xlsx_money_package import refresh_formulas, replace_cell
@@ -319,7 +319,7 @@ def _metadata(roots: dict) -> list[dict[str, str]]:
     ]
 
 
-def _review(package: dict, labels: list[str]) -> dict[str, Any]:
+def _review(package: dict, labels: list[str], manual: list[dict] | None = None) -> dict[str, Any]:
     source = package["source"]
     chosen = selected_types("xlsx", labels)
     targets = _formula_targets(package)
@@ -328,6 +328,14 @@ def _review(package: dict, labels: list[str]) -> dict[str, Any]:
         fail()
     result = review_xlsx_in_memory(source, workbook, get_masker(), chosen)
     money = result.get("money_review")
+    if manual and "amount" in chosen and money:
+        known = {(item["sheet"], item["cell"], item["start"], item["end"]) for item in money["candidates"]}
+        for item in manual:
+            candidate = manual_money_candidate(source, workbook, ManualMoneySelection.model_validate(item))
+            location = candidate["sheet"], candidate["cell"], candidate["start"], candidate["end"]
+            if location not in known:
+                money["candidates"].append(candidate)
+                known.add(location)
     proposals = result["proposals"]
     if money:
         proposals.extend(
@@ -418,10 +426,10 @@ def _review(package: dict, labels: list[str]) -> dict[str, Any]:
     }
 
 
-def review(source: bytes, labels: list[str]) -> dict[str, Any]:
+def review(source: bytes, labels: list[str], manual: list[dict] | None = None) -> dict[str, Any]:
     """Accept only the normalized file whose hash will be bound to confirmation."""
     try:
-        return _review(inspect(source, expected_kind="xlsx"), labels)
+        return _review(inspect(source, expected_kind="xlsx"), labels, manual)
     except OfficeContentError:
         raise
     except Exception:  # noqa: BLE001 - malformed package errors must never expose parser messages
@@ -570,10 +578,10 @@ def verify_result(
 
 
 def _confirm(
-    source: bytes, decisions: list[dict], labels: list[str], *, allow_no_matches: bool
+    source: bytes, decisions: list[dict], labels: list[str], *, allow_no_matches: bool, manual: list[dict] | None = None
 ) -> tuple[bytes, str, dict]:
     package = inspect(source, expected_kind="xlsx")
-    current = _review(package, labels)
+    current = _review(package, labels, manual)
     proposals = {item["id"]: item for item in current["proposals"]}
     if len(decisions) > 2 * MAX_REVIEW_CELLS or any(
         not isinstance(item, dict) or not isinstance(item.get("id"), str) for item in decisions
@@ -722,10 +730,10 @@ def _confirm(
 
 
 def confirm(
-    source: bytes, decisions: list[dict], labels: list[str], *, allow_no_matches: bool
+    source: bytes, decisions: list[dict], labels: list[str], *, allow_no_matches: bool, manual: list[dict] | None = None
 ) -> tuple[bytes, str, dict]:
     try:
-        return _confirm(source, decisions, labels, allow_no_matches=allow_no_matches)
+        return _confirm(source, decisions, labels, allow_no_matches=allow_no_matches, manual=manual)
     except OfficeContentError:
         raise
     except MarkerCollisionError:

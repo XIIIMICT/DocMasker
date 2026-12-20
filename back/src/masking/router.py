@@ -52,6 +52,7 @@ if TYPE_CHECKING:
 
 router = APIRouter(tags=["masking"])
 router.include_router(profiles_router)
+_PERSONAL_RESULT_CACHE_ENABLED = False
 
 
 def _zip_response(description: str) -> dict[str, Any]:
@@ -191,11 +192,16 @@ def _cache_key(
 
 def _cache_get(key: str) -> bytes | None:
     """Cache hit is only served after input validation (§4.5)."""
+    # Personal-result cache stays disabled until isolation is verified end to end.
+    if not _PERSONAL_RESULT_CACHE_ENABLED:
+        return None
     return result_cache().get(key)
 
 
 def _cache_put(key: str, data: bytes) -> None:
     """Populate only after a fully successful computation."""
+    if not _PERSONAL_RESULT_CACHE_ENABLED:
+        return
     result_cache().put(key, data)
 
 
@@ -241,6 +247,7 @@ async def _job_overflow_async(
     filename: str,
     owner_sub: str,
     selection: ProfileSnapshot | None = None,
+    protection: str = "basic",
 ) -> JSONResponse:
     """Enqueue off the event loop (DB + staged artifact writes)."""
     try:
@@ -252,6 +259,8 @@ async def _job_overflow_async(
             filename=filename,
             owner_sub=owner_sub,
             selection=selection,
+            job_policy={"processing_profile": protection} if protection != "basic" else None,
+            processing_lane="enhanced" if protection == "enhanced" else "shared",
         )
     except JobQueueFullError as error:
         raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(error)) from error
@@ -341,7 +350,11 @@ async def mask_text_endpoint(
         )
     selection = await run_blocking(requested_snapshot, request.profile_snapshot, "text")
     input_bytes = request.text.encode("utf-8")
-    if needs_job(text=request.text):
+    if request.processing_profile != "basic":
+        from src.processing_profiles import require  # noqa: PLC0415
+
+        await run_blocking(require, request.processing_profile, "office")
+    if needs_job(text=request.text) or request.processing_profile != "basic":
         return await _job_overflow_async(
             "mask_text",
             input_bytes=input_bytes,
@@ -349,6 +362,7 @@ async def mask_text_endpoint(
             filename="",
             owner_sub=identity.sub,
             selection=selection,
+            protection=request.processing_profile,
         )
     key = _cache_key(
         "mask_text", input_bytes=input_bytes, keys_bytes=None, filename="", owner_sub=identity.sub, selection=selection
@@ -466,19 +480,25 @@ async def unmask_text_endpoint(
             status_code=status.HTTP_413_CONTENT_TOO_LARGE,
             detail=f"Ключи больше допустимых ({settings.max_keys_chars} символов).",
         )
-    try:
-        await run_blocking(validate_keys_yaml, request.keys)
-    except KeysValidationError as error:
-        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
+    if request.processing_profile == "basic":
+        try:
+            await run_blocking(validate_keys_yaml, request.keys)
+        except KeysValidationError as error:
+            raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
+    else:
+        from src.processing_profiles import require  # noqa: PLC0415
+
+        await run_blocking(require, request.processing_profile, "office")
     input_bytes = request.text.encode("utf-8")
     keys_bytes = request.keys.encode("utf-8")
-    if needs_job(text=request.text):
+    if needs_job(text=request.text) or request.processing_profile != "basic":
         return await _job_overflow_async(
             "unmask_text",
             input_bytes=input_bytes,
             keys_bytes=keys_bytes,
             filename="",
             owner_sub=identity.sub,
+            protection=request.processing_profile,
         )
     key = _cache_key("unmask_text", input_bytes=input_bytes, keys_bytes=keys_bytes, filename="", owner_sub=identity.sub)
     cached = await _cache_get_async(key)

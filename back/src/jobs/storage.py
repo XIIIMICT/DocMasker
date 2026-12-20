@@ -227,6 +227,15 @@ class ArtifactStore:
         for path in self.root.glob(f"{canonical}.result.*"):
             with suppress(FileNotFoundError):
                 path.unlink()
+        for path in self.root.glob(f"{canonical}.pdfdraft.*"):
+            with suppress(FileNotFoundError):
+                path.unlink()
+
+    def pdf_draft_path(self, job_id: str, digest: str) -> Path:
+        canonical = str(uuid.UUID(job_id))
+        if canonical != job_id.lower() or not re.fullmatch(r"[a-f0-9]{64}", digest):
+            raise ArtifactError("Invalid draft reference.")
+        return self.root / f"{canonical}.pdfdraft.{digest}"
 
 
 def cleanup_artifacts(store: ArtifactStore, jobs: list[Job]) -> int:

@@ -24,18 +24,17 @@ just seed                     # apply migrations and prepare the local Keycloak 
 just dev                      # or: just prod
 ```
 
-`just seed` runs on the host using `POSTGRES_HOST`/`POSTGRES_PORT` from `.env`
-(localhost:15433). Compose overrides `DATABASE_URL` with
-`POSTGRES_HOST_DOCKER` (the compose service name) for `back`/`worker`, following
-ReportCollector — there is no need to rewrite `.env` between host and container
-runs. `POSTGRES_PASSWORD` is read from the same components in both places.
-The local seed also creates the test login from `SUPPORT_MAIL`. See
+`just seed` uses the owner connection on the local stand, applies migrations,
+provisions restricted runtime/migrator roles, starts Keycloak and creates the
+test login from `SUPPORT_MAIL`. The app uses the runtime credentials and the
+Compose hostname; migrations use the separate migrator credentials. Set both
+independent role passwords in the root `.env` before seeding. See
 `docs/KEYCLOAK.md` for its scope and repeated-run behavior.
 
-- `just dev` starts `back-dev`, `dm-worker-dev`, `dm-front-dev` and the
-  isolated `office-runner` with
+- `just dev` starts `back-dev`, `dm-worker-dev`, `dm-front-dev`, `office-runner`
+  and `pdf-basic` with
   `develop.watch` hot-reload; `just prod` starts `dm-back`, `dm-worker`,
-  `dm-front`. Sync a running dev stack by restarting with `just dev`
+  `dm-front`, `office-runner` and `pdf-basic`. Sync a running dev stack by restarting with `just dev`
   (compose `--watch`), never `docker cp`.
 - Ports come from `.env`: front **5001**, backend **8001**; 5000/8000 belong to
   ReportCollector and must not be reused. Prod publishes the backend on
@@ -47,11 +46,36 @@ The local seed also creates the test login from `SUPPORT_MAIL`. See
   `justfile`-exported `UV_SYSTEM_CERTS` / `NODE_OPTIONS` for corporate CAs
   (`docs/WORKFLOW.md`).
 
+For enhanced processing, start `just enhanced-stand`. For a strict Office or
+PDF operation, run `just strict-office` or `just strict-pdf` on the trusted
+host before submitting it; each handler accepts one work request. Alternatively,
+run `just strict-office-service` and/or `just strict-pdf-service` under a
+trusted host service manager. Each supervisor holds a host lock, creates one
+handler at a time and starts a fresh container only after the previous one
+exits successfully; it stops on an error instead of repeatedly retrying. Stopping
+the supervisor does not abort a handler already in flight. A strict ZIP intake
+consumes one Office handler for inventory, and each later review needs another
+single-use handler. Do not start a second instance with plain `up` or mount
+the Docker socket into the app. A failed runtime or isolation probe makes the
+corresponding choice unavailable; use a host with Linux Landlock ABI at least 6
+and seccomp support rather than weakening the sandbox.
+
+Provision database roles with the owner only on the intended local or approved
+deployment database. `POSTGRES_RUNTIME_*` and `POSTGRES_MIGRATOR_*` use
+different users and passwords. The provisioner transfers only known DocMasker
+tables and grants application DML; it rejects privileged existing roles and
+runtime schema CREATE, including inherited PUBLIC rights. It does not revoke
+shared Keycloak grants. Correct shared-schema permissions with the database
+operator if this check fails. For an existing Keycloak database, bootstrap
+admin environment values do not reset a persisted admin; reconcile local
+identity credentials separately without deleting the database.
+
 ## 2. Migrations and schema
 
 ### 2.1 Revision chain and host path (legacy)
 
-- `just migrate` — `uv run --directory back alembic upgrade head`. This is the
+- `just migrate` — `uv run --directory back -m src.scripts.migrate_database`.
+  It runs Alembic as the restricted migrator and refreshes runtime table grants. This is the
   **legacy developer path**: it installs backend dependencies on the host and
   can apply a working-tree revision that differs from the deployed image.
   Deployments use §2.2 instead.
@@ -66,7 +90,8 @@ The local seed also creates the test login from `SUPPORT_MAIL`. See
   review/batch metadata with cleanup indexes. `3248fa2b6afd`
   adds the persisted user theme preference. `0006_office_reservation` records
   when a review operation starts so an interrupted enqueue can be recovered.
-  Head is `0006_office_reservation`;
+  `0007_processing_profile` binds a protection profile to an Office review;
+  `0008_pdf_drafts` adds owner-bound PDF draft revision metadata. Head is `0008_pdf_drafts`;
   run to `head` only. Existing jobs stay ownerless and are never assigned to the
   first user; drain them before migration or let their retention expire.
   Ownerless jobs are not readable through the authenticated API. The schema
@@ -94,10 +119,9 @@ the newest available source is always used. DB credentials stay in the root
 The preflight (`back/src/scripts/check_migration_target.py`) prints target
 host, port, database, schema and image — **never a password** — and refuses an
 ambiguous local target unless `ALLOW_LOCAL_DB=1` confirms the disposable/local
-stand. It honours the existing compose contract: an explicit `DATABASE_URL`
-wins; otherwise the container URL is built by `x-db-env` from `POSTGRES_*` with
+stand. An explicit `MIGRATOR_DATABASE_URL` wins; otherwise the container URL is built from the migrator role and `POSTGRES_*` with
 `POSTGRES_HOST_DOCKER` and fixed container port **5432**. For an external DB on
-another port or requiring TLS, export `DATABASE_URL` (with
+another port or requiring TLS, export `MIGRATOR_DATABASE_URL` (with
 `?sslmode=require` when needed) rather than rewriting `.env`; verify
 reachability from *inside* the one-off container.
 
@@ -107,9 +131,9 @@ Maintenance sequence (announce the window; stop writers before DDL):
 # from the repository root; each recipe rebuilds the image from the current tree
 just migrate-docker-current          # read-only: revision before
 docker compose --profile prod stop worker back   # skip if the stack is not up yet
-just migrate-docker                  # one-off `alembic upgrade head`
-just migrate-docker-current          # expect 0006_office_reservation (head)
-docker compose --profile prod up -d --no-build back worker front
+just migrate-docker                  # migrate and grant application rights
+just migrate-docker-current          # expect 0008_pdf_drafts (head)
+docker compose --profile prod up -d --no-build back worker front office-runner pdf-basic
 ```
 
 The recipes run exactly:
@@ -118,12 +142,12 @@ The recipes run exactly:
 uv run --no-sync --directory back python -m src.scripts.check_migration_target
 docker compose -f compose.yaml --profile prod build back
 docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-  run --rm --no-deps -T -e DATABASE_URL back alembic upgrade head
+  run --rm --no-deps -T back python -m src.scripts.migrate_database
 ```
 
-`--no-deps` keeps `worker`/`front` out of the one-off container; `-e DATABASE_URL`
-forwards an explicit URL only when it is set (otherwise compose's own value is
-kept). `migrate-docker-current` is the same with `alembic current`. Run exactly
+`--no-deps` keeps `worker`/`front` out of the one-off container. The override
+passes the migrator credentials and optional `MIGRATOR_DATABASE_URL`.
+`migrate-docker-current` is the same with `alembic current`. Run exactly
 one migration container: `env.py` has no advisory lock, `NullPool` holds one
 short DDL transaction, and live DML can block on `ACCESS EXCLUSIVE` locks.
 `Settings` cross-field validation runs inside the container and fails fast on a
@@ -170,13 +194,13 @@ every future seed. `back/src/scripts/check_seed_guard.py` is stdlib-only and
 runs on the **host first**; a missing opt-in exits **2** before the preflight,
 the image build or any container. It prints only gate state (no password, no
 DSN). The §2.2 preflight still follows it for all three recipes: an explicit
-`DATABASE_URL` wins and `ALLOW_LOCAL_DB=1` is required for local targets.
+`MIGRATOR_DATABASE_URL` wins and `ALLOW_LOCAL_DB=1` is required for local targets.
 
 ```sh
 # from the repository root; shell opt-ins, never .env
 just seed-docker-current       # read-only baseline: current revision + schema contract
 just seed-docker               # additive/idempotent seed, no --reset
-just seed-docker-current       # expect 0006_office_reservation + all schema items PRESENT
+just seed-docker-current       # expect 0008_pdf_drafts + all schema items PRESENT
 ```
 
 `seed-docker` runs exactly:
@@ -186,7 +210,7 @@ uv run --no-sync --directory back python -m src.scripts.check_seed_guard --mode 
 uv run --no-sync --directory back python -m src.scripts.check_migration_target
 docker compose -f compose.yaml --profile prod build back
 docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-  run --rm --no-deps -T -e DATABASE_URL back python -m src.scripts.seed_database
+  run --rm --no-deps -T back python -m src.scripts.seed_database
 ```
 
 `seed-docker-current` is read-only (no `ALLOW_SEED` needed), runs exactly one
@@ -197,12 +221,12 @@ resolved current schema:
 uv run --no-sync --directory back python -m src.scripts.check_migration_target
 docker compose -f compose.yaml --profile prod build back
 docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-  run --rm --no-deps -T -e DATABASE_URL back alembic current
+  run --rm --no-deps -T back alembic current
 docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-  run --rm --no-deps -T -e DATABASE_URL back python -m src.scripts.check_schema_contract
+  run --rm --no-deps -T back python -m src.scripts.check_schema_contract
 ```
 
-A revision of `0006_office_reservation` **and** the complete schema contract
+A revision of `0008_pdf_drafts` **and** the complete schema contract
 are both required by the read-only check. `alembic_version` alone can lie,
 and `upgrade head` is a no-op when it already reports head but a column is
 missing. No row is deleted or assigned an owner by these recipes.
@@ -211,7 +235,7 @@ missing. No row is deleted or assigned an owner by these recipes.
 only when missing, runs `alembic upgrade head` (a no-op at head) and verifies
 the required schema is present. A re-run at head logs success and changes no rows; a canary row
 survives it (verified on a disposable stand, `docs/TESTING.md`). A database at
-`0001` is advanced through `0006_office_reservation`; a database already at
+`0001` is advanced through `0008_pdf_drafts`; a database already at
 head is left as-is.
 
 **Destructive path — separate recipe.** `seed-docker-reset` is the **only**

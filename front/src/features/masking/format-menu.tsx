@@ -2,8 +2,9 @@
 
 import { Button, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { Archive, Page, PageEdit, ScanQrCode, Table2Columns, Xmark } from "iconoir-react";
-import { useState, type ReactNode, type RefObject } from "react";
+import { type ReactNode, type RefObject } from "react";
 
+import type { PdfTarget } from "@/features/pdf/api";
 import type { DragHandlers } from "@/shared/ui/pane-types";
 import { UploadDropzone } from "@/shared/ui/upload-dropzone";
 
@@ -70,8 +71,14 @@ const destinations = [
     },
 ] as const;
 
-function PdfDestinations() {
-    const [target, setTarget] = useState<(typeof destinations)[number]>(destinations[0]);
+function PdfDestinations({
+    value,
+    onChange,
+}: {
+    value: PdfTarget;
+    onChange: (value: PdfTarget) => void;
+}) {
+    const target = destinations.find((item) => item.id === value) ?? destinations[0];
     return (
         <>
             <ToggleButtonGroup
@@ -80,7 +87,7 @@ function PdfDestinations() {
                 selectedKeys={new Set([target.id])}
                 onSelectionChange={(keys) => {
                     const next = destinations.find(({ id }) => keys.has(id));
-                    if (next) setTarget(next);
+                    if (next) onChange(next.id);
                 }}
             >
                 {destinations.map(({ id, title, Icon }) => (
@@ -106,6 +113,9 @@ export function FormatEntry({
     back,
     profileAction,
     batchReport,
+    pdfTarget = "pdf",
+    onPdfTargetChange,
+    pdfResume,
     onAnalyze,
     analyzeRef,
     available = false,
@@ -120,6 +130,9 @@ export function FormatEntry({
     back: () => void;
     profileAction?: ReactNode;
     batchReport?: ReactNode;
+    pdfTarget?: PdfTarget;
+    onPdfTargetChange?: (value: PdfTarget) => void;
+    pdfResume?: ReactNode;
     onAnalyze?: () => void;
     analyzeRef?: RefObject<HTMLButtonElement | null>;
     available?: boolean;
@@ -139,7 +152,9 @@ export function FormatEntry({
                     <Icon aria-hidden />
                     {title}
                 </h1>
-                {pdf ? <PdfDestinations /> : null}
+                {pdf ? (
+                    <PdfDestinations value={pdfTarget} onChange={onPdfTargetChange ?? (() => {})} />
+                ) : null}
                 {office ? (
                     <>
                         {profileAction}
@@ -161,10 +176,18 @@ export function FormatEntry({
                             заданием в очереди. Неподдерживаемые файлы будут пропущены.
                         </p>
                     </>
+                ) : pdf ? (
+                    <>
+                        {profileAction}
+                        <p className="format-entry__note" role="status">
+                            OCR может пропустить данные. Проверяйте все страницы и найденные
+                            области.
+                        </p>
+                        {pdfResume}
+                    </>
                 ) : (
                     <p className="format-entry__note" role="status">
-                        Обработка {name} пока недоступна. Можно проверить имя и размер файла.
-                        Содержимое останется на устройстве.
+                        Выберите документ для проверки и маскирования.
                     </p>
                 )}
                 <UploadDropzone
@@ -195,13 +218,17 @@ export function FormatEntry({
                     </p>
                 ) : null}
                 <div className="format-entry__actions">
-                    {(office || (batch && preview)) && onAnalyze ? (
+                    {(office || (batch && preview) || (pdf && preview)) && onAnalyze ? (
                         <Button
                             ref={analyzeRef}
                             isDisabled={busy || !available}
                             onPress={onAnalyze}
                         >
-                            {batch ? "Начать обработку" : "Начать анализ"}
+                            {batch
+                                ? "Начать обработку"
+                                : pdf
+                                  ? "Начать распознавание"
+                                  : "Начать анализ"}
                         </Button>
                     ) : null}
                     <Button variant="tertiary" onPress={back}>

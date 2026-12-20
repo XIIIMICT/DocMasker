@@ -61,6 +61,11 @@ def main() -> None:
         command.downgrade(_alembic_config(url), "base")
     command.upgrade(_alembic_config(url), "head")
 
+    if make_url(url).username == settings.postgres_migrator_user:
+        from src.scripts.database_roles import grant_after_migration  # noqa: PLC0415
+
+        grant_after_migration(settings, url)
+
     engine = create_engine(url)
     with engine.connect() as connection:
         missing = missing_schema_contract(connection)

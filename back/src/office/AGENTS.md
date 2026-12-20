@@ -35,7 +35,13 @@ belong in `docs/DOCX_SUPPORT.md`, `docs/ARCHITECTURE.md`, `docs/API.md` and
 - A sanitized display name may be stored in the private `name.txt` artifact
   and returned only to the authenticated owner. It must not enter SQL or logs.
   New reviews do not implicitly delete previous sessions.
-- ZIP intake validates paths, member types and actual decompressed size before
-  submitting any document. Accepted entries use the same owner-scoped review
-  path and selected categories; report per-file admission failures explicitly.
-  Batch results and recovery are currently individual, not a combined package.
+- The isolated handler validates ZIP paths, member types and actual expanded
+  size before submission. Accepted entries use owner-scoped reviews and the
+  selected categories. Pair packages and all-or-nothing batch recovery are
+  assembled in the browser; never log or send their passwords to the server.
+- Review, confirmation, ZIP inventory, RTF conversion and original recovery
+  run in the selected credential-free isolated Office handler; readiness must
+  probe its actual fingerprint. A strict handler is single-use, and enhanced
+  jobs use the dedicated lane. No weaker-profile fallback is allowed.
+- A PDF-to-XLSX handoff is accepted only with the exact source digest; money
+  selections are recomputed against the workbook and require user decisions.

@@ -90,8 +90,10 @@ async def test_post_mask_endpoint() -> None:
     }
 
 
-async def test_post_mask_endpoint_cache_hit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """§4.6-1: repeated identical sync input is served from the cache."""
+async def test_post_mask_endpoint_does_not_cache_personal_results(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    """Personal results do not use the shared cache while isolation is unverified."""
     from src.config import Settings
     from src.jobs import dependencies
     from src.jobs.cache import CacheArtifactStore, ResultCache, build_cache_key, fingerprint_for
@@ -109,7 +111,8 @@ async def test_post_mask_endpoint_cache_hit(monkeypatch: pytest.MonkeyPatch, tmp
         }
     )
     cache = ResultCache(cfg, CacheArtifactStore(tmp_path))
-    cache._client = _EndpointFakeValkey()
+    fake = _EndpointFakeValkey()
+    cache._client = fake
     monkeypatch.setattr(router, "result_cache", lambda: cache)
     monkeypatch.setattr(dependencies, "result_cache", lambda: cache)
 
@@ -119,7 +122,8 @@ async def test_post_mask_endpoint_cache_hit(monkeypatch: pytest.MonkeyPatch, tmp
         second = await client.post("/api/mask", json={"text": "Иван Петров"})
     assert first.status_code == second.status_code == 200
     assert first.json() == second.json()
-    assert cache.metrics["hits"] == 1
+    assert cache.metrics["hits"] == 0
+    assert not fake.data
     key = build_cache_key(cfg, fingerprint_for("mask_text", input_bytes="Иван Петров".encode()))
     assert key.startswith("docmasker:result:v1:mask_text:")
 

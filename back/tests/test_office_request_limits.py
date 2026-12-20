@@ -48,6 +48,7 @@ async def test_bounded_decision_request_keeps_the_json_contract(monkeypatch) -> 
             "review": None,
             "decisions": decisions,
             "processing": None,
+            "processing_profile": "basic",
             "profile_snapshot": {},
         }
 

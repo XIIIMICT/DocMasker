@@ -32,6 +32,7 @@ class StagingMixin(RepositoryBase):
         cache_key: str,
         owner_sub: str | None = None,
         processing_policy: dict | None = None,
+        processing_lane: str = "shared",
     ) -> tuple[Job, bool]:
         """
         Insert a `staging` row, or attach to an identical active job (§4.5).
@@ -53,6 +54,7 @@ class StagingMixin(RepositoryBase):
                 .where(
                     jobs.c.cache_key == cache_key,
                     jobs.c.owner_sub == owner_sub,
+                    jobs.c.processing_lane == processing_lane,
                     jobs.c.status.in_(("staging", "queued", "running", "cancelling")),
                 )
                 .order_by(jobs.c.created_at)
@@ -74,6 +76,7 @@ class StagingMixin(RepositoryBase):
                         id=job_id,
                         owner_sub=owner_sub,
                         processing_policy=processing_policy,
+                        processing_lane=processing_lane,
                         kind=kind,
                         status="staging",
                         phase="queued",

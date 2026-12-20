@@ -13,7 +13,7 @@ from pathlib import Path
 from src.office.repository import OfficeNotFoundError, OfficeRepository
 
 _NAME = re.compile(
-    r"(?:name\.txt|original\.(?:docx|xlsx|xlsm|rtf|pdf)|normalized\.(?:docx|xlsx|pdf)|"
+    r"(?:name\.txt|handoff\.json|original\.(?:docx|xlsx|xlsm|rtf|pdf)|normalized\.(?:docx|xlsx|pdf)|"
     r"analysis-[a-f0-9]{64}\.json|decisions-[a-f0-9]{64}\.json|normalized-[a-f0-9]{64}\.(?:docx|xlsx)|"
     r"result-[a-f0-9]{64}\.(?:docx|xlsx|pdf)|keys-[a-f0-9]{64}\.yaml)\Z"
 )

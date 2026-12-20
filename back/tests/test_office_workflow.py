@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import io
 import json
+import tempfile
 import uuid
+import zipfile
+from pathlib import Path
 from typing import TYPE_CHECKING, Literal
 
 import pytest
@@ -11,6 +15,7 @@ from httpx2 import ASGITransport, AsyncClient
 from sqlalchemy import text
 from test_docx import _build_docx
 from test_jobs_worker import _run, env, worker  # noqa: F401 - pytest fixtures
+from test_office_xlsx import workbook_bytes
 
 from src.auth.identity import UserIdentity, require_authenticated_user
 from src.jobs.dependencies import artifact_store, job_repository
@@ -26,10 +31,33 @@ if TYPE_CHECKING:
 @pytest.fixture
 def office_settings(env: Settings, monkeypatch: pytest.MonkeyPatch) -> Settings:  # noqa: F811
     import src.office.dependencies as office_deps
+    import src.office.engine_client as office_client
+    import src.office.engine_native as office_native
     import src.office.service as office_service
+    import src.processing_profiles as profiles
+    from src.jobs.operations import JobExecutionError
+    from src.office.recovery import RecoveryError
 
     monkeypatch.setattr(office_deps, "get_settings", lambda: env)
     monkeypatch.setattr(office_service, "get_settings", lambda: env)
+    monkeypatch.setattr(profiles, "available", lambda *_args: True)
+
+    def fake_transport(root, source, options, inputs, *, checkpoint, path=None) -> dict[str, bytes]:
+        # Exercise the real child operation locally; sandbox conformance is a
+        # separate Linux integration check, not a property of this fake.
+        checkpoint()
+        with tempfile.TemporaryDirectory(dir=root) as directory:
+            workspace = Path(directory)
+            (workspace / "source").write_bytes(source)
+            for name, value in inputs.items():
+                (workspace / name).write_bytes(value)
+            try:
+                return office_native._execute(workspace, options)
+            except RecoveryError as error:
+                msg = "invalid_keys"
+                raise JobExecutionError(msg) from error
+
+    monkeypatch.setattr(office_client, "execute", fake_transport)
     return env
 
 
@@ -105,14 +133,19 @@ async def test_docx_review_confirmation_and_exact_recovery(
             headers=origin,
             files={"file": ("result.docx", result.content), "keys": ("keys.yaml", keys.content)},
         )
-        assert recovered.status_code == 200
-        assert recovered.content == source
+        assert recovered.status_code == 202
+        recovery_job = recovered.json()["job_id"]
+        assert _run(worker, office_settings, recovery_job).status == "succeeded"
+        result_response = await client.get(f"/api/office/recover/{recovery_job}")
+        assert result_response.status_code == 200
+        assert result_response.content == source
         substituted = await client.post(
             "/api/office/recover",
             headers=origin,
             files={"file": ("result.docx", result.content + b"x"), "keys": ("keys.yaml", keys.content)},
         )
-        assert substituted.status_code == 422
+        assert substituted.status_code == 202
+        assert _run(worker, office_settings, substituted.json()["job_id"]).status == "failed"
         stale = await client.patch(
             f"/api/office/documents/{identifier}",
             headers=origin,
@@ -160,6 +193,31 @@ async def test_office_access_is_owner_scoped(office_settings: Settings, worker: 
             assert (await client.get(f"/api/office/documents/{identifier}/artifacts/result")).status_code == 404
         finally:
             app.dependency_overrides[require_authenticated_user] = original_override
+
+
+async def test_batch_submits_each_supported_file_to_owner_review(
+    office_settings: Settings,
+    worker: Worker,  # noqa: F811
+) -> None:
+    source = io.BytesIO()
+    with zipfile.ZipFile(source, "w") as archive:
+        archive.writestr("one.docx", _build_docx())
+        archive.writestr("two.xlsx", workbook_bytes())
+        archive.writestr("ignored.txt", "synthetic")
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        response = await client.post(
+            "/api/office/batches",
+            headers={"Origin": office_settings.auth_app_origin},
+            data={"profile_snapshot": selection()},
+            files={"file": ("batch.zip", source.getvalue())},
+        )
+        assert response.status_code == 202
+        items = response.json()["items"]
+        assert [item["status"] for item in items] == ["accepted", "accepted", "skipped"]
+        for item in items[:2]:
+            row = office_repository().get(item["id"], "test-subject")
+            assert _run(worker, office_settings, str(row["review_job_id"])).status == "succeeded"
+            assert (await client.get(f"/api/office/documents/{item['id']}")).json()["state"] == "ready"
 
 
 async def test_expiry_revokes_running_review_then_removes_its_artifacts(

@@ -10,7 +10,7 @@ this file in the same change (see "Documentation discipline").
 2. Dependencies: `just deps` (`uv sync --directory back` + `bun install --cwd front`).
 3. Start the data stand once, in the ReportCollector pattern:
    `just db-stand` (PostgreSQL + Valkey from `infra/compose.db.yaml`), then
-   `just seed` (applies Alembic to head — currently `0006_office_reservation` —
+   `just seed` (applies Alembic to head — currently `0008_pdf_drafts` —
    and checks the job schema; idempotent). It also starts local Keycloak
    and seeds the test login from `SUPPORT_MAIL`, as described in
    `docs/KEYCLOAK.md`. `just auth-stand` starts Keycloak separately.
@@ -34,7 +34,9 @@ this file in the same change (see "Documentation discipline").
 4. Run: `just dev` (compose, profile `dev`, hot-reload via `--watch`) — starts
    `dm-back-dev`, `dm-worker-dev`, `dm-front-dev` against the existing stand.
    `just prod` starts `dm-back`, `dm-worker`, `dm-front`. PostgreSQL is the
-   authoritative job store; `jobs-data` holds only artifacts.
+   authoritative job store; `jobs-data` holds only artifacts. Optional
+   `just strict-office-service` / `just strict-pdf-service` run the one-shot
+   supervisors on the trusted host; see `docs/OPERATIONS.md`.
 
 There are no host-run recipes for the servers (`just back` / `just front` are commented out in the `justfile`). If needed, run the backend manually with Granian: `uv run --directory back granian --interface asgi --reload --reload-ignore-dirs logs src.main:app --port 8001`. For host-run installs the `justfile` exports `UV_SYSTEM_CERTS=1` and `NODE_OPTIONS=--use-system-ca` so corporate CAs are trusted.
 
@@ -221,7 +223,7 @@ expensive run already in progress.
 | `Nightly gitleaks (existing green gate)` | full-history gitleaks, reused verbatim from `ci.yaml` | — (summary only) |
 | `Nightly production image smoke` | builds the exact prod images with separate `*-nightly` GHA cache scopes, boots `back`+`worker`+`front` through `infra/compose.ci.yaml`, migrates, asserts smoke discovery, runs Playwright `smoke` against the tested image on loopback 15001; `if: always()` log collection and `down --volumes --remove-orphans` | `nightly-browser-and-container-reports` (Playwright report, test results, container logs) |
 | `Nightly one-off Docker migration smoke` | builds the prod backend image, runs the preflight + one-off `alembic upgrade head` through `infra/compose.migrate.yaml` against a throwaway schema in a fresh CI Postgres service (`alembic current` before/after and the full schema contract, `DROP SCHEMA ... CASCADE` in `finally`); never touches `dm_ci`/`dm_test` or a production DB | — |
-| `Nightly one-off Docker seed smoke` | builds the prod backend image, installs pinned `just`, runs `just seed-docker` twice (idempotency) with `ALLOW_SEED=1` / `ALLOW_LOCAL_DB=1` against a throwaway schema, asserts `0006_office_reservation` and the owner/workflow schema contract via `just seed-docker-current`, drops the scratch schema in `if: always()`; never seeds a production DB and adds no required PR check | — |
+| `Nightly one-off Docker seed smoke` | builds the prod backend image, installs pinned `just`, runs `just seed-docker` twice (idempotency) with `ALLOW_SEED=1` / `ALLOW_LOCAL_DB=1` against a throwaway schema, asserts `0008_pdf_drafts` and the owner/workflow schema contract via `just seed-docker-current`, drops the scratch schema in `if: always()`; never seeds a production DB and adds no required PR check | — |
 
 Only synthetic CI fixtures are hardcoded: loopback `127.0.0.1` service URLs,
 `ci_password`, `ci_cache_password` and `ci-only-cache-secret-…`. They are

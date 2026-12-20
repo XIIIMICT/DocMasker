@@ -13,6 +13,7 @@ id = "check-merge-conflict"
 
 [[repos.hooks]]
 id = "check-added-large-files"
+exclude = '^back/config/ocr/ru_RU\.dic$'
 
 [[repos.hooks]]
 id = "check-yaml"

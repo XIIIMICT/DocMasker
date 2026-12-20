@@ -27,18 +27,18 @@ container. **Exact versions are in `bun.lock`**, not in `package.json` ranges.
 `bun run format` can rewrite line breaks in untouched files — check `git status`
 and `git diff` afterwards. The current unit inventory and the Playwright `smoke`
 discovery guard live in `docs/TESTING.md` §1. The `smoke`
-project currently lists 79 tests in twelve spec files including `health`, `auth` (8 —
+project currently lists 80 tests in thirteen spec files including `health`, `auth` (8 —
 Keycloak login/return, session and origin checks, two-user job isolation,
 profile-only theme and logout controls), `smoke` (16 —
 page/mode/layout and text mask+unmask), `smoke-file` (4 — DOCX masking,
 placeholders, unused keys, review revisions), `smoke-job` (3 — job submission,
 cancel, result manifest), `smoke-intake` (4), `smoke-review` (3), `smoke-profiles` (4),
-`smoke-office` (5 — isolation and Office recovery), `smoke-a11y` (20 — support motion/focus, axe scans,
+`smoke-office` (5 — isolation and Office recovery), `smoke-pdf` (1 — mocked PDF review, draft and export), `smoke-a11y` (20 — support motion/focus, axe scans,
 keyboard), `rerender-smoke` and `hover-smoke`; it needs a prepared stack and
 probe files are excluded. CI pipes `playwright test --project=smoke --list`
-into `bun e2e/check-smoke-discovery.mjs`, which requires all twelve exact
+into `bun e2e/check-smoke-discovery.mjs`, which requires all thirteen exact
 basenames, ≥8 in the auth spec, ≥16 in the main spec, ≥4 in the file spec,
-≥3 jobs, ≥4 intake, ≥3 review, ≥4 masking profiles, ≥5 Office, ≥20 a11y and ≥79 overall — the per-spec floors keep the split's
+≥3 jobs, ≥4 intake, ≥3 review, ≥4 masking profiles, ≥5 Office, ≥1 PDF, ≥20 a11y and ≥80 overall — the per-spec floors keep the split's
 coverage individually guarded. `playwright.config.ts` `testMatch` covers every
 `smoke-*` name. The listing needs no running stack:
 
@@ -134,8 +134,17 @@ TypeScript indexing"). Durable coding rules:
    while its isolated converter reports ready. Route the picker and drag events
    through `document-formats.ts` and `use-file-input.ts`. ZIP intake submits
    supported files as individual Office reviews, with the selected categories
-   applied to each. PDF currently retains only local name and size; do not send
-   it to the Office endpoint.
+   applied to each. PDF masking and OCR export go through `features/pdf` and
+   the owner-scoped PDF API; only the editable DOCX/XLSX export may be handed
+   to Office review. Require page confirmation and warn that OCR and the
+   recognized download can contain unmasked sensitive data.
+   `features/protection` keeps the protection profile separate from category
+   presets, prompts for passwords locally, encrypts keys before download and
+   enforces the stronger of current and saved document requirements. Never
+   send passwords or store documents/keys in browser storage. Numbered pair
+   recovery is all-or-nothing; document-only and originals-only ZIPs remain
+   separate, without automatic encryption. Ask before each strict one-shot
+   operation, including the final Office confirmation.
    Read a recovery document and YAML atomically, in either order. Invalidate
    outstanding reads on new input. Uploaded TXT opens in-page review and
    requires confirmation before either download. Pasted input can skip review.

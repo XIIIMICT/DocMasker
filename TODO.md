@@ -16,19 +16,20 @@ The historical phases under “Completed” below refer to the earlier dev work.
 | Area | Present in this branch | Remaining work |
 |---|---|---|
 | 1. Login and interface | Keycloak OIDC, signed session and identity, owner checks, profile dialog, saved account theme, confirmed logout, support and dev branding. The header opens the profile. | Test the target issuer and deployment before release. See `docs/PRODUCTION_READINESS.md`. |
-| 2. Storage and jobs | Linear migrations, staging recovery and lease fencing, per-owner deduplication and cache, review metadata and private storage. Office review and confirmation jobs use owner-scoped publication and expiry cleanup. | Prove all remaining revision and lease races and bounded deletion before enabling reuse; add batch storage and cleanup. |
-| 3. Analysis | Extra detectors, optional amounts, compound placeholders, three category presets and saved browser templates. Text, TXT and Office reviews bind the selected categories to the source and rules. Text review supports manual ranges, decisions, search and recovery verification. | Carry the selected categories into PDF review and confirmation. |
-| 4. Office | DOCX, XLSX and XLSM have a single review and confirmation workflow with revision checks and original recovery. Word preview and confirmed-result printing use sandboxed frames; Excel printing uses saved visible values. ZIP intake validates the archive and submits separate reviews using the selected categories. RTF uses an isolated converter when its readiness probe succeeds. | Finish the Office review experience and verification matrix, exercise RTF on a supported host, and add aggregate batch export and recovery. |
-| 5. Isolation | Development and CI Keycloak stands, plus the three approved protection pictograms. | Add availability checks, the protection choice on the working page, isolated Office and PDF runners, enhanced routing, strict one-shot handling, runtime DB grants and Linux isolation tests. No protection tier is available yet. |
-| 6. PDF | PDF selection and destination controls are available locally. No PDF processing path is exposed. | Add raster masking, optional pixel recovery, OCR review, dictionary checks, editable DOCX/XLSX export and handoff to Office. |
-| 7. Recovery and packages | Plain text YAML remains available; confirmed Office documents use a result-bound v2 original recovery pair. ZIP intake validates Office members, and the queue can download confirmed documents as a documents-only archive. | Add browser password policy, protected key/pair downloads and all-or-nothing recovery across sessions. |
-| 8. Queue and release | The personal queue combines Office sessions and generic jobs with cursor pagination, counters, filters, progress, deadlines, individual and snapshot-wide deletion, cancellation, Office analysis retry and review reopening. Cleanup reports pending background work. OpenAPI types cover the routes. | Extend cleanup to future PDF and batch artifacts, broaden retry support and add CI/browser coverage for the queue. |
+| 2. Storage and jobs | Owner-scoped workflows, fenced attempts, revisioned private PDF drafts and snapshot deletion of PDF descendants. Personal-result cache is disabled pending verification. | Repeat lease, revision and cleanup races under load on a supported host. |
+| 3. Analysis | Detectors, optional amounts, category presets and source-bound selections for text, Office and PDF. | Verify category changes, recovery and review behavior across formats. |
+| 4. Office | DOCX, XLSX, XLSM and RTF review and bound recovery; isolated ZIP inventory, pair export and batch recovery. | Exercise real RTF/Office handlers on a supported Linux host and complete the verification matrix. |
+| 5. Isolation | Per-operation handler readiness, separate enhanced queue, one-shot strict handlers and restricted runtime/migrator roles. | Exercise real handler isolation and one-shot behavior on Linux with Landlock ABI 6 or newer. |
+| 6. PDF | Raster masking, optional pixel recovery, OCR editing, local dictionary, editable DOCX/XLSX and Office handoff. Real OCR and exports have component coverage; protected handler execution requires a supported Linux host. | Exercise rotations, corrections and Office handoff through the actual isolated handlers. |
+| 7. Recovery and packages | Browser-only password handling, protected YAML, profile-bound downloads, numbered pair packages and all-or-nothing recovery. | Verify all tiers, password failures, tampering, cancellation and cross-session recovery. |
+| 8. Queue and release | Personal queue includes Office, PDF and recovery, with retry, owner-scoped cleanup and derived-work revocation. OpenAPI, CI definitions, backend/frontend tests and authenticated browser coverage are updated. | Complete browser scenarios that require real isolated handlers. |
 
 The source's temporary authentication, messaging integrations, alternate
 palettes, extra artwork and older key schemes are intentionally excluded.
 Account preferences, detector categories and document protection are separate.
-The remaining work starts with connecting the review workflow to the
-owner-scoped storage and enforcing cleanup for every derived artifact.
+Implementation and the current unverified integration are tracked separately
+from the target-host operator gates below. Do not mark the port complete until
+the required checks have run on the resulting tree.
 
 ## Follow-up remediation — current state
 
@@ -46,7 +47,7 @@ owner-scoped storage and enforcing cleanup for every derived artifact.
 - **A2 strict result-manifest completeness — done.** Contract:
   `docs/API.md` §`manifest.json`; producer/consumer parity:
   `docs/DOCX_SUPPORT.md` §"Result manifest".
-- **A4 smoke discovery — done.** Current inventory is **74 tests / 11 specs**
+- **A4 smoke discovery — done.** Current inventory is **80 tests / 13 specs**
   (including four masking-profile and eight Keycloak, ownership and account checks). Commands and
   discovery floors are in `front/AGENTS.md` and `docs/TESTING.md` §1.
   Earlier 23/35/40/41 counts are dated evidence in git.
@@ -77,9 +78,9 @@ runtime dependency.
   There is no image version parameter. No second migrate image, no new secret
   store; the root `.env` stays the only credential source.
 - `back/src/scripts/check_migration_target.py` is a loud, stdlib-only preflight:
-  target host/port/database/schema/image, never a password; `DATABASE_URL` wins
+  target host/port/database/schema/image, never a password; `MIGRATOR_DATABASE_URL` wins
   over `POSTGRES_HOST_DOCKER`; an ambiguous local target needs `ALLOW_LOCAL_DB=1`.
-  Run to `head` (`0001_jobs` → `0006_office_reservation`) only; there is no
+  Run to `head` (`0001_jobs` → `0008_pdf_drafts`) only; there is no
   automatic row deletion or destructive cleanup. `dm-jobs-data` is **not**
   covered by migrations.
 - Canonical procedure: `docs/OPERATIONS.md` §2.2; maintenance window and rollback:
