@@ -1,10 +1,13 @@
 "use client";
 
 import { Button } from "@heroui/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { readErrorDetail } from "@/features/masking/mask-requests";
+import { downloadBlob } from "@/features/masking/result-download";
 import type { ClearResult, QueueItem, QueuePage } from "@/shared/api/generated/openapi";
+
+import { collectDocuments } from "./download-documents";
 
 import "./queue-dashboard.css";
 
@@ -74,7 +77,19 @@ export function QueueDashboard({
     const [busy, setBusy] = useState<string | null>(null);
     const [error, setError] = useState("");
     const [notice, setNotice] = useState("");
+    const [selected, setSelected] = useState<Record<string, "docx" | "xlsx">>({});
+    const archiveRequest = useRef<AbortController | null>(null);
+    const mounted = useRef(true);
     const cursor = cursors[pageIndex] ?? null;
+    const selectedCount = Object.keys(selected).length;
+
+    useEffect(() => {
+        mounted.current = true;
+        return () => {
+            mounted.current = false;
+            archiveRequest.current?.abort();
+        };
+    }, []);
 
     useEffect(() => {
         let controller = new AbortController();
@@ -130,7 +145,14 @@ export function QueueDashboard({
             const response = await fetch(url, { method: action === "retry" ? "POST" : "DELETE" });
             if (!response.ok && !(action === "delete" && response.status === 404))
                 throw new Error(await readErrorDetail(response));
-            if (action === "delete" && item.type === "office") onDeleteOffice(item.id);
+            if (action === "delete" && item.type === "office") {
+                onDeleteOffice(item.id);
+                setSelected((value) => {
+                    const next = { ...value };
+                    delete next[item.id];
+                    return next;
+                });
+            }
             setRefresh((value) => value + 1);
         } catch (cause) {
             setError(cause instanceof Error ? cause.message : "Не удалось изменить задание.");
@@ -150,6 +172,7 @@ export function QueueDashboard({
             if (!response.ok) throw new Error(await readErrorDetail(response));
             const result = (await response.json()) as ClearResult;
             onClearOffice();
+            setSelected({});
             setNotice(
                 `Очистка запрошена для ${result.pending} заданий. Файлы удаляются в фоновом режиме.`,
             );
@@ -161,6 +184,44 @@ export function QueueDashboard({
             setError(cause instanceof Error ? cause.message : "Не удалось очистить очередь.");
         } finally {
             setBusy(null);
+        }
+    }
+
+    function toggleSelection(item: QueueItem) {
+        setSelected((value) => {
+            const next = { ...value };
+            if (item.id in next) delete next[item.id];
+            else if (Object.keys(next).length < 20)
+                next[item.id] = item.kind === "xlsx" || item.kind === "xlsm" ? "xlsx" : "docx";
+            return next;
+        });
+    }
+
+    async function downloadSelected() {
+        if (busy || !selectedCount) return;
+        const controller = new AbortController();
+        archiveRequest.current = controller;
+        setBusy("archive");
+        setError("");
+        setNotice("Подготавливаем архив документов…");
+        try {
+            const files = Object.entries(selected).map(([id, extension]) => ({ id, extension }));
+            const blob = await collectDocuments(files, controller.signal, (completed, total) =>
+                setNotice(`Подготовлено документов: ${completed} из ${total}.`),
+            );
+            if (!controller.signal.aborted) {
+                downloadBlob(blob, "документы.zip");
+                setNotice("Архив содержит только документы. Ключи скачиваются отдельно.");
+            }
+        } catch (cause) {
+            if (!controller.signal.aborted)
+                setError(cause instanceof Error ? cause.message : "Не удалось собрать архив.");
+            else if (mounted.current) setNotice("Сборка архива отменена.");
+        } finally {
+            if (archiveRequest.current === controller) {
+                archiveRequest.current = null;
+                if (mounted.current) setBusy(null);
+            }
         }
     }
 
@@ -203,6 +264,31 @@ export function QueueDashboard({
                     Очистить всё
                 </Button>
             </div>
+            {selectedCount ? (
+                <div className="personal-queue__archive">
+                    <span>
+                        Выбрано документов: {selectedCount} из 20. Ключи скачиваются отдельно.
+                    </span>
+                    {busy === "archive" ? (
+                        <Button
+                            size="sm"
+                            variant="tertiary"
+                            onPress={() => archiveRequest.current?.abort()}
+                        >
+                            Отменить сборку
+                        </Button>
+                    ) : (
+                        <Button
+                            size="sm"
+                            variant="secondary"
+                            isDisabled={!!busy}
+                            onPress={() => void downloadSelected()}
+                        >
+                            Скачать документы ZIP
+                        </Button>
+                    )}
+                </div>
+            ) : null}
             {error ? (
                 <p role="alert" className="personal-queue__error">
                     {error}
@@ -221,6 +307,20 @@ export function QueueDashboard({
                 {page?.items.map((item) => (
                     <article key={`${item.type}:${item.id}`} className="personal-queue__item">
                         <div className="personal-queue__item-main">
+                            {item.type === "office" && item.has_result ? (
+                                <label className="personal-queue__select">
+                                    <input
+                                        type="checkbox"
+                                        checked={item.id in selected}
+                                        disabled={
+                                            !!busy ||
+                                            (!(item.id in selected) && selectedCount >= 20)
+                                        }
+                                        onChange={() => toggleSelection(item)}
+                                    />
+                                    <span>Добавить в архив</span>
+                                </label>
+                            ) : null}
                             <strong>{itemName(item)}</strong>
                             <span>
                                 {stateNames[item.state] ?? "Обработка"} · создано{" "}

@@ -359,6 +359,12 @@ existing cancellation endpoint. Office entries use the Office delete endpoint.
 The queue and artifacts use the same authentication and no-store policy as the
 rest of the API.
 
+The queue can collect up to 20 confirmed Office result files into a
+documents-only ZIP in the browser, with a 100 MiB total limit. Each result is
+fetched through the authenticated artifact endpoint; any failed or cancelled
+fetch prevents archive download. Keys and originals are not included and must
+be handled separately. This is not a recovery-pair package.
+
 `DELETE /api/queue` revokes the owner's current database snapshot across all
 pages, marks running jobs for cancellation and returns `{deleted, pending,
 failed}`. Revocation is immediate; `pending` counts entries awaiting background

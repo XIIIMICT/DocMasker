@@ -295,6 +295,9 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   The queue exposes only the server's status and progress and uses the
   authorized result, cancellation and deletion endpoints. Bulk cleanup reports
   its pending background work instead of claiming files are already gone.
+- The queue's documents-only ZIP fetches each confirmed result through its
+  owner-checked endpoint, caps the file count and total bytes, and must not
+  include keys, originals or a partial archive after an error or cancellation.
 - `features/office/print-result.ts` fetches the current confirmed artifact and
   prints inside a script-free sandbox with network requests blocked. Excel
   printing reconstructs visible saved values as text; it never evaluates
