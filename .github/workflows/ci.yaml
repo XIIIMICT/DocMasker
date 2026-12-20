@@ -81,7 +81,7 @@ jobs:
           --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.15"
           enable-cache: true
@@ -131,7 +131,7 @@ jobs:
           --health-interval 2s --health-timeout 5s --health-retries 30
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.15"
           enable-cache: true
@@ -149,7 +149,7 @@ jobs:
       AUTH_SECRET: ci-only-docmasker-auth-secret-at-least-32-bytes
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.15"
           enable-cache: true
@@ -192,7 +192,7 @@ jobs:
           # Exact pin: a floating minor version lets a
           # patch release change coverage output and Playwright behaviour.
           bun-version: "1.5.0"
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: "26"
       - run: bun install --frozen-lockfile
@@ -222,7 +222,7 @@ jobs:
       AUTH_SECRET: ci-only-docmasker-auth-secret-at-least-32-bytes
     steps:
       - uses: actions/checkout@v7.0.1
-      - uses: astral-sh/setup-uv@v10.4.0
+      - uses: astral-sh/setup-uv@v10.4.2
         with:
           python-version: "3.15"
           enable-cache: true
@@ -233,7 +233,7 @@ jobs:
         with:
           # Same exact pins as the front job: generator output must be stable.
           bun-version: "1.5.0"
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: "26"
       - run: bun install --frozen-lockfile
@@ -255,7 +255,7 @@ jobs:
           # Exact pin: a floating minor version lets a
           # patch release change coverage output and Playwright behaviour.
           bun-version: "1.5.0"
-      - uses: actions/setup-node@v7.1.0
+      - uses: actions/setup-node@v7.2.0
         with:
           node-version: "26"
       - uses: docker/setup-buildx-action@v4.4.1
