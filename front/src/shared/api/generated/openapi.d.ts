@@ -67,8 +67,11 @@ export interface BatchItem {
 
 /** Body_create_batch_api_office_batches_post */
 export interface BodyCreateBatchApiOfficeBatchesPost {
-    /** File */
-    file: File | Blob;
+    /**
+     * File
+     * @format binary
+     */
+    file: File;
     /**
      * Processing Profile
      * @default "basic"
@@ -80,8 +83,11 @@ export interface BodyCreateBatchApiOfficeBatchesPost {
 
 /** Body_create_document_api_office_documents_post */
 export interface BodyCreateDocumentApiOfficeDocumentsPost {
-    /** File */
-    file: File | Blob;
+    /**
+     * File
+     * @format binary
+     */
+    file: File;
     /** Pdf Handoff */
     pdf_handoff?: string | null;
     /**
@@ -95,8 +101,11 @@ export interface BodyCreateDocumentApiOfficeDocumentsPost {
 
 /** Body_create_review_api_pdf_reviews_post */
 export interface BodyCreateReviewApiPdfReviewsPost {
-    /** File */
-    file: File | Blob;
+    /**
+     * File
+     * @format binary
+     */
+    file: File;
     /**
      * Mode
      * @default "mask"
@@ -116,8 +125,9 @@ export interface BodyMaskFileEndpointApiMaskFilePost {
     /**
      * File
      * DOCX file to mask
+     * @format binary
      */
-    file: File | Blob;
+    file: File;
     /**
      * Profile Snapshot
      * JSON category snapshot validated for DOCX
@@ -127,10 +137,16 @@ export interface BodyMaskFileEndpointApiMaskFilePost {
 
 /** Body_recover_api_office_recover_post */
 export interface BodyRecoverApiOfficeRecoverPost {
-    /** File */
-    file: File | Blob;
-    /** Keys */
-    keys: File | Blob;
+    /**
+     * File
+     * @format binary
+     */
+    file: File;
+    /**
+     * Keys
+     * @format binary
+     */
+    keys: File;
     /**
      * Processing Profile
      * @default "basic"
@@ -140,10 +156,16 @@ export interface BodyRecoverApiOfficeRecoverPost {
 
 /** Body_recover_pdf_api_pdf_recover_post */
 export interface BodyRecoverPdfApiPdfRecoverPost {
-    /** File */
-    file: File | Blob;
-    /** Keys */
-    keys: File | Blob;
+    /**
+     * File
+     * @format binary
+     */
+    file: File;
+    /**
+     * Keys
+     * @format binary
+     */
+    keys: File;
     /**
      * Processing Profile
      * @default "basic"
@@ -157,7 +179,7 @@ export interface BodySubmitJobApiJobsPost {
      * File
      * DOCX file to mask/restore
      */
-    file?: File | Blob | null;
+    file?: File | null;
     /**
      * Filename
      * Original file name for the result archive
@@ -191,8 +213,9 @@ export interface BodyUnmaskFileEndpointApiUnmaskFilePost {
     /**
      * File
      * Masked DOCX file to restore
+     * @format binary
      */
-    file: File | Blob;
+    file: File;
     /**
      * Keys
      * Demasking keys as YAML

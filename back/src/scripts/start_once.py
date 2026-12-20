@@ -60,7 +60,7 @@ def main() -> None:
             raise SystemExit(msg)
         subprocess.run([*compose, "build", service], cwd=root, check=True)  # noqa: S603
         while True:
-            create = ["create", "--no-deps", service]
+            create = ["create", "--no-build", service]
             if supervised:
                 create.insert(2, "--force-recreate")
             for args in (create, ["start", service]):
@@ -86,4 +86,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except OSError, subprocess.SubprocessError:
+        message = "The single-use handler could not be started."
+        raise SystemExit(message) from None

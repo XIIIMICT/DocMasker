@@ -31,10 +31,10 @@ Compose hostname; migrations use the separate migrator credentials. Set both
 independent role passwords in the root `.env` before seeding. See
 `docs/KEYCLOAK.md` for its scope and repeated-run behavior.
 
-- `just dev` starts `back-dev`, `dm-worker-dev`, `dm-front-dev`, `office-runner`
-  and `pdf-basic` with
+- `just dev` starts `back-dev`, `dm-worker-dev`, `dm-front-dev`, the basic and
+  enhanced Office/PDF runners, and the enhanced worker with
   `develop.watch` hot-reload; `just prod` starts `dm-back`, `dm-worker`,
-  `dm-front`, `office-runner` and `pdf-basic`. Sync a running dev stack by restarting with `just dev`
+  `dm-front`, and the same basic and enhanced runners and worker. Sync a running dev stack by restarting with `just dev`
   (compose `--watch`), never `docker cp`.
 - Ports come from `.env`: front **5001**, backend **8001**; 5000/8000 belong to
   ReportCollector and must not be reused. Prod publishes the backend on
@@ -46,7 +46,7 @@ independent role passwords in the root `.env` before seeding. See
   `justfile`-exported `UV_SYSTEM_CERTS` / `NODE_OPTIONS` for corporate CAs
   (`docs/WORKFLOW.md`).
 
-For enhanced processing, start `just enhanced-stand`. For a strict Office or
+The enhanced lane also has a standalone `just enhanced-stand` recipe. For a strict Office or
 PDF operation, run `just strict-office` or `just strict-pdf` on the trusted
 host before submitting it; each handler accepts one work request. Alternatively,
 run `just strict-office-service` and/or `just strict-pdf-service` under a
@@ -130,10 +130,10 @@ Maintenance sequence (announce the window; stop writers before DDL):
 ```sh
 # from the repository root; each recipe rebuilds the image from the current tree
 just migrate-docker-current          # read-only: revision before
-docker compose --profile prod stop worker back   # skip if the stack is not up yet
+docker compose --profile prod --profile enhanced stop worker worker-enhanced back   # skip if not up
 just migrate-docker                  # migrate and grant application rights
 just migrate-docker-current          # expect 0008_pdf_drafts (head)
-docker compose --profile prod up -d --no-build back worker front office-runner pdf-basic
+docker compose --profile prod --profile enhanced up -d --no-build back worker front office-runner pdf-basic office-enhanced pdf-enhanced worker-enhanced
 ```
 
 The recipes run exactly:
@@ -141,11 +141,11 @@ The recipes run exactly:
 ```sh
 uv run --no-sync --directory back python -m src.scripts.check_migration_target
 docker compose -f compose.yaml --profile prod build back
-docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-  run --rm --no-deps -T back python -m src.scripts.migrate_database
+docker compose --profile migration \
+  run --rm --no-deps -T migrator python -m src.scripts.migrate_database
 ```
 
-`--no-deps` keeps `worker`/`front` out of the one-off container. The override
+`--no-deps` keeps `worker`/`front` out of the one-off container. The included service
 passes the migrator credentials and optional `MIGRATOR_DATABASE_URL`.
 `migrate-docker-current` is the same with `alembic current`. Run exactly
 one migration container: `env.py` has no advisory lock, `NullPool` holds one
@@ -157,14 +157,9 @@ migration pass. Always run the one-off **before** starting the app stack; CI's
 
 **Scope and rollback.** Migrations change PostgreSQL only: `dm-jobs-data`
 (staged inputs, keys, results) is **NOT modified** by Alembic and is not a
-recovery point on its own. **Measured contract** (`docker compose config` on the
-merged migration override): the one-off container **does inherit** the base
-`back` volumes — `jobs-data:/app/jobs` (rw) and
-`./back/config/masking/exceptions.yaml:/app/config/masking/exceptions.yaml:ro`
-— along with `env_file`, `environment` and `networks`; only `image` and
-`extra_hosts` are overridden. Neither migration nor seed reads or writes the
-spool, but "not mounted" is no longer a true statement: do not mount extra
-volumes, copy, truncate or delete the spool as part of a migration/seed. A
+recovery point on its own. The one-off `migrator` service shares the backend
+image and private network but mounts neither the job spool nor private
+exceptions. Do not copy, truncate or delete the spool as part of a migration/seed. A
 consistent recovery point still needs the quiesce + DB dump + artifact copy
 procedure in §3 and `docs/RUNBOOKS.md`. There is no blind
 `alembic downgrade -1` (0001 drops `jobs`): roll back by redeploying the
@@ -176,8 +171,8 @@ exercises this only on a throwaway schema in a disposable Postgres service
 ### 2.3 One-off Docker seed (gated, additive by default)
 
 The gated seed recipes reuse the **same** prod image and
-`infra/compose.migrate.yaml` as §2.2 — no second image, no new secret, no new
-override file. Treat a seed on a live database like a migration window:
+the included `migration` profile as §2.2 — no second image or new secret.
+Treat a seed on a live database like a migration window:
 announce it, stop writers, and have a verified dump plus a matching artifact
 copy before touching anything.
 
@@ -209,8 +204,8 @@ just seed-docker-current       # expect 0008_pdf_drafts + all schema items PRESE
 uv run --no-sync --directory back python -m src.scripts.check_seed_guard --mode seed
 uv run --no-sync --directory back python -m src.scripts.check_migration_target
 docker compose -f compose.yaml --profile prod build back
-docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-  run --rm --no-deps -T back python -m src.scripts.seed_database
+docker compose --profile migration \
+  run --rm --no-deps -T migrator python -m src.scripts.seed_database
 ```
 
 `seed-docker-current` is read-only (no `ALLOW_SEED` needed), runs exactly one
@@ -220,10 +215,10 @@ resolved current schema:
 ```sh
 uv run --no-sync --directory back python -m src.scripts.check_migration_target
 docker compose -f compose.yaml --profile prod build back
-docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-  run --rm --no-deps -T back alembic current
-docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-  run --rm --no-deps -T back python -m src.scripts.check_schema_contract
+docker compose --profile migration \
+  run --rm --no-deps -T migrator alembic current
+docker compose --profile migration \
+  run --rm --no-deps -T migrator python -m src.scripts.check_schema_contract
 ```
 
 A revision of `0008_pdf_drafts` **and** the complete schema contract

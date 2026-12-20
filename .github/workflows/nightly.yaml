@@ -42,7 +42,7 @@ jobs:
           cp .env.example .env
           docker compose --profile prod --profile dev config --quiet
           docker compose -f infra/compose.ci.yaml config --quiet
-          docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod config --quiet
+          docker compose --profile migration config --quiet
       - name: Validate internal port bindings
         run: python3 infra/check-monitoring-binds.py
 
@@ -124,7 +124,7 @@ jobs:
         with:
           # Exact pin shared with ci.yaml: patch drift must not change the
           # coverage output or the 65% gate between a PR and a nightly run.
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: "26"
@@ -164,7 +164,7 @@ jobs:
         working-directory: back
       - uses: oven-sh/setup-bun@v2.2.0
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: "26"
@@ -188,7 +188,7 @@ jobs:
         with:
           # Same exact pin as ci.yaml: patch drift must not change audit or
           # freshness results between a PR run and a nightly run.
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
       - name: Install frontend lockfile for bun audit
         working-directory: front
         run: bun install --frozen-lockfile
@@ -274,7 +274,7 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: oven-sh/setup-bun@v2.2.0
         with:
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: "26"
@@ -369,9 +369,9 @@ jobs:
       POSTGRES_MIGRATOR_USER: docmasker_migrator
       POSTGRES_MIGRATOR_PASSWORD: ci-only-migrator-password-32-chars
       ALLOW_LOCAL_DB: "1"
-      # The service is published on the runner loopback; host.docker.internal
-      # is mapped into the one-off container by infra/compose.migrate.yaml.
-      MIGRATOR_DATABASE_URL: 'postgresql+psycopg://docmasker_migrator:ci-only-migrator-password-32-chars@host.docker.internal:15434/dm_migration_smoke?options=-csearch_path%3Ddm_migration_smoke'
+      # The scratch service joins the Compose network under this alias. Its
+      # loopback-published host port is not reachable through host-gateway.
+      MIGRATOR_DATABASE_URL: 'postgresql+psycopg://docmasker_migrator:ci-only-migrator-password-32-chars@postgres-smoke:5432/dm_migration_smoke?options=-csearch_path%3Ddm_migration_smoke'
       CACHE_KEY_SECRET: ci-only-cache-secret-32-chars-long
       AUTH_APP_ORIGIN: http://127.0.0.1:5001
       AUTH_SECRET: ci-only-docmasker-auth-secret-at-least-32-bytes
@@ -398,30 +398,34 @@ jobs:
           context: ./back
           target: prod
           load: true
-          tags: dm-back:migration-smoke
+          tags: docmasker-back:latest
           cache-from: type=gha,scope=back-nightly
       - name: Create throwaway schema
         shell: bash
         run: |
           docker run --rm --network host postgres:19-alpine sh -c \
             'PGPASSWORD=ci_password psql -h 127.0.0.1 -p 15434 -U dm -d dm_migration_smoke -v ON_ERROR_STOP=1 -c "CREATE SCHEMA dm_migration_smoke" -c "CREATE ROLE docmasker_runtime LOGIN PASSWORD '\''ci-only-runtime-password-32-chars'\''" -c "CREATE ROLE docmasker_migrator LOGIN PASSWORD '\''ci-only-migrator-password-32-chars'\''" -c "GRANT USAGE ON SCHEMA dm_migration_smoke TO docmasker_runtime" -c "GRANT USAGE, CREATE ON SCHEMA dm_migration_smoke TO docmasker_migrator"'
+      - name: Connect the disposable database to the Compose network
+        run: |
+          docker compose --profile migration run --rm --no-deps -T migrator true
+          docker network connect --alias postgres-smoke dm-net "${{ job.services.postgres.id }}"
       - name: Preflight and current revision before migration
         shell: bash
         run: |
           python3 back/src/scripts/check_migration_target.py
-          docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-            run --rm --no-deps -T back alembic current
+          docker compose --profile migration \
+            run --rm --no-deps -T migrator alembic current
       - name: One-off migrate to head and verify
         shell: bash
         run: |
-          docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-            run --rm --no-deps -T back python -m src.scripts.migrate_database
-          current=$(docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-            run --rm --no-deps -T back alembic current)
+          docker compose --profile migration \
+            run --rm --no-deps -T migrator python -m src.scripts.migrate_database
+          current=$(docker compose --profile migration \
+            run --rm --no-deps -T migrator alembic current)
           echo "$current"
           echo "$current" | grep -q '0008_pdf_drafts'
-          docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
-            run --rm --no-deps -T back python -m src.scripts.check_schema_contract
+          docker compose --profile migration \
+            run --rm --no-deps -T migrator python -m src.scripts.check_schema_contract
       - name: Drop throwaway schema
         if: always()
         shell: bash
@@ -447,9 +451,9 @@ jobs:
       POSTGRES_MIGRATOR_PASSWORD: ci-only-migrator-password-32-chars
       ALLOW_SEED: "1"
       ALLOW_LOCAL_DB: "1"
-      # host.docker.internal is mapped into the one-off container by
-      # infra/compose.migrate.yaml; search_path keeps this schema scratch.
-      MIGRATOR_DATABASE_URL: 'postgresql+psycopg://docmasker_migrator:ci-only-migrator-password-32-chars@host.docker.internal:15435/dm_seed_smoke?options=-csearch_path%3Ddm_seed_smoke'
+      # The scratch database joins the Compose network; search_path keeps the
+      # seed scoped to its throwaway schema.
+      MIGRATOR_DATABASE_URL: 'postgresql+psycopg://docmasker_migrator:ci-only-migrator-password-32-chars@postgres-smoke:5432/dm_seed_smoke?options=-csearch_path%3Ddm_seed_smoke'
       CACHE_KEY_SECRET: ci-only-cache-secret-32-chars-long
       AUTH_APP_ORIGIN: http://127.0.0.1:5001
       AUTH_SECRET: ci-only-docmasker-auth-secret-at-least-32-bytes
@@ -492,6 +496,10 @@ jobs:
         run: |
           docker run --rm --network host postgres:19-alpine sh -c \
             'PGPASSWORD=ci_password psql -h 127.0.0.1 -p 15435 -U dm -d dm_seed_smoke -v ON_ERROR_STOP=1 -c "CREATE SCHEMA dm_seed_smoke" -c "CREATE ROLE docmasker_runtime LOGIN PASSWORD '\''ci-only-runtime-password-32-chars'\''" -c "CREATE ROLE docmasker_migrator LOGIN PASSWORD '\''ci-only-migrator-password-32-chars'\''" -c "GRANT USAGE ON SCHEMA dm_seed_smoke TO docmasker_runtime" -c "GRANT USAGE, CREATE ON SCHEMA dm_seed_smoke TO docmasker_migrator"'
+      - name: Connect the disposable database to the Compose network
+        run: |
+          docker compose --profile migration run --rm --no-deps -T migrator true
+          docker network connect --alias postgres-smoke dm-net "${{ job.services.postgres.id }}"
       - name: Seed twice (idempotency) and verify head + staging_until
         shell: bash
         run: |

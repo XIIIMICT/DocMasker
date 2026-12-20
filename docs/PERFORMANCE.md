@@ -24,6 +24,46 @@ uv run --directory back python -m benchmarks.server_probes
 Or against the production image (see `back/benchmarks/README.md` for the exact
 `docker run` command).
 
+## PostgreSQL driver comparison (2026-12-20, local synthetic probe)
+
+The application currently uses SQLAlchemy's synchronous psycopg 3 engine;
+short database calls from async HTTP routes use a bounded IO executor. An
+exploratory comparison used a **disposable** PostgreSQL 19 database, Python
+3.15, SQLAlchemy 2.1.10, psycopg 3.3.10 and asyncpg 0.32.0. It loaded 20,000
+synthetic jobs, used at most ten pooled connections, and reports the median of
+three runs with alternating driver order. The read selected the latest 20 jobs
+for one owner; the contention probe selected a queued row with `FOR UPDATE
+SKIP LOCKED` and updated its timestamp. This is not a full worker claim.
+
+| Concurrent operations | psycopg sync: list/s | asyncpg: list/s | psycopg sync: lock+update/s | asyncpg: lock+update/s |
+|---:|---:|---:|---:|---:|
+| 16 | 1,850 | 2,971 | 1,270 | 1,244 |
+| 32 | 2,120 | 2,854 | 1,215 | 1,281 |
+| 64 | 1,929 | 2,968 | 1,284 | 1,211 |
+
+A second probe compared the existing status route to an experimental asyncpg
+version using the same owner predicate and response model. Both passed through
+the FastAPI middleware and emitted the same JSON; authentication was replaced
+by a synthetic identity and requests used in-process ASGI transport, not real
+HTTP or the browser proxy. It ran on the Windows host against the disposable
+Docker database with a ten-connection pool and the existing ten-thread IO
+limit. Throughput and p95 latency were:
+
+| Concurrent requests | psycopg sync: requests/s, p95 | asyncpg: requests/s, p95 |
+|---:|---:|---:|
+| 16 | 468, 49.91 ms | 431, 53.46 ms |
+| 32 | 371, 119.87 ms | 405, 143.54 ms |
+| 64 | 404, 216.89 ms | 408, 326.28 ms |
+
+Asyncpg improves this particular bare read query, but the measured application
+route does not show a consistent end-to-end benefit and its p95 was higher.
+That does not establish a capacity limit or prove either driver is always
+faster: the probe excludes network, login, other routes, document processing,
+and production contention. Keep psycopg for now; repeat a representative
+multi-user load test on the target host before deciding on an async repository
+migration. Count connections across API and worker processes when sizing the
+pool; changing only the driver cannot remove CPU, worker or queue limits.
+
 ## Baseline (pre-fix reference)
 
 ### Text — `benchmarks.text_mask` (container)

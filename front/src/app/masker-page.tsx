@@ -494,16 +494,7 @@ export function MaskerPage({
                         busy={office.busy}
                         error={office.error}
                         onSave={office.save}
-                        onConfirm={async (allowNoMatches) => {
-                            if (
-                                office.document?.processing_profile === "strict" &&
-                                !window.confirm(
-                                    "Для подтверждения будет использован одноразовый обработчик. Продолжить?",
-                                )
-                            )
-                                return;
-                            await office.confirm(allowNoMatches);
-                        }}
+                        onConfirm={office.confirm}
                         onClose={closeOfficeReview}
                         onCancel={cancelOfficeReview}
                         protection={protection}

@@ -23,7 +23,7 @@ def test_starts_only_the_requested_one_shot_service(name: str, monkeypatch: pyte
     assert calls == [
         [*prefix, "ps", "--status", "running", "-q", f"{name}-once"],
         [*prefix, "build", f"{name}-once"],
-        [*prefix, "create", "--no-deps", f"{name}-once"],
+        [*prefix, "create", "--no-build", f"{name}-once"],
         [*prefix, "start", f"{name}-once"],
     ]
 

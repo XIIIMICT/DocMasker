@@ -17,25 +17,29 @@ The historical phases under “Completed” below refer to the earlier dev work.
 |---|---|---|
 | 1. Login and interface | Keycloak OIDC, signed session and identity, owner checks, profile dialog, saved account theme, confirmed logout, support and dev branding. The header opens the profile. | Test the target issuer and deployment before release. See `docs/PRODUCTION_READINESS.md`. |
 | 2. Storage and jobs | Owner-scoped workflows, fenced attempts, revisioned private PDF drafts and snapshot deletion of PDF descendants. Personal-result cache is disabled pending verification. | Repeat lease, revision and cleanup races under load on a supported host. |
-| 3. Analysis | Detectors, optional amounts, category presets and source-bound selections for text, Office and PDF. | Verify category changes, recovery and review behavior across formats. |
-| 4. Office | DOCX, XLSX, XLSM and RTF review and bound recovery; isolated ZIP inventory, pair export and batch recovery. | Exercise real RTF/Office handlers on a supported Linux host and complete the verification matrix. |
-| 5. Isolation | Per-operation handler readiness, separate enhanced queue, one-shot strict handlers and restricted runtime/migrator roles. | Exercise real handler isolation and one-shot behavior on Linux with Landlock ABI 6 or newer. |
-| 6. PDF | Raster masking, optional pixel recovery, OCR editing, local dictionary, editable DOCX/XLSX and Office handoff. Real OCR and exports have component coverage; protected handler execution requires a supported Linux host. | Exercise rotations, corrections and Office handoff through the actual isolated handlers. |
-| 7. Recovery and packages | Browser-only password handling, protected YAML, profile-bound downloads, numbered pair packages and all-or-nothing recovery. | Verify all tiers, password failures, tampering, cancellation and cross-session recovery. |
-| 8. Queue and release | Personal queue includes Office, PDF and recovery, with retry, owner-scoped cleanup and derived-work revocation. OpenAPI, CI definitions, backend/frontend tests and authenticated browser coverage are updated. | Complete browser scenarios that require real isolated handlers. |
+| 3. Analysis | Detectors, optional amounts, category presets and source-bound selections for text, Office and PDF; selections and review are covered by tests. | Repeat representative scenarios on the target deployment. |
+| 4. Office | DOCX, XLSX, XLSM and RTF review and bound recovery; isolated ZIP inventory, pair export and batch recovery. The local browser suite exercises real handlers, including RTF with an image. | Repeat the format matrix on the target host. |
+| 5. Isolation | Per-operation handler readiness, separate enhanced queue, one-shot strict handlers and restricted runtime/migrator roles. Enhanced and strict paths were exercised locally on WSL with Landlock ABI 7. | Validate isolation and supervisor lifecycle on the target Linux host. |
+| 6. PDF | Raster masking, pixel recovery, OCR editing, local dictionary, editable DOCX/XLSX and Office handoff. Real isolated handlers and both handoffs were exercised locally. | Repeat representative rotations, corrections and recovery on the target host. |
+| 7. Recovery and packages | Browser-only password handling, protected YAML, profile-bound downloads, numbered pair packages and all-or-nothing recovery; protected enhanced and strict recovery were exercised locally. | Repeat tier and failure scenarios on the target host. |
+| 8. Queue and release | Personal queue includes Office, PDF and recovery, with retry, owner-scoped cleanup and derived-work revocation. Local backend, frontend and authenticated browser checks pass. | Verify target-host load, issuer, monitoring and release gates. |
 
 The source's temporary authentication, messaging integrations, alternate
 palettes, extra artwork and older key schemes are intentionally excluded.
 Account preferences, detector categories and document protection are separate.
-Implementation and the current unverified integration are tracked separately
-from the target-host operator gates below. Do not mark the port complete until
-the required checks have run on the resulting tree.
+The requested implementation and local verification are complete; the
+target-host operator gates below remain open. Local verification does not
+establish production readiness or GitHub-side branch protection.
 
 ## Follow-up remediation — current state
 
-- **Dependency/PG19 baseline — done.** Locked runtime and tooling at the
-  newest stable patches (`lxml` 6.2.0, `ty` 0.0.113, `Bun` 1.4.5 in CI/image,
-  `actionlint` 1.7.12, monitoring images per `infra/compose.monitoring.yaml`);
+- **Full-history secret scan — OPEN.** Gitleaks reports one synthetic cache-key
+  fixture in historical commit `d857bb6`. The maintainer declined an exception
+  on 2026-12-20; keep the history scan and report the finding. The GitHub
+  security job remains failing until an approved resolution is available.
+- **Dependency/PG19 baseline — done.** Runtime and tooling versions are locked
+  in the package manifests and lockfiles; CI and image versions are documented
+  in `docs/ARCHITECTURE.md` (monitoring images in `infra/compose.monitoring.yaml`);
   `setuptools>=80,<81` stays pinned for `pkg_resources`. PostgreSQL 19 across
   stands, CI, nightly and the backup sidecar; the 18→19 volume move is
   dump/restore only (`docs/OPERATIONS.md` §3, `docs/RUNBOOKS.md`).
@@ -47,7 +51,7 @@ the required checks have run on the resulting tree.
 - **A2 strict result-manifest completeness — done.** Contract:
   `docs/API.md` §`manifest.json`; producer/consumer parity:
   `docs/DOCX_SUPPORT.md` §"Result manifest".
-- **A4 smoke discovery — done.** Current inventory is **80 tests / 13 specs**
+- **A4 smoke discovery — done.** Current inventory is **85 tests / 13 specs**
   (including four masking-profile and eight Keycloak, ownership and account checks). Commands and
   discovery floors are in `front/AGENTS.md` and `docs/TESTING.md` §1.
   Earlier 23/35/40/41 counts are dated evidence in git.
@@ -60,8 +64,8 @@ the required checks have run on the resulting tree.
   (see below). Current summary, rejected alternatives and cross-project
   comparison: `docs/FRONTEND-AUDIT.md`.
 
-Cross-project comparison (ReportCollector vs DocMasker): shared Next 16.4.6 /
-React 19.3.1 / HeroUI 3.2.8 / Tailwind 4.3.5 / TS 7.0.2, React Compiler,
+Cross-project comparison (ReportCollector vs DocMasker, at audit time): both used
+Next / React / HeroUI v3 / Tailwind / TypeScript, React Compiler,
 Turbopack `next analyze`, compile-only generated OpenAPI DTOs (dev-only
 `swagger-typescript-api@13.15.0`), dev-only `@axe-core/playwright@4.14.1`, smoke
 discovery guards and identical lint/format/typecheck/test scripts. Intentional
@@ -102,9 +106,8 @@ runtime dependency.
 - `just seed-docker-current` is read-only: `alembic current` plus a probe for
   the owner/workflow schema contract; the current head **and** that contract make the migration gate
   (`docs/OPERATIONS.md` §2.1). No automatic row deletion or spool cleanup.
-- The one-off container inherits the base `back` volumes (measured
-  `docker compose config`): `dm-jobs-data:/app/jobs` and the RO exceptions bind.
-  Seeding does not read or write the spool; a dump alone is not a recovery
+- The included one-off migrator mounts neither `dm-jobs-data` nor private
+  exceptions. A dump alone is not a recovery
   point (`docs/OPERATIONS.md` §2.2/§3, `docs/RUNBOOKS.md`).
 - `just seed-docker-reset` is a separate destructive recipe gated by
   `ALLOW_SEED=1` + `ALLOW_SEED_RESET=1` + `SEED_BACKUP_VERIFIED=1` (verified
@@ -149,13 +152,11 @@ or `any` was introduced.
 
 ## Deferred by maintainer decision
 
-- **A3 — runtime validation of job data at untrusted boundaries.** Do not
-  implement as part of another fix. `JobAccepted`, `JobStatus`, the
-  `{mode, accepted}` envelope, the resumed text-job payload and status/result
-  URL allowlisting are **not** runtime-validated; job payloads and stored
-  `sessionStorage` values are consumed as-is. Needs its own task branch with
-  tests for malformed fields, tampered `sessionStorage`, invalid URLs and no
-  unexpected fetch.
+- **A3 — broader runtime validation of job API data.** Do not implement as part
+  of another fix. Stored job mode, identifier and expected same-origin status/
+  result URLs are validated before resuming. `JobAccepted`, `JobStatus` and
+  other live API data/URLs still need general runtime validation on their own
+  task branch, with malformed responses and unexpected fetches covered.
 - **Old stage 6 — observability/deployment hardening.** Done earlier:
   `X-Request-ID`, minimal `/ready` + `/metrics`, liveness/readiness split,
   metrics/logs for the monitoring stack. Remaining: structured JSON logs with

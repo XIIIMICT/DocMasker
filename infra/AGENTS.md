@@ -6,6 +6,10 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
 
 ## Compose layout
 
+- The frontend build image and CI pin Bun 1.5.0; keep this aligned with the
+  `front/package.json` engine and lockfile when upgrading dependencies.
+- The pinned `just` 1.55.1 parses `windows-shell` on both Linux and Windows;
+  a `[windows]` attribute on `set shell` fails to parse on this Linux version.
 - `compose.yaml` (name `docmasker`) has profiles `prod` and `dev` for the
   **application only**: `back`, `worker`, `front` / `back-dev`, `worker-dev`,
   `front-dev` plus `office-runner` and `pdf-basic` (dev built with `develop.watch` syncing
@@ -13,8 +17,9 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
 - Office and PDF runners have no network, application secrets or jobs volume,
   and communicate through dedicated socket volumes. Preserve their non-root
   UID, read-only root, limits, peer checks and mandatory Landlock ABI 6 /
-  seccomp boundary. Probes verify actual handler versions. `just enhanced-stand`
-  starts the separate elevated lane; `just strict-office` / `just strict-pdf`
+  seccomp boundary. Probes verify actual handler versions. `just dev` and
+  `just prod` start the separate elevated lane; `just enhanced-stand` can also
+  start it independently. `just strict-office` / `just strict-pdf`
   use the host-controlled one-shot starter. The `strict-office-service` and
   `strict-pdf-service` recipes run a trusted host supervisor that serializes
   starts and stops on a failed handler. Never silently fall back to basic.
@@ -33,7 +38,8 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   `just migrate-docker`, which rebuilds `docmasker-back:latest` from the current
   tree — see `docs/OPERATIONS.md` §2.2. The gated `just seed-docker` /
   `just seed-docker-current` / `just seed-docker-reset` reuse the **same** image
-  and `infra/compose.migrate.yaml` (no second image, no new secret);
+  and the root model's `migration` profile (included from
+  `infra/compose.migrate.yaml`, no second image, no new secret);
   `ALLOW_SEED=1` gates any seed and the reset needs two more shell opt-ins —
   `docs/OPERATIONS.md` §2.3.
 - `infra/compose.monitoring.yaml` is included with **no profiles**: alloy is
@@ -54,6 +60,9 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   ports), never load the developer's `.env`, and the `jobs-data` volume is
   mounted into `back` and `worker`. CI boots `back worker front` with
   `--wait --wait-timeout 180` after the infra healthchecks pass.
+- Nightly migration and seed jobs attach their disposable PostgreSQL service
+  to the Compose network under a private alias. A port published only on the
+  runner's loopback cannot be reached through `host.docker.internal`.
 - `infra/compose.auth.yaml` adds the unprofiled local Keycloak service. Normal
   `just dev`/`just prod` recipes name only app services and do not start it;
   `just auth-stand` starts it explicitly. Its client secret comes from root
@@ -68,10 +77,8 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   data directory — recreate the volume with a dump/restore or `pg_upgrade`
   (`docs/RUNBOOKS.md`); `jobs-data`
   (`dm-jobs-data`) holds id-keyed input/result artifacts (`JOBS_DIR=/app/jobs`),
-  shared by `back` and `worker`. Measured `docker compose config`: one-off
-  `run` containers from `infra/compose.migrate.yaml` **inherit** this volume
-  from the base `back` service (plus the RO exceptions bind) — migrations/seeds
-  never touch it, but it is not "not mounted". Neither volume is published.
+  shared by `back` and `worker`. The included one-off `migrator` service mounts
+  neither the jobs volume nor the private exceptions. Neither volume is published.
   PostgreSQL does
   **not** make local files distributed — multi-host workers need a shared or
   object-storage adapter (out of scope). `back/Dockerfile` creates `/app/jobs`

@@ -34,9 +34,11 @@ uv run --directory back python -m src.masking.validate_config
 One-off scripts: `src.scripts.check_migration_target` (host preflight, never
 prints credentials), `src.scripts.check_seed_guard` (host `ALLOW_SEED` / reset /
 backup-ack gates, exit 2 before any container) and
-`src.scripts.check_schema_contract` (read-only required table/column/index gate).
+`src.scripts.check_schema_contract` (read-only required table/column/index gate;
+requires `DATABASE_URL` or all explicit `POSTGRES_*` connection components).
 Their tests are
-`tests/test_migration_target_preflight.py` and `tests/test_seed_guard.py`;
+`tests/test_migration_target_preflight.py`, `tests/test_seed_guard.py` and
+`tests/test_seed_database_config.py`;
 contracts in `docs/OPERATIONS.md` §2.2/§2.3.
 
 Module map: `src/main.py` (app + `/health` `/ready` `/metrics` Prometheus-only scrape + error handlers),

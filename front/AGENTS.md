@@ -10,8 +10,8 @@ Never edit either by hand; CI checks both for freshness.
 
 ## Stack and commands (from `front/`)
 
-Next 16.4.6 / React 19.3.1 / HeroUI **3.2.8 (v3 only)** / Tailwind 4, Bun ≥1.4.3
-for `bun check` (CI and the build image pin 1.4.5), Node 26 in the production
+Next 16 / React 19 / HeroUI **v3** / Tailwind 4, Bun ≥1.5
+(CI and the build image pin 1.5.0), Node 26 in the production
 container. **Exact versions are in `bun.lock`**, not in `package.json` ranges.
 
 | What                         | Command                                                                                 |
@@ -27,18 +27,18 @@ container. **Exact versions are in `bun.lock`**, not in `package.json` ranges.
 `bun run format` can rewrite line breaks in untouched files — check `git status`
 and `git diff` afterwards. The current unit inventory and the Playwright `smoke`
 discovery guard live in `docs/TESTING.md` §1. The `smoke`
-project currently lists 80 tests in thirteen spec files including `health`, `auth` (8 —
+project currently lists 85 tests in thirteen spec files including `health`, `auth` (8 —
 Keycloak login/return, session and origin checks, two-user job isolation,
 profile-only theme and logout controls), `smoke` (16 —
 page/mode/layout and text mask+unmask), `smoke-file` (4 — DOCX masking,
 placeholders, unused keys, review revisions), `smoke-job` (3 — job submission,
 cancel, result manifest), `smoke-intake` (4), `smoke-review` (3), `smoke-profiles` (4),
-`smoke-office` (5 — isolation and Office recovery), `smoke-pdf` (1 — mocked PDF review, draft and export), `smoke-a11y` (20 — support motion/focus, axe scans,
+`smoke-office` (7 — isolation, batch intake and Office recovery), `smoke-pdf` (4 — review/draft plus real handler and OCR export), `smoke-a11y` (20 — support motion/focus, axe scans,
 keyboard), `rerender-smoke` and `hover-smoke`; it needs a prepared stack and
 probe files are excluded. CI pipes `playwright test --project=smoke --list`
 into `bun e2e/check-smoke-discovery.mjs`, which requires all thirteen exact
 basenames, ≥8 in the auth spec, ≥16 in the main spec, ≥4 in the file spec,
-≥3 jobs, ≥4 intake, ≥3 review, ≥4 masking profiles, ≥5 Office, ≥1 PDF, ≥20 a11y and ≥80 overall — the per-spec floors keep the split's
+≥3 jobs, ≥4 intake, ≥3 review, ≥4 masking profiles, ≥7 Office, ≥4 PDF, ≥20 a11y and ≥85 overall — the per-spec floors keep the split's
 coverage individually guarded. `playwright.config.ts` `testMatch` covers every
 `smoke-*` name. The listing needs no running stack:
 
@@ -62,7 +62,7 @@ in `finally`/`afterEach`.
 Index: <https://heroui.com/react/llms.txt>; full text: `llms-full.txt` (~5.8 MB —
 fetch one page from the index or `rg` a local copy, **never load it whole**);
 theme guide: `DESIGN.md`. The `heroui-react` MCP serves the same docs. Site docs
-may be newer than 3.2.8 — verify the installed version and its TypeScript
+may differ from the installed version — verify its TypeScript
 declarations before using an unfamiliar API. Never copy `llms-full.txt` into the
 repo. Verified gotchas:
 
@@ -90,7 +90,7 @@ TypeScript indexing"). Durable coding rules:
 - Indexed access and regex captures are `T | undefined` — guard explicitly
   (`capture()` in `globals-conventions.test.ts`, capture locals in
   `keys-parse.ts`); no `!`, blanket `as` or `?? 0` to silence diagnostics.
-- HeroUI 3.2.8 optional props exclude `undefined`: omit the prop when absent
+- HeroUI v3 optional props exclude `undefined`: omit the prop when absent
   (conditional spread); `disabledProps()` omits `className` when enabled.
   Passing `undefined` explicitly is a type error by design.
 - `RequestInit.signal` accepts `AbortSignal | null` only: use `signal ?? null`
@@ -284,13 +284,13 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 ## Masking profiles
 
 - The workspace summary and editor in `features/masking-profiles/` select
-  categories for text, TXT and DOCX. Keep the editor draft separate from the
+  categories for each supported format. Keep the editor draft separate from the
   last applied choice. Back and Escape preserve the original result. Rerunning
   uses the original input and replaces the previous review.
 - Load presets and the account-specific storage scope from the signed
   catalogue route. Only local templates and the last preset ID belong in
   that scope. Never send names, descriptions or document values to the
-  snapshot endpoint. Switching between text and Word requires validation
+  snapshot endpoint. Switching formats requires validation
   for the new format, even when category IDs are unchanged.
 - Pass the full snapshot to mask requests. Resume from the authenticated
   result, never from mutable browser preferences. Category presets do not

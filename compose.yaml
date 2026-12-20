@@ -7,6 +7,7 @@ name: docmasker
 include:
   - path: ./infra/compose.db.yaml
   - path: ./infra/compose.auth.yaml
+  - path: ./infra/compose.migrate.yaml
   # Monitoring services are profile-less; just monitoring[-stand] selects them.
   - path: ./infra/compose.monitoring.yaml
 

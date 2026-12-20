@@ -66,22 +66,6 @@ RUN set -eu; \
 RUN apt-get update && apt-get install -y --no-install-recommends libglib2.0-0t64 tesseract-ocr tesseract-ocr-rus tesseract-ocr-eng && rm -rf /var/lib/apt/lists/* \
     && /opt/libreoffice26.8/program/soffice.bin --version
 
-FROM office-dependencies AS office-python
-# Use only the pure admission library and the native image decoder from the
-# project's hash-pinned lock. No Alpine packages or application environment.
-COPY uv.lock ./
-RUN python - <<'PY'
-import pathlib, tomllib
-packages = {p["name"]: p for p in tomllib.loads(pathlib.Path("uv.lock").read_text())["package"]}
-with pathlib.Path("runner.requirements").open("w") as requirements:
-    for name in ("defusedxml", "pillow"):
-        package = packages[name]
-        hashes = " ".join("--hash=" + wheel["hash"] for wheel in package["wheels"])
-        print(f'{name}=={package["version"]} {hashes}', file=requirements)
-PY
-RUN --mount=type=cache,target=/root/.cache/uv \
-    uv venv && uv pip install --only-binary=:all: --require-hashes -r runner.requirements
-
 FROM office-dependencies AS pdf-python
 COPY pyproject.toml uv.lock ./
 RUN --mount=type=cache,target=/root/.cache/uv \

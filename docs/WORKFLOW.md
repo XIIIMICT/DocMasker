@@ -77,7 +77,7 @@ local/disposable stands); every seed additionally needs the host-side
 
 ### Front
 
-- `oxlint --fix`, `oxfmt` (oxc formatter), `bun check` (Bun's built-in type checker — needs **bun ≥ 1.4.3**).
+- `oxlint --fix`, `oxfmt` (oxc formatter), `bun check` (Bun's built-in type checker; project engine **Bun ≥1.5**).
 - **Attention:** `bun format` (oxfmt) may rewrite line breaks in untouched files. Review `git status` and `git diff` and preserve unrelated edits.
 - Unit tests — `bun test` with happy-dom (`front/src/test-setup.ts`, wired via `bunfig.toml`); they live in `__tests__` next to the code and run from `src` only.
 - `bun run --cwd front gen:labels` regenerates `src/shared/api/labels.generated.ts` from the backend's canonical `back/config/masking/labels.yaml`; CI verifies the committed file is fresh. Never edit it by hand.
@@ -179,7 +179,7 @@ feature/*   ← from dev: granular conventional commits (Why/What/Verified)
 |---|---|
 | `config` | actionlint + `docker compose config` for `prod`/`dev` and `infra/compose.ci.yaml` |
 | `back` | locked uv sync, ruff check/format, ty, legacy mask-path AST guard, pytest with branch coverage (real PostgreSQL + Valkey integration via job services; artifact: coverage + JUnit) |
-| `front` | Bun **1.4.5 pinned** + Node 26, `next typegen`, `gen:labels` + freshness check, typecheck, oxlint, oxfmt `--check`, `bun test --coverage` + `scripts/check-coverage.mjs` gate |
+| `front` | Bun **1.5.0 pinned** + Node 26, `next typegen`, `gen:labels` + freshness check, typecheck, oxlint, oxfmt `--check`, `bun test --coverage` + `scripts/check-coverage.mjs` gate |
 | `openapi-contract` | locked uv sync + pinned Bun/Node, `gen:openapi --check` against the in-process schema export (fails on a stale generated declaration) |
 | `secrets` | gitleaks over the full history (`fetch-depth: 0`); findings are reported, never allowlisted away |
 | `production` | needs `config`+`back`+`front`; builds the prod images once, boots `back`+`worker`+`front` via `infra/compose.ci.yaml`, lists the smoke tests explicitly, runs Playwright `smoke`, exports images on a `v*` tag |
@@ -217,12 +217,12 @@ expensive run already in progress.
 |---|---|---|
 | `Nightly workflow and Compose validation` | pinned `rhysd/actionlint:1.7.12`, both compose configs, internal port bindings | — |
 | `Nightly backend coverage` | locked uv on Python 3.15, ruff/ty/legacy guard, Alembic on disposable PostgreSQL 19 + Valkey 8, full pytest with ≥80% branch coverage; sets `TEST_DATABASE_URL` and `DATABASE_URL` (Alembic) plus `TEST_VALKEY_URL` | `nightly-backend-reports` (coverage.xml, JUnit XML, coverage-data) |
-| `Nightly frontend coverage` | pinned Bun 1.4.5 + Node 26, typegen and generated-file freshness, typecheck/lint/format, `bun test --coverage` + `scripts/check-coverage.mjs 65` | `nightly-frontend-coverage` (lcov) |
+| `Nightly frontend coverage` | pinned Bun 1.5.0 + Node 26, typegen and generated-file freshness, typecheck/lint/format, `bun test --coverage` + `scripts/check-coverage.mjs 65` | `nightly-frontend-coverage` (lcov) |
 | `Nightly OpenAPI freshness` | `gen:openapi --check` against the in-process schema export | — |
 | `Nightly dependency security and freshness (report-only)` | `pip-audit` on the exported **locked runtime** set (`uv export --no-dev` + `--no-deps`), `bun audit`, `uv tree --outdated`, `bun outdated` | `nightly-dependency-reports` (JSON/text + exit codes) |
 | `Nightly gitleaks (existing green gate)` | full-history gitleaks, reused verbatim from `ci.yaml` | — (summary only) |
 | `Nightly production image smoke` | builds the exact prod images with separate `*-nightly` GHA cache scopes, boots `back`+`worker`+`front` through `infra/compose.ci.yaml`, migrates, asserts smoke discovery, runs Playwright `smoke` against the tested image on loopback 15001; `if: always()` log collection and `down --volumes --remove-orphans` | `nightly-browser-and-container-reports` (Playwright report, test results, container logs) |
-| `Nightly one-off Docker migration smoke` | builds the prod backend image, runs the preflight + one-off `alembic upgrade head` through `infra/compose.migrate.yaml` against a throwaway schema in a fresh CI Postgres service (`alembic current` before/after and the full schema contract, `DROP SCHEMA ... CASCADE` in `finally`); never touches `dm_ci`/`dm_test` or a production DB | — |
+| `Nightly one-off Docker migration smoke` | builds the prod backend image, runs the preflight + one-off `alembic upgrade head` through the included `migration` profile against a throwaway schema in a fresh CI Postgres service (`alembic current` before/after and the full schema contract, `DROP SCHEMA ... CASCADE` in `finally`); never touches `dm_ci`/`dm_test` or a production DB | — |
 | `Nightly one-off Docker seed smoke` | builds the prod backend image, installs pinned `just`, runs `just seed-docker` twice (idempotency) with `ALLOW_SEED=1` / `ALLOW_LOCAL_DB=1` against a throwaway schema, asserts `0008_pdf_drafts` and the owner/workflow schema contract via `just seed-docker-current`, drops the scratch schema in `if: always()`; never seeds a production DB and adds no required PR check | — |
 
 Only synthetic CI fixtures are hardcoded: loopback `127.0.0.1` service URLs,

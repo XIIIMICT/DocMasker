@@ -78,11 +78,11 @@ no threshold was changed. Current inventory and quality-gate commands:
 - No committed large DOCX fixture: highlight and ZIP numbers use deterministic
   SYNTHETIC DOM/archives; target-hardware browser profiling stays OPEN
   (`docs/PRODUCTION_READINESS.md`).
-- **A3 — runtime validation of job/sessionStorage data — DEFERRED by maintainer
-  decision.** Job/stored-payload fields and status/result URL allowlisting are
-  **not** runtime-validated and no such claim is made. Revisit on its own task
-  branch with tests for malformed fields, tampered `sessionStorage`, invalid
-  URLs and no unexpected fetch. Current statement: `TODO.md` §"Deferred by
+- **A3 — broader runtime validation of job API data — DEFERRED by maintainer
+  decision.** Stored job mode, identifier and expected same-origin status/result
+  URLs are validated before resuming; live API responses and URLs are not yet
+  generally runtime-validated. Revisit on its own task branch with malformed
+  responses and unexpected fetches. Current statement: `TODO.md` §"Deferred by
   maintainer decision".
 - Screen-reader verification is **OUT OF SCOPE** by maintainer decision; the
   agreed coverage is automated axe scans plus manual keyboard/focus review. A

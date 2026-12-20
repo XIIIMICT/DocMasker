@@ -7,17 +7,18 @@ here.
 
 ## What it is
 
-DocMasker masks sensitive data in Russian text and `.docx` with a deterministic
-rule-based pipeline (natasha + phonenumbers + regex, no ML) and restores it from
-Russian-section YAML keys. One page, two modes via a hover dropdown in the
-brand: *Маскировка* and *Демаскировка*. Every entity becomes `[LABEL_N]`; the
-original lives only in the keys file. `.docx` is previewed in-page and returned
-with formatting preserved; `.txt` is read client-side as text. Large inputs
-become durable jobs.
+DocMasker masks Russian text, TXT, DOCX, RTF, XLSX/XLSM and scanned PDF using a
+deterministic rule-based pipeline (natasha + phonenumbers + regex, no ML).
+One page offers *Маскировка* and *Демаскировка* through the brand menu.
+Text masking uses `[LABEL_N]` and Russian-section YAML keys. Office review uses
+source-bound document/key pairs; PDF masking is raster-only, with optional
+pixel recovery. OCR can also produce editable DOCX/XLSX. Work and artifacts
+belong to the authenticated user; larger operations run as durable jobs.
 
 | Area | Guide (level 2) | Specifications (level 3) |
 |---|---|---|
 | Backend, masking, jobs, Office workflows | `back/AGENTS.md` → `back/src/masking/AGENTS.md`, `back/src/jobs/AGENTS.md`, `back/src/office/AGENTS.md` | `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/MASKING_CONFIGURATION.md`, `docs/DOCX_SUPPORT.md`, `docs/PERFORMANCE.md` |
+| PDF masking and OCR export | `back/src/pdf_ocr/AGENTS.md`, `back/src/pdf_to_docx/AGENTS.md` | `docs/PDF_OCR_MVP.md`, `docs/PDF_TO_DOCX_MVP.md`, `docs/OCR_TEXT_REVIEW.md` |
 | Frontend | `front/AGENTS.md` | `docs/ARCHITECTURE.md` (front), `docs/API.md` |
 | Compose, infra, CI | `infra/AGENTS.md` | `docs/WORKFLOW.md`, `docs/OPERATIONS.md`, `docs/SECURITY.md` |
 | Tests / quality | per-area guides | `docs/TESTING.md`, `docs/WORKFLOW.md` |
@@ -37,6 +38,7 @@ The browser only calls its own origin; Next proxies `/api/*` server-side.
 | Schema / migration | `just seed` · `just migrate` (legacy host) · `just migrate-docker` / `just migrate-docker-current` (deployments) · `just revision "msg"` — procedure in `docs/OPERATIONS.md` §2.2 |
 | Gated Docker seed | `just seed-docker` (additive/idempotent) · `just seed-docker-current` (read-only: revision + `jobs.staging_until`) · `just seed-docker-reset` (destructive, maintainer approval only) — `docs/OPERATIONS.md` §2.3 |
 | Dev / prod app stack | `just dev` / `just prod` (after the stand is seeded) |
+| Isolated processing | `just enhanced-stand` · `just strict-office-service` · `just strict-pdf-service` — trusted host, see `docs/OPERATIONS.md` |
 | Quality | `just lint` · `just typecheck` · `just test` · `just e2e` |
 | Monitoring | `just monitoring` (Alloy only, external Loki) · `just monitoring-stand` (full stack) — see `infra/AGENTS.md`, `docs/OPERATIONS.md` §8 |
 | PostgreSQL backup | `just backup-stand` (daily verified dump + weekly restore drill) · `just backup-now` · `just backup-drill` — contract in `docs/RUNBOOKS.md` |

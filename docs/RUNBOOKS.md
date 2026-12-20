@@ -160,15 +160,13 @@ preflight echoes target host/port/database/schema, never a password, and
 refuses an ambiguous local target without `ALLOW_LOCAL_DB=1`. Plan the window
 as for a restore:
 
-1. Announce the window, stop writers (`docker compose --profile prod stop
-   worker back`) and record `just migrate-docker-current`.
+1. Announce the window, stop writers (`docker compose --profile prod --profile
+   enhanced stop worker worker-enhanced back`) and record `just migrate-docker-current`.
 2. Take the pre-window **logical dump** (`just backup-now`, or the scheduled
    dump verified by `just backup-drill`) **and** a copy of `dm-jobs-data` in the
    same quiesced window. Migrations change PostgreSQL only; `dm-jobs-data`
-   (staged inputs, keys, results) is **not** modified by Alembic. Measured
-   `docker compose config`: the one-off container inherits that volume from the
-   base `back` service (it is not "not mounted"), but nothing in the migration
-   reads or writes it. Without both a dump and the artifact copy there is no
+   (staged inputs, keys, results) is **not** mounted by the one-off migrator.
+   Without both a dump and the artifact copy there is no
    recovery point (`docs/OPERATIONS.md` §2.2/§3, "Artifact consistency" above).
 3. Run exactly one migration container to `head` (currently
    `0008_pdf_drafts`), verify `alembic current` equals head and that
@@ -191,8 +189,8 @@ database is contacted.
 
 ## Maintenance window: gated Docker seed
 
-The additive `just seed-docker` reuses the same deployed image and
-`infra/compose.migrate.yaml` as the migration recipe. Exact commands, gates and
+The additive `just seed-docker` reuses the same backend image and included
+`migration` profile as the migration recipe. Exact commands, gates and
 the head/schema gate are in `docs/OPERATIONS.md` §2.3. The host-side
 `check_seed_guard.py` exits 2 before any container when `ALLOW_SEED` is not
 `1`; local/disposable targets still need the preflight's `ALLOW_LOCAL_DB=1`,

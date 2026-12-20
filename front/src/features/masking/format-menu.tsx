@@ -222,7 +222,7 @@ export function FormatEntry({
                         <Button
                             ref={analyzeRef}
                             isDisabled={busy || !available}
-                            onPress={onAnalyze}
+                            onPress={() => onAnalyze()}
                         >
                             {batch
                                 ? "Начать обработку"

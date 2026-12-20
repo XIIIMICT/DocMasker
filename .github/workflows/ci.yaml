@@ -37,7 +37,10 @@ jobs:
           docker compose --profile prod --profile enhanced config --quiet
           docker compose --profile prod --profile strict config --quiet
           docker compose --profile prod --profile enhanced --profile strict config --quiet
+          docker compose --profile migration config --quiet
           docker compose -f infra/compose.ci.yaml config --quiet
+      - name: Validate justfile on Linux
+        run: docker run --rm -v "$PWD:/repo:ro" -w /repo ghcr.io/casey/just:1.55.1 /just --list
       - name: Validate internal port bindings
         run: python3 infra/check-monitoring-binds.py
 
@@ -170,8 +173,8 @@ jobs:
         uses: gitleaks/gitleaks-action@v3
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          # Findings are reported, not silently ignored: no config override, no
-          # allowlist. A false positive gets a documented .gitleaks.toml entry.
+          # Findings are reported, not silently ignored: no config override or
+          # allowlist, including for a synthetic value in the history.
           GITLEAKS_ENABLE_SUMMARY: true
           GITLEAKS_ENABLE_UPLOAD_ARTIFACT: false
 
@@ -186,9 +189,9 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: oven-sh/setup-bun@v2.2.0
         with:
-          # Exact pin, shared with ReportCollector: a floating "1.4" lets a
+          # Exact pin: a floating minor version lets a
           # patch release change coverage output and Playwright behaviour.
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: "26"
@@ -229,7 +232,7 @@ jobs:
       - uses: oven-sh/setup-bun@v2.2.0
         with:
           # Same exact pins as the front job: generator output must be stable.
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: "26"
@@ -249,9 +252,9 @@ jobs:
       - uses: actions/checkout@v7.0.1
       - uses: oven-sh/setup-bun@v2.2.0
         with:
-          # Exact pin, shared with ReportCollector: a floating "1.4" lets a
+          # Exact pin: a floating minor version lets a
           # patch release change coverage output and Playwright behaviour.
-          bun-version: "1.4.5"
+          bun-version: "1.5.0"
       - uses: actions/setup-node@v7.1.0
         with:
           node-version: "26"

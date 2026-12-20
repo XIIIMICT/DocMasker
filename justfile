@@ -1,24 +1,24 @@
 set dotenv-load := true
 
-[windows]
-set shell := ["powershell.exe", "-Command"]
+# Keep the Windows shell compatible with the project's pinned just 1.55.1.
+set windows-shell := ["powershell.exe", "-Command"]
 
 export UV_SYSTEM_CERTS := "1"
 export NODE_OPTIONS := "--use-system-ca"
 
 # Запуск prod-стека: бэкенд, воркер заданий и фронтенд
 prod:
-    docker compose --profile prod up -d back worker front office-runner pdf-basic
+    docker compose --profile prod --profile enhanced up -d back worker front office-runner pdf-basic office-enhanced pdf-enhanced worker-enhanced
 
 # То же самое, но с пересборкой
 prod-build:
-    docker compose --profile prod up --build -d back worker front office-runner pdf-basic
+    docker compose --profile prod --profile enhanced up --build -d back worker front office-runner pdf-basic office-enhanced pdf-enhanced worker-enhanced
 
 # dev-стек (всегда с пересборкой, compose --watch): + воркер заданий
 dev:
-    docker compose --profile dev up --build --watch back-dev worker-dev front-dev office-runner pdf-basic
+    docker compose --profile dev --profile enhanced up --build --watch back-dev worker-dev front-dev office-runner pdf-basic office-enhanced pdf-enhanced worker-enhanced
 
-# The elevated lane is separate from the ordinary dev/prod services.
+# The elevated lane can also be started separately.
 enhanced-stand:
     docker compose --profile enhanced up --build -d office-enhanced pdf-enhanced worker-enhanced
 
@@ -96,18 +96,18 @@ migrate:
 migrate-docker:
     uv run --no-sync --directory back python -m src.scripts.check_migration_target
     docker compose -f compose.yaml --profile prod build back
-    docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod run --rm --no-deps -T back python -m src.scripts.migrate_database
+    docker compose --profile migration run --rm --no-deps -T migrator python -m src.scripts.migrate_database
 
 # Read-only counterpart of `migrate-docker`: current revision before/after.
 migrate-docker-current:
     uv run --no-sync --directory back python -m src.scripts.check_migration_target
     docker compose -f compose.yaml --profile prod build back
-    docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod run --rm --no-deps -T back alembic current
+    docker compose --profile migration run --rm --no-deps -T migrator alembic current
 
 # One-off container command shared by the gated Docker seed recipes. The same
-# infra/compose.migrate.yaml override as `migrate-docker` (no second image);
-# --no-deps keeps worker/front out; the override passes the migrator URL.
-_seed_run := "docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod run --rm --no-deps -T back"
+# included migration service as `migrate-docker` (no second image);
+# --no-deps keeps worker/front out; the service passes the migrator URL.
+_seed_run := "docker compose --profile migration run --rm --no-deps -T migrator"
 
 # Gated one-off seed in the prod backend image. ALLOW_SEED=1 is mandatory for
 # ANY target; the migration preflight still applies (ALLOW_LOCAL_DB=1 for
