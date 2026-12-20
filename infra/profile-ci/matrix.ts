@@ -5,7 +5,8 @@ import { createHash } from "node:crypto";
 
 const [workspace, out, ...targets] = process.argv.slice(2);
 const JSZip = createRequire(workspace + "/front/package.json")("jszip");
-const base = "http://127.0.0.1:15361";
+const base = process.env.PROFILE_CI_BASE_URL ?? "http://127.0.0.1:15361";
+assert.match(base, /^http:\/\/127\.0\.0\.1:\d+$/);
 const fixtureDir = out + "/fixtures";
 const sources = Object.fromEntries(
     await Promise.all(["docx", "xlsx", "xlsm", "rtf", "pdf"].map(async (kind) =>
@@ -87,6 +88,16 @@ function ext(kind: string) {
 }
 async function checkOfficeResult(kind: string, masked: Buffer) {
     const zip = await JSZip.loadAsync(masked);
+    // Every synthetic fixture contains this email. OOXML can split visible
+    // text across runs or encode its characters as numeric references.
+    for (const name of Object.keys(zip.files).filter(name => /\.(xml|rels)$/.test(name))) {
+        const xml: string = await zip.file(name).async("string");
+        const decoded = xml.replace(/&#(x[0-9a-f]+|[0-9]+);/gi, (_, n: string) =>
+            String.fromCodePoint(n.startsWith("x") ? parseInt(n.slice(1), 16) : Number(n)));
+        for (const content of [decoded, decoded.replace(/<[^>]+>/g, "")]) {
+            assert(!content.includes("qa@example.invalid"), "accepted synthetic email present in masked package");
+        }
+    }
     if (kind === "rtf") {
         assert(!Object.keys(zip.files).some((name) => name.startsWith("word/media/")), "image still in masked RTF output");
         assert.match(await zip.file("word/document.xml").async("string"), /\[RTF_IMAGE_1\]/);
@@ -268,3 +279,22 @@ for (const profile of profiles) {
     }
 }
 process.exitCode = failing ? 1 : 0;
+
+// Run only after the isolated strict Office listener is deliberately stopped.
+if (targets.includes("strict:unavailable")) {
+    const started = Date.now();
+    const direct = await owner.request(office + "/strict-text", "POST", "Синтетический тест.", [503], {
+        "Content-Type": "application/octet-stream", "X-Processing-Profile": "strict",
+    });
+    assert.equal((await direct.json()).code, "profile_unavailable");
+    const directMs = Date.now() - started;
+    const accepted = await (await owner.request(docs, "POST", form("strict", "same.docx", sources.docx), [202])).json();
+    const route = docs + "/" + accepted.id;
+    const draft = await until(async () => (await owner.request(route)).json(), "state", "error");
+    assert.equal(draft.state, "error");
+    assert.equal(draft.error_code, "native_unavailable");
+    assert.equal(draft.processing_policy.profile, "strict");
+    await owner.request(route + "/result", "GET", undefined, [404, 409]);
+    console.log(JSON.stringify({profile:"strict", kind:"unavailable", status:"pass", directStatus:503, directCode:"profile_unavailable",
+        startedMs:started, directMs, elapsedMs:Date.now()-started, strictError:"native_unavailable", noResult:true}));
+}

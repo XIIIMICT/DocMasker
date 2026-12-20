@@ -14,12 +14,15 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from pathlib import Path
 
-from src.config import get_settings
+from src.config import Settings, get_settings
+from src.jobs.physical import PhysicalGuard, pdf_spool_lock
+from src.native_permit import send_permits
 from src.office.recovery import MAX_KEYS, MAX_ORIGINAL
 from src.office.recovery_batch import MAX_PACKAGE_BYTES, MAX_PAIRS
 from src.processing_profiles import ProcessingPolicy, ProfileUnavailableError
 
 _STRICT_CONNECT_WAIT_SECONDS = 10
+_UNAVAILABLE = "native_unavailable"
 
 ERRORS = frozenset(
     {
@@ -191,6 +194,70 @@ def run(
     else:
         message = "native_unavailable"
         raise OfficeNativeError(message)
+    profile = policy.profile if policy else "strict" if strict else "basic"
+    if getattr(settings, "parallel_processing_enabled", False):
+        from src.jobs.capacity import native_operation  # noqa: PLC0415
+
+        family = "pdf" if pdf else "office"
+        kind = request.get("kind")
+        format_group = kind if kind in {"txt", "docx", "xlsx", "xlsm", "rtf", "pdf", "zip"} else family
+        with native_operation(settings, family, profile, format_group=format_group) as guard:
+            if guard is None:
+                raise OfficeNativeError(_UNAVAILABLE)
+            socket_path = _physical_socket(socket_path, guard, settings)
+            return _exchange(
+                source,
+                request,
+                checkpoint,
+                pdf_folder,
+                progress,
+                keys,
+                batch_progress,
+                settings,
+                strict,
+                socket_path,
+                guard,
+            )
+    return _exchange(
+        source,
+        request,
+        checkpoint,
+        pdf_folder,
+        progress,
+        keys,
+        batch_progress,
+        settings,
+        strict,
+        socket_path,
+        None,
+    )
+
+
+def _physical_socket(path: Path, guard: PhysicalGuard, settings: Settings) -> Path:
+    if guard.slot == 0:
+        return path
+    if guard.family == "office" and guard.profile in {"basic", "enhanced"} and guard.slot == 1:
+        second = settings.basic_runner_socket_2 if guard.profile == "basic" else settings.enhanced_runner_socket_2
+        if second and Path(second).parent.resolve() != path.parent.resolve():
+            return Path(second)
+    raise OfficeNativeError(_UNAVAILABLE)
+
+
+def _exchange(
+    source: bytes,
+    request: dict,
+    checkpoint: Callable[[], None],
+    pdf_folder: Path | None,
+    progress: Callable[[int], None] | None,
+    keys: bytes | None,
+    batch_progress: Callable[[str, int], None] | None,
+    settings: Settings,
+    strict: bool,
+    socket_path: Path,
+    guard: PhysicalGuard | None,
+) -> dict[str, bytes]:
+    pdf = pdf_folder is not None
+    batch_restore = request["action"] == "restore_batch"
     identifier = str(uuid.uuid4())
     directory = socket_path.parent / identifier
     acknowledged = False
@@ -251,6 +318,12 @@ def run(
             if strict and connection.recv(1) != b"1":
                 message = "native_unavailable"
                 raise OfficeNativeError(message)
+            if guard is not None:
+                if connection.recv(1) != b"G":
+                    raise OfficeNativeError(_UNAVAILABLE)
+                pdf_fd = pdf_spool_lock.get() if pdf else None
+                descriptors = guard.descriptors if pdf_fd is None else (*guard.descriptors, pdf_fd)
+                send_permits(connection, descriptors)
             connection.sendall((identifier + "\n").encode())
             connection.settimeout(0.25)
             deadline = time.monotonic() + request["limits"]["seconds"] + 10

@@ -2,6 +2,7 @@
 
 import io
 import json
+import threading
 import time
 import zipfile
 from pathlib import Path
@@ -310,3 +311,111 @@ def test_sweep_removes_expired_jobs_and_artifacts(env: Settings, worker: Worker)
         repo.get(accepted.job_id)
     assert not store.exists(accepted.job_id, "input")
     repo.dispose()
+
+
+def test_expired_worker_cannot_delete_replacement_files(
+    env: Settings, worker: Worker, caplog: pytest.LogCaptureFixture
+) -> None:
+    caplog.set_level("INFO", logger="docmasker.worker")
+    repo = JobRepository(env)
+    accepted = enqueue("mask_text", input_bytes=b"synthetic", filename="")
+    first = repo.claim_with_owner(lease_seconds=-1, concurrency=1)
+    assert first is not None
+    second = repo.claim_with_owner(lease_seconds=30, concurrency=1)
+    assert second is not None
+    store = ArtifactStore(env.jobs_dir)
+    store.write(accepted.job_id, "result", b"winner")
+    repo.succeed(accepted.job_id, "result", ttl_seconds=60, claim=second[1])
+    worker.run_one(accepted.job_id, first[1])
+    assert accepted.job_id not in caplog.text
+    assert store.read(accepted.job_id, "result") == b"winner"
+    assert store.read(accepted.job_id, "input") == b"synthetic"
+    repo.dispose()
+
+
+def test_replacement_wins_before_stale_publish(env: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    from concurrent.futures import ThreadPoolExecutor
+
+    from sqlalchemy import func, update
+
+    from src.jobs import worker as worker_module
+    from src.jobs.schema import jobs
+
+    first_repo, second_repo = JobRepository(env), JobRepository(env)
+    store = ArtifactStore(env.jobs_dir)
+    accepted = enqueue("mask_text", input_bytes=b"synthetic", filename="")
+    first = first_repo.claim_with_owner(lease_seconds=30, concurrency=1)
+    assert first is not None
+    at_archive, resume = threading.Event(), threading.Event()
+    archive = worker_module._zip_entries
+
+    def pause_first(entries: dict) -> bytes:
+        if not at_archive.is_set():
+            at_archive.set()
+            assert resume.wait(15)
+            return archive({"marker": b"stale"})
+        return archive({"marker": b"winner"})
+
+    monkeypatch.setattr(worker_module, "_zip_entries", pause_first)
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            stale = pool.submit(Worker(env, first_repo, store).run_one, accepted.job_id, first[1])
+            try:
+                assert at_archive.wait(15)
+                with second_repo.engine.begin() as connection:
+                    connection.execute(update(jobs).values(lease_until=func.clock_timestamp()))
+                second = second_repo.claim_with_owner(lease_seconds=30, concurrency=1)
+                assert second is not None
+                Worker(env, second_repo, store).run_one(accepted.job_id, second[1])
+                assert second_repo.get(accepted.job_id).status == "succeeded"
+            finally:
+                resume.set()
+            stale.result(timeout=15)
+        with _result_zip(store, accepted.job_id) as result:
+            assert result.read("marker") == b"winner"
+    finally:
+        first_repo.dispose()
+        second_repo.dispose()
+
+
+def test_ambiguous_enqueue_commit_preserves_claimable_input(env: Settings, monkeypatch: pytest.MonkeyPatch) -> None:
+    from src.jobs.dependencies import job_repository
+
+    repo = job_repository()
+    publish = repo.publish_staging
+
+    def disconnect_after_publish(
+        job_id: str, *, input_artifact: str, keys_artifact: str | None, ttl_seconds: float
+    ) -> None:
+        publish(job_id, input_artifact=input_artifact, keys_artifact=keys_artifact, ttl_seconds=ttl_seconds)
+        raise ConnectionError
+
+    monkeypatch.setattr(repo, "publish_staging", disconnect_after_publish)
+    with pytest.raises(ConnectionError):
+        enqueue("mask_text", input_bytes=b"synthetic", filename="")
+    claimed = repo.claim_with_owner(lease_seconds=30, concurrency=1)
+    assert claimed is not None
+    assert ArtifactStore(env.jobs_dir).read(claimed[0].id, "input") == b"synthetic"
+
+
+def test_expiry_during_failure_update_keeps_input(env: Settings, worker: Worker) -> None:
+    from sqlalchemy import event
+
+    from src.jobs.worker import ErrorClass
+
+    repo = worker._repo
+    accepted = enqueue("mask_text", input_bytes=b"synthetic", filename="")
+    claimed = repo.claim_with_owner(lease_seconds=30, concurrency=1)
+    assert claimed is not None
+
+    @event.listens_for(repo.engine, "before_cursor_execute")
+    def expire(_conn, cursor, statement, _parameters, _context, _many) -> None:
+        if statement.startswith("UPDATE jobs SET status="):
+            cursor.execute("UPDATE jobs SET lease_until=clock_timestamp() WHERE id=%s", (accepted.job_id,))
+
+    try:
+        worker._fail(accepted.job_id, claimed[1], ErrorClass("invalid_input", retryable=False))
+        assert repo.get(accepted.job_id).status == "running"
+        assert ArtifactStore(env.jobs_dir).read(accepted.job_id, "input") == b"synthetic"
+    finally:
+        event.remove(repo.engine, "before_cursor_execute", expire)

@@ -1,0 +1,86 @@
+{
+  "verified_at_utc": "2026-12-20T11:40:52+00:00",
+  "scope": "Dedicated synthetic local Linux Docker project",
+  "compose_project": "dm-load-fault-final-45248548",
+  "base_git_commit": "dd48515e8ea586e46e52d647ca28f52d7c85581f",
+  "runtime_sha256": "45248548c5ad3d2cee8e59ae56dacced1069502027d39be7adcdbf0c6f65cc6c",
+  "runtime_manifest_algorithm": "SHA-256 of sorted SHA-256 file hashes with back/src-relative paths",
+  "runtime_source_file_count": 136,
+  "verified_read_only_runtime_services": [
+    "back",
+    "worker-enhanced",
+    "enhanced",
+    "enhanced-2"
+  ],
+  "runtime_source_transport": "Independently seeded project-private read-only Linux volume",
+  "images_by_service": {
+    "back": "sha256:7cc6bfc97ff440d6003f6c4c554c6e431ba7f6bcacc3f90b8dff0aec080a4949",
+    "worker-enhanced": "sha256:7cc6bfc97ff440d6003f6c4c554c6e431ba7f6bcacc3f90b8dff0aec080a4949",
+    "enhanced": "sha256:2859b48d8d89f02358128e6b905804aeda73906f2236ac6d39a092a9b38139ee",
+    "enhanced-2": "sha256:2859b48d8d89f02358128e6b905804aeda73906f2236ac6d39a092a9b38139ee",
+    "postgres": "sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71",
+    "valkey": "sha256:9971099af41c36e887aabdfe22b80c0fe45df949163dfc9cb434febc57cfc3fc"
+  },
+  "database_role": "docmasker_runtime",
+  "alembic_revision": "0013_processing_reservations",
+  "migration_file_sha256": "953522495499a2731342462a04507bb6426587e4d262cc0d9f7071ddaf884023",
+  "lease_seconds": 30,
+  "harness_sha256": "2f1856e0c1d537be580e655c59ff826c808f1c09b75a01ef693f008a288536ce",
+  "generator_sha256": "301e4512c3fc4e16e330453a0af1200c43145e0d4c1fbec3a34feba41c94234b",
+  "generated_compose_sha256": "94ff236c55d23b939909f612ceb14a8423155ae8b11df44db25c184974e5163e",
+  "checks": [
+    "reservation and current lease on first attempt with a live child on the assigned enhanced slot",
+    "job terminal state and attempt",
+    "owner review and internal artifact access",
+    "foreign session denied document and job result",
+    "zero running/cancelling jobs and idle enhanced runner children after each scenario"
+  ],
+  "platform": "Linux 7.0.14-linuxkit aarch64 Linux",
+  "git_state": "Uncommitted worktree candidate. The verified mounted source manifest identifies execution.",
+  "enhanced_worker_concurrency": 2,
+  "postgresql_outage_hold_seconds": 33,
+  "controller_exit_code": 0,
+  "faults": [
+    {
+      "scenario": "cancel",
+      "status": "cancelled",
+      "attempt": 1,
+      "running_after": 0,
+      "seconds": 1.55
+    },
+    {
+      "scenario": "term",
+      "status": "succeeded",
+      "attempt": 1,
+      "running_after": 0,
+      "seconds": 23.66
+    },
+    {
+      "scenario": "kill",
+      "status": "succeeded",
+      "attempt": 2,
+      "running_after": 0,
+      "seconds": 37.94
+    },
+    {
+      "scenario": "outage",
+      "status": "succeeded",
+      "attempt": 2,
+      "running_after": 0,
+      "seconds": 65.52
+    }
+  ],
+  "post_run": {
+    "cancelled_jobs": 1,
+    "succeeded_jobs": 3,
+    "remaining_reservation_rows": 0,
+    "dirty_capacity_files": 0
+  },
+  "verified_project_teardown": {
+    "containers": 0,
+    "volumes": 0,
+    "networks": 0,
+    "checked_at_utc": "2026-12-20T11:45:23+00:00"
+  },
+  "timing_note": "Shared local Docker VM; durations are functional recovery observations."
+}

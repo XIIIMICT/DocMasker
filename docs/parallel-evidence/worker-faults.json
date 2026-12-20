@@ -1,0 +1,36 @@
+{
+  "scope": "Synthetic macOS arm64 Docker Linux. Intermediate builds. Timing comparisons require matching workload and revision.",
+  "fault_app_manifest": "b3f7831f613c71599e3a559933addef721ecc1c59d02667a355de6982be7244a",
+  "faults": [
+    {
+      "scenario": "cancel",
+      "status": "cancelled",
+      "attempt": 1,
+      "seconds": 6.78
+    },
+    {
+      "scenario": "term",
+      "status": "succeeded",
+      "attempt": 1,
+      "seconds": 49.59
+    },
+    {
+      "scenario": "kill",
+      "status": "succeeded",
+      "attempt": 2,
+      "seconds": 47.05
+    },
+    {
+      "scenario": "postgres-outage",
+      "status": "succeeded",
+      "attempt": 2,
+      "running_after": 0
+    },
+    {
+      "scenario": "rollback-flag",
+      "before": "queued",
+      "after": "ready",
+      "schema": "0013 retained"
+    }
+  ]
+}

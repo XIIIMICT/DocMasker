@@ -1,0 +1,176 @@
+{
+  "api_worker_runtime_sha256": "9111094a64f2a93da94b139c961836427d4efab5306ee1da9b47107feccc5cdb",
+  "purpose": "Before archive validation-order correction. Basic and enhanced premature package probes expected 409. Later rows may see children still running after an earlier failed case. All strict rows are repeated on the corrected source.",
+  "rows": [
+    {
+      "profile": "basic",
+      "kind": "txt",
+      "status": "pass",
+      "ms": 60,
+      "matches": 2
+    },
+    {
+      "profile": "basic",
+      "kind": "docx",
+      "status": "pass",
+      "ms": 7461,
+      "matches": 2,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "basic",
+      "kind": "xlsx",
+      "status": "pass",
+      "ms": 14393,
+      "matches": 3,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "basic",
+      "kind": "xlsm",
+      "status": "pass",
+      "ms": 21068,
+      "matches": 3,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "basic",
+      "kind": "rtf",
+      "status": "pass",
+      "ms": 51068,
+      "matches": 1,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "basic",
+      "kind": "pdf",
+      "status": "pass",
+      "ms": 38848,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "basic",
+      "kind": "zip",
+      "status": "fail",
+      "ms": 21275,
+      "reason": "POST /api/office/batches/{id}/package: 429 processing_busy"
+    },
+    {
+      "profile": "enhanced",
+      "kind": "txt",
+      "status": "pass",
+      "ms": 9948,
+      "matches": 2
+    },
+    {
+      "profile": "enhanced",
+      "kind": "docx",
+      "status": "pass",
+      "ms": 47824,
+      "matches": 2,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "enhanced",
+      "kind": "xlsx",
+      "status": "pass",
+      "ms": 19343,
+      "matches": 3,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "enhanced",
+      "kind": "xlsm",
+      "status": "pass",
+      "ms": 21899,
+      "matches": 3,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "enhanced",
+      "kind": "rtf",
+      "status": "pass",
+      "ms": 18977,
+      "matches": 1,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "enhanced",
+      "kind": "pdf",
+      "status": "pass",
+      "ms": 40253,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "enhanced",
+      "kind": "zip",
+      "status": "fail",
+      "ms": 2942,
+      "reason": "POST /api/office/batches/{id}/package: 429 processing_busy"
+    },
+    {
+      "profile": "strict",
+      "kind": "txt",
+      "status": "fail",
+      "ms": 21,
+      "reason": "POST /api/office/strict-text: 429 processing_busy"
+    },
+    {
+      "profile": "strict",
+      "kind": "docx",
+      "status": "fail",
+      "ms": 37436,
+      "reason": "Unexpected stage error native_unavailable"
+    },
+    {
+      "profile": "strict",
+      "kind": "xlsx",
+      "status": "fail",
+      "ms": 35489,
+      "reason": "Unexpected stage error native_unavailable"
+    },
+    {
+      "profile": "strict",
+      "kind": "xlsm",
+      "status": "fail",
+      "ms": 44159,
+      "reason": "Unexpected stage error native_unavailable"
+    },
+    {
+      "profile": "strict",
+      "kind": "rtf",
+      "status": "pass",
+      "ms": 55392,
+      "matches": 1,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "strict",
+      "kind": "pdf",
+      "status": "fail",
+      "ms": 26991,
+      "reason": "Unexpected stage failed native_unavailable"
+    },
+    {
+      "profile": "strict",
+      "kind": "zip",
+      "status": "fail",
+      "ms": 40274,
+      "reason": "Unexpected stage error native_unavailable"
+    }
+  ],
+  "pdf_pixel_proof": [
+    {
+      "profile": "basic",
+      "pixel_exact_pages": 1,
+      "mask_black": true,
+      "text_layer_absent": true
+    },
+    {
+      "profile": "enhanced",
+      "pixel_exact_pages": 1,
+      "mask_black": true,
+      "text_layer_absent": true
+    }
+  ]
+}

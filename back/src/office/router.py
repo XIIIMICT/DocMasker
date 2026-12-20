@@ -328,7 +328,10 @@ def _restore_batch(
     source: bytes, report: Callable[[str, int], None] | None = None, policy: ProcessingPolicy | None = None
 ) -> bytes:
     if policy is None or policy.profile == "basic":
-        return restore_batch(source, keyring(), report)
+        from src.jobs.capacity import native_operation  # noqa: PLC0415
+
+        with native_operation(get_settings(), "generic", "basic", format_group="zip"):
+            return restore_batch(source, keyring(), report)
     try:
         result = run(source, {"kind": "zip", "action": "restore_batch"}, policy=policy, batch_progress=report)
     except OfficeNativeError as error:

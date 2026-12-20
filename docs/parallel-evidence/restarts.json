@@ -1,0 +1,253 @@
+{
+  "scope": "Docker daemon RestartCount covers the retained N2 containers from creation through the end of both N2 phases. Manual stop/start between timing phases excludes application traffic and is not an automatic restart. N1 measured containers were intentionally replaced to run the original functional matrix before this inspect. Their final RestartCount and full daemon history were not independently retained. Snapshots of memory.events deltas, swap counters, retained docker-exec probes and per-phase coverage are separate observations.",
+  "n2_retained_container_state": [
+    {
+      "service": "back",
+      "restart_count": 0,
+      "last_oom_killed": false,
+      "status_after_stopping": "exited",
+      "created": "2026-12-20T10:30:44.945211584Z"
+    },
+    {
+      "service": "basic",
+      "restart_count": 0,
+      "last_oom_killed": false,
+      "status_after_stopping": "exited",
+      "created": "2026-12-20T10:30:44.701222418Z"
+    },
+    {
+      "service": "basic-pdf",
+      "restart_count": 0,
+      "last_oom_killed": false,
+      "status_after_stopping": "exited",
+      "created": "2026-12-20T10:30:44.701869668Z"
+    },
+    {
+      "service": "enhanced",
+      "restart_count": 0,
+      "last_oom_killed": false,
+      "status_after_stopping": "exited",
+      "created": "2026-12-20T10:30:44.702864168Z"
+    },
+    {
+      "service": "enhanced-2",
+      "restart_count": 0,
+      "last_oom_killed": false,
+      "status_after_stopping": "exited",
+      "created": "2026-12-20T10:30:44.700028918Z"
+    },
+    {
+      "service": "enhanced-pdf",
+      "restart_count": 0,
+      "last_oom_killed": false,
+      "status_after_stopping": "exited",
+      "created": "2026-12-20T10:30:44.700054459Z"
+    },
+    {
+      "service": "worker",
+      "restart_count": 0,
+      "last_oom_killed": false,
+      "status_after_stopping": "exited",
+      "created": "2026-12-20T10:30:44.896434959Z"
+    },
+    {
+      "service": "worker-enhanced",
+      "restart_count": 0,
+      "last_oom_killed": false,
+      "status_after_stopping": "exited",
+      "created": "2026-12-20T10:30:44.854483793Z"
+    }
+  ],
+  "sample_phase": {
+    "n1-cgroups": {
+      "back-1": {
+        "samples": 2038,
+        "first_utc_epoch": 1797763149,
+        "last_utc_epoch": 1797765186,
+        "longest_sample_gap_seconds": 1,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "basic-1": {
+        "samples": 2038,
+        "first_utc_epoch": 1797763149,
+        "last_utc_epoch": 1797765186,
+        "longest_sample_gap_seconds": 2,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "basic-pdf-1": {
+        "samples": 2038,
+        "first_utc_epoch": 1797763149,
+        "last_utc_epoch": 1797765186,
+        "longest_sample_gap_seconds": 2,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "enhanced-1": {
+        "samples": 2038,
+        "first_utc_epoch": 1797763149,
+        "last_utc_epoch": 1797765186,
+        "longest_sample_gap_seconds": 1,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "enhanced-pdf-1": {
+        "samples": 2038,
+        "first_utc_epoch": 1797763149,
+        "last_utc_epoch": 1797765186,
+        "longest_sample_gap_seconds": 2,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "worker-1": {
+        "samples": 2038,
+        "first_utc_epoch": 1797763149,
+        "last_utc_epoch": 1797765186,
+        "longest_sample_gap_seconds": 1,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "worker-enhanced-1": {
+        "samples": 2038,
+        "first_utc_epoch": 1797763149,
+        "last_utc_epoch": 1797765186,
+        "longest_sample_gap_seconds": 1,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      }
+    },
+    "n2-cgroups": {
+      "back-1": {
+        "samples": 374,
+        "first_utc_epoch": 1797762721,
+        "last_utc_epoch": 1797763094,
+        "longest_sample_gap_seconds": 1,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "basic-1": {
+        "samples": 374,
+        "first_utc_epoch": 1797762721,
+        "last_utc_epoch": 1797763094,
+        "longest_sample_gap_seconds": 2,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "basic-pdf-1": {
+        "samples": 374,
+        "first_utc_epoch": 1797762721,
+        "last_utc_epoch": 1797763094,
+        "longest_sample_gap_seconds": 2,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "enhanced-1": {
+        "samples": 374,
+        "first_utc_epoch": 1797762721,
+        "last_utc_epoch": 1797763094,
+        "longest_sample_gap_seconds": 1,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "enhanced-2-1": {
+        "samples": 374,
+        "first_utc_epoch": 1797762721,
+        "last_utc_epoch": 1797763094,
+        "longest_sample_gap_seconds": 1,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "enhanced-pdf-1": {
+        "samples": 374,
+        "first_utc_epoch": 1797762721,
+        "last_utc_epoch": 1797763094,
+        "longest_sample_gap_seconds": 1,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "worker-1": {
+        "samples": 374,
+        "first_utc_epoch": 1797762721,
+        "last_utc_epoch": 1797763094,
+        "longest_sample_gap_seconds": 1,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "worker-enhanced-1": {
+        "samples": 374,
+        "first_utc_epoch": 1797762721,
+        "last_utc_epoch": 1797763094,
+        "longest_sample_gap_seconds": 1,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      }
+    },
+    "n2-cgroups-continued": {
+      "back-1": {
+        "samples": 1341,
+        "first_utc_epoch": 1797765205,
+        "last_utc_epoch": 1797766544,
+        "longest_sample_gap_seconds": 1,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "basic-1": {
+        "samples": 1341,
+        "first_utc_epoch": 1797765205,
+        "last_utc_epoch": 1797766544,
+        "longest_sample_gap_seconds": 1,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "basic-pdf-1": {
+        "samples": 1340,
+        "first_utc_epoch": 1797765205,
+        "last_utc_epoch": 1797766544,
+        "longest_sample_gap_seconds": 2,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "enhanced-1": {
+        "samples": 1340,
+        "first_utc_epoch": 1797765205,
+        "last_utc_epoch": 1797766544,
+        "longest_sample_gap_seconds": 1,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "enhanced-2-1": {
+        "samples": 1341,
+        "first_utc_epoch": 1797765205,
+        "last_utc_epoch": 1797766544,
+        "longest_sample_gap_seconds": 1,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "enhanced-pdf-1": {
+        "samples": 1341,
+        "first_utc_epoch": 1797765205,
+        "last_utc_epoch": 1797766544,
+        "longest_sample_gap_seconds": 1,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "worker-1": {
+        "samples": 1341,
+        "first_utc_epoch": 1797765205,
+        "last_utc_epoch": 1797766544,
+        "longest_sample_gap_seconds": 1,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      },
+      "worker-enhanced-1": {
+        "samples": 1341,
+        "first_utc_epoch": 1797765205,
+        "last_utc_epoch": 1797766544,
+        "longest_sample_gap_seconds": 2,
+        "last_oom_kills": 0,
+        "max_swap_bytes": 0
+      }
+    }
+  }
+}

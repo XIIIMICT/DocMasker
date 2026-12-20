@@ -1,0 +1,148 @@
+{
+  "frontend_login": "pass",
+  "host": "VM100",
+  "profile": "basic",
+  "native_overlap_samples": 13,
+  "native_overlap_observations": [
+    {
+      "epoch": 1797785695.7164295,
+      "children": [
+        "37",
+        "37"
+      ]
+    },
+    {
+      "epoch": 1797785696.3273215,
+      "children": [
+        "37",
+        "37"
+      ]
+    },
+    {
+      "epoch": 1797785696.9337492,
+      "children": [
+        "37",
+        "37"
+      ]
+    },
+    {
+      "epoch": 1797785697.5377212,
+      "children": [
+        "37",
+        "37"
+      ]
+    },
+    {
+      "epoch": 1797785698.187044,
+      "children": [
+        "37",
+        "37"
+      ]
+    },
+    {
+      "epoch": 1797785698.8430817,
+      "children": [
+        "37",
+        "37"
+      ]
+    },
+    {
+      "epoch": 1797785701.8503947,
+      "children": [
+        "98",
+        "98"
+      ]
+    },
+    {
+      "epoch": 1797785702.4571369,
+      "children": [
+        "98",
+        "98"
+      ]
+    },
+    {
+      "epoch": 1797785703.118693,
+      "children": [
+        "98",
+        "98"
+      ]
+    },
+    {
+      "epoch": 1797785703.7320676,
+      "children": [
+        "98",
+        "98"
+      ]
+    },
+    {
+      "epoch": 1797785704.35247,
+      "children": [
+        "98",
+        "98"
+      ]
+    },
+    {
+      "epoch": 1797785704.9510896,
+      "children": [
+        "98",
+        "98"
+      ]
+    },
+    {
+      "epoch": 1797785705.5540144,
+      "children": [
+        "98",
+        "98"
+      ]
+    }
+  ],
+  "workflow": {
+    "basic_full_cycles": [
+      {
+        "document": 1,
+        "review_submit_epoch": 1797785693.9943464,
+        "review_ready_epoch": 1797785700.2527833,
+        "exact_original": true,
+        "foreign_result": "denied"
+      },
+      {
+        "document": 2,
+        "review_submit_epoch": 1797785693.9984367,
+        "review_ready_epoch": 1797785700.232548,
+        "exact_original": true,
+        "foreign_result": "denied"
+      }
+    ]
+  },
+  "sampling": "sequential reads of two private runners plus host memory every ~0.15s plus Docker exec overhead",
+  "host_memory_before": {
+    "MemTotal": 6058716,
+    "MemAvailable": 4360072,
+    "SwapTotal": 2097148,
+    "SwapFree": 2097148,
+    "pswpin": 0,
+    "pswpout": 0
+  },
+  "host_memory_after": {
+    "MemTotal": 6058716,
+    "MemAvailable": 4334732,
+    "SwapTotal": 2097148,
+    "SwapFree": 2097148,
+    "pswpin": 0,
+    "pswpout": 0
+  },
+  "host_min_MemAvailable_kib": 4033528,
+  "host_peak_nonavailable_kib": 2025188,
+  "swap_peak_used_kib": 0,
+  "swap_in_pages": 0,
+  "swap_out_pages": 0,
+  "basic_peak_sampled_memory_bytes": 305725440,
+  "basic_cgroup_peak_bytes": [
+    153513984,
+    153210880
+  ],
+  "runner_services": [
+    "kashtanka-staging-office-1",
+    "kashtanka-staging-office-basic-2-1"
+  ]
+}

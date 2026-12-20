@@ -1,0 +1,408 @@
+{
+  "cold": [
+    {
+      "scenario": "zip",
+      "sessions": 1,
+      "rep": 1,
+      "started": 1797762723203,
+      "wall_ms": 53944,
+      "latency_histogram_ms": {
+        "submit": [
+          [
+            288,
+            1
+          ]
+        ],
+        "ready": [
+          [
+            26870,
+            1
+          ]
+        ],
+        "total": [
+          [
+            53942,
+            1
+          ]
+        ]
+      },
+      "success": 1,
+      "errors": {},
+      "by_kind": {
+        "zip": {
+          "attempted": 1,
+          "succeeded": 1,
+          "errors": {}
+        }
+      },
+      "stage_end_epoch_ms": {
+        "submitted": 1797762723492,
+        "reviewed": 1797762750074,
+        "confirmed": 1797762776666,
+        "packaged": 1797762776757,
+        "restored": 1797762777142
+      },
+      "completed_per_min": 1.1122645706658758,
+      "documents_per_min": 3.336793711997627,
+      "submit_p50_p95_ms": [
+        288,
+        288
+      ],
+      "ready_p50_p95_ms": [
+        26870,
+        26870
+      ],
+      "total_p50_p95_ms": [
+        53942,
+        53942
+      ]
+    }
+  ],
+  "warmup": [
+    {
+      "scenario": "zip",
+      "sessions": 1,
+      "rep": 1,
+      "started": 1797762777474,
+      "wall_ms": 19979,
+      "latency_histogram_ms": {
+        "submit": [
+          [
+            249,
+            1
+          ]
+        ],
+        "ready": [
+          [
+            12814,
+            1
+          ]
+        ],
+        "total": [
+          [
+            19978,
+            1
+          ]
+        ]
+      },
+      "success": 1,
+      "errors": {},
+      "by_kind": {
+        "zip": {
+          "attempted": 1,
+          "succeeded": 1,
+          "errors": {}
+        }
+      },
+      "stage_end_epoch_ms": {
+        "submitted": 1797762777724,
+        "reviewed": 1797762790289,
+        "confirmed": 1797762796983,
+        "packaged": 1797762797073,
+        "restored": 1797762797451
+      },
+      "completed_per_min": 3.003153310976525,
+      "documents_per_min": 9.009459932929577,
+      "submit_p50_p95_ms": [
+        249,
+        249
+      ],
+      "ready_p50_p95_ms": [
+        12814,
+        12814
+      ],
+      "total_p50_p95_ms": [
+        19978,
+        19978
+      ]
+    }
+  ],
+  "isolation": [
+    {
+      "scenario": "isolation",
+      "sessions": 2,
+      "rep": 1,
+      "started": 1797762887613,
+      "wall_ms": 6629,
+      "latency_histogram_ms": {
+        "submit": [
+          [
+            584,
+            1
+          ],
+          [
+            587,
+            1
+          ]
+        ],
+        "ready": [
+          [
+            3132,
+            1
+          ],
+          [
+            3134,
+            1
+          ]
+        ],
+        "total": [
+          [
+            6627,
+            1
+          ],
+          [
+            6628,
+            1
+          ]
+        ]
+      },
+      "success": 2,
+      "errors": {},
+      "by_kind": {
+        "docx": {
+          "attempted": 2,
+          "succeeded": 2,
+          "errors": {}
+        }
+      },
+      "completed_per_min": 18.102277869965302,
+      "documents_per_min": 18.102277869965302,
+      "submit_p50_p95_ms": [
+        584,
+        587
+      ],
+      "ready_p50_p95_ms": [
+        3132,
+        3134
+      ],
+      "total_p50_p95_ms": [
+        6627,
+        6628
+      ]
+    },
+    {
+      "scenario": "isolation",
+      "sessions": 2,
+      "rep": 2,
+      "started": 1797762894264,
+      "wall_ms": 11659,
+      "latency_histogram_ms": {
+        "submit": [
+          [
+            515,
+            2
+          ]
+        ],
+        "ready": [
+          [
+            2991,
+            2
+          ]
+        ],
+        "total": [
+          [
+            11389,
+            1
+          ],
+          [
+            11658,
+            1
+          ]
+        ]
+      },
+      "success": 2,
+      "errors": {},
+      "by_kind": {
+        "docx": {
+          "attempted": 2,
+          "succeeded": 2,
+          "errors": {}
+        }
+      },
+      "completed_per_min": 10.292477914057809,
+      "documents_per_min": 10.292477914057809,
+      "submit_p50_p95_ms": [
+        515,
+        515
+      ],
+      "ready_p50_p95_ms": [
+        2991,
+        2991
+      ],
+      "total_p50_p95_ms": [
+        11389,
+        11658
+      ]
+    },
+    {
+      "scenario": "isolation",
+      "sessions": 2,
+      "rep": 3,
+      "started": 1797762905948,
+      "wall_ms": 8857,
+      "latency_histogram_ms": {
+        "submit": [
+          [
+            594,
+            2
+          ]
+        ],
+        "ready": [
+          [
+            3550,
+            2
+          ]
+        ],
+        "total": [
+          [
+            8856,
+            2
+          ]
+        ]
+      },
+      "success": 2,
+      "errors": {},
+      "by_kind": {
+        "docx": {
+          "attempted": 2,
+          "succeeded": 2,
+          "errors": {}
+        }
+      },
+      "completed_per_min": 13.548605622671333,
+      "documents_per_min": 13.548605622671333,
+      "submit_p50_p95_ms": [
+        594,
+        594
+      ],
+      "ready_p50_p95_ms": [
+        3550,
+        3550
+      ],
+      "total_p50_p95_ms": [
+        8856,
+        8856
+      ]
+    },
+    {
+      "scenario": "isolation",
+      "sessions": 2,
+      "rep": 4,
+      "started": 1797762914830,
+      "wall_ms": 9980,
+      "latency_histogram_ms": {
+        "submit": [
+          [
+            404,
+            1
+          ],
+          [
+            408,
+            1
+          ]
+        ],
+        "ready": [
+          [
+            2839,
+            1
+          ],
+          [
+            2842,
+            1
+          ]
+        ],
+        "total": [
+          [
+            9979,
+            2
+          ]
+        ]
+      },
+      "success": 2,
+      "errors": {},
+      "by_kind": {
+        "docx": {
+          "attempted": 2,
+          "succeeded": 2,
+          "errors": {}
+        }
+      },
+      "completed_per_min": 12.024048096192384,
+      "documents_per_min": 12.024048096192384,
+      "submit_p50_p95_ms": [
+        404,
+        408
+      ],
+      "ready_p50_p95_ms": [
+        2839,
+        2842
+      ],
+      "total_p50_p95_ms": [
+        9979,
+        9979
+      ]
+    },
+    {
+      "scenario": "isolation",
+      "sessions": 2,
+      "rep": 5,
+      "started": 1797762924832,
+      "wall_ms": 11372,
+      "latency_histogram_ms": {
+        "submit": [
+          [
+            313,
+            1
+          ],
+          [
+            315,
+            1
+          ]
+        ],
+        "ready": [
+          [
+            2225,
+            1
+          ],
+          [
+            2483,
+            1
+          ]
+        ],
+        "total": [
+          [
+            11371,
+            1
+          ],
+          [
+            11373,
+            1
+          ]
+        ]
+      },
+      "success": 2,
+      "errors": {},
+      "by_kind": {
+        "docx": {
+          "attempted": 2,
+          "succeeded": 2,
+          "errors": {}
+        }
+      },
+      "completed_per_min": 10.552233556102708,
+      "documents_per_min": 10.552233556102708,
+      "submit_p50_p95_ms": [
+        313,
+        315
+      ],
+      "ready_p50_p95_ms": [
+        2225,
+        2483
+      ],
+      "total_p50_p95_ms": [
+        11371,
+        11373
+      ]
+    }
+  ]
+}

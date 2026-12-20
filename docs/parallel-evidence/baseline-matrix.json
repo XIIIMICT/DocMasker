@@ -1,0 +1,218 @@
+{
+  "revision": "dd48515e8ea5",
+  "source_volume_sha256": "a3ce958f6f1a1440bcd2820e10936c271490d4762d8c9bcb906592a0a58c9562",
+  "environment": "Local arm64 Linux Docker Desktop; native 1.5 CPU, 1536 MiB; post-timing functional exercise in a separate synthetic database. Other independent final test activity on the same host was allowed. Strict container start precedes readiness.",
+  "matrix_start_utc": "Sun Dec 20 11:37:41 UTC 2026",
+  "matrix_end_utc": "Sun Dec 20 11:52:37 UTC 2026",
+  "rows": [
+    {
+      "profile": "basic",
+      "kind": "txt",
+      "status": "pass",
+      "ms": 30,
+      "matches": 2
+    },
+    {
+      "profile": "basic",
+      "kind": "docx",
+      "status": "pass",
+      "ms": 27026,
+      "matches": 2,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "basic",
+      "kind": "xlsx",
+      "status": "pass",
+      "ms": 37949,
+      "matches": 3,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "basic",
+      "kind": "xlsm",
+      "status": "pass",
+      "ms": 27852,
+      "matches": 3,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "basic",
+      "kind": "rtf",
+      "status": "pass",
+      "ms": 41217,
+      "matches": 1,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "basic",
+      "kind": "pdf",
+      "status": "pass",
+      "ms": 40109,
+      "candidates": 2,
+      "canonicalPages": 1,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "basic",
+      "kind": "zip",
+      "status": "pass",
+      "ms": 22493
+    },
+    {
+      "profile": "enhanced",
+      "kind": "txt",
+      "status": "pass",
+      "ms": 10552,
+      "matches": 2
+    },
+    {
+      "profile": "enhanced",
+      "kind": "docx",
+      "status": "pass",
+      "ms": 20006,
+      "matches": 2,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "enhanced",
+      "kind": "xlsx",
+      "status": "pass",
+      "ms": 9169,
+      "matches": 3,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "enhanced",
+      "kind": "xlsm",
+      "status": "pass",
+      "ms": 7007,
+      "matches": 3,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "enhanced",
+      "kind": "rtf",
+      "status": "pass",
+      "ms": 6873,
+      "matches": 1,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "enhanced",
+      "kind": "pdf",
+      "status": "pass",
+      "ms": 19301,
+      "candidates": 2,
+      "canonicalPages": 1,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "enhanced",
+      "kind": "zip",
+      "status": "pass",
+      "ms": 28120
+    },
+    {
+      "profile": "strict",
+      "kind": "txt",
+      "status": "fail",
+      "ms": 12522,
+      "reason": "POST /api/office/protected-text-unmask: 503 profile_unavailable"
+    },
+    {
+      "profile": "strict",
+      "kind": "docx",
+      "status": "pass",
+      "ms": 62436,
+      "matches": 2,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "strict",
+      "kind": "xlsx",
+      "status": "pass",
+      "ms": 89734,
+      "matches": 3,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "strict",
+      "kind": "xlsm",
+      "status": "fail",
+      "ms": 120308,
+      "reason": "Unexpected stage failed native_unavailable"
+    },
+    {
+      "profile": "strict",
+      "kind": "rtf",
+      "status": "pass",
+      "ms": 85601,
+      "matches": 1,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "strict",
+      "kind": "pdf",
+      "status": "fail",
+      "ms": 25017,
+      "reason": "Unexpected stage failed pdf_strict_unavailable"
+    },
+    {
+      "profile": "strict",
+      "kind": "zip",
+      "status": "pass",
+      "ms": 187927
+    }
+  ],
+  "canonical_pdf_pixels": [
+    {
+      "profile": "basic",
+      "pixel_exact_pages": 1,
+      "mask_black": true,
+      "text_layer_absent": true
+    },
+    {
+      "profile": "enhanced",
+      "pixel_exact_pages": 1,
+      "mask_black": true,
+      "text_layer_absent": true
+    }
+  ],
+  "strict_replacement": {
+    "strict-pdf": {
+      "completed_replacements": 1,
+      "die_to_next_container_start_seconds": [
+        11.264
+      ]
+    },
+    "strict": {
+      "completed_replacements": 23,
+      "die_to_next_container_start_seconds": [
+        14.122,
+        17.865,
+        10.437,
+        11.198,
+        27.358,
+        25.233,
+        15.397,
+        29.013,
+        54.051,
+        28.404,
+        22.163,
+        13.264,
+        12.165,
+        7.444,
+        14.037,
+        10.497,
+        6.013,
+        11.451,
+        15.624,
+        8.027,
+        7.229,
+        4.981,
+        9.725
+      ]
+    }
+  }
+}

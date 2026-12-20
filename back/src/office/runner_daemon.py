@@ -8,8 +8,10 @@ request at a time; it does not persist a second task queue or publish results.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import json
 import os
+import select
 import shutil
 import signal
 import socket
@@ -18,9 +20,12 @@ import subprocess
 import sys
 import time
 import uuid
+from collections.abc import Callable, Generator
 from pathlib import Path
 
 import psutil
+
+from src.native_permit import become_subreaper, guarded, reap_descendants, receive_permits
 
 ROOT = Path(os.environ.get("OFFICE_WORK_ROOT", "/office-work")).resolve()
 APP = Path(__file__).resolve().parents[2]
@@ -33,7 +38,7 @@ def _send(connection: socket.socket, payload: dict) -> None:
     connection.sendall(json.dumps(payload).encode() + b"\n")
 
 
-def _execute(directory: Path) -> dict:
+def _execute(directory: Path, *, disconnected: Callable[[], bool] = lambda: False) -> dict:
     request_path = directory / "request.json"
     if request_path.is_symlink() or request_path.stat().st_size > 4 * 1024**2:
         raise ValueError
@@ -119,7 +124,7 @@ def _execute(directory: Path) -> dict:
     )
     try:
         while process.poll() is None:
-            if (directory / "cancel").exists():
+            if disconnected() or (directory / "cancel").exists():
                 code = "cancelled"
                 break
             if time.monotonic() - started > limits["seconds"]:
@@ -177,10 +182,45 @@ def _sweep() -> None:
                 shutil.rmtree(directory)
 
 
+@contextlib.contextmanager
+def _listener_ownership(root: Path, *, name: str = ".runner-alive", standby: bool = False) -> Generator[None]:
+    with (root / name).open("ab") as lease:
+        fcntl.flock(lease, fcntl.LOCK_EX if standby else fcntl.LOCK_EX | fcntl.LOCK_NB)
+        yield
+
+
+def _stop_waiting(_signum: int, _frame: object) -> None:
+    # A namespace init with default SIGTERM disposition ignores the signal.
+    # No request has been accepted while waiting for generation ownership.
+    raise SystemExit(0)
+
+
 def main() -> None:
     ROOT.mkdir(mode=0o700, parents=True, exist_ok=True)
     once = os.environ.get("OFFICE_SINGLE_USE") == "1"
+    capacity_required = os.environ.get("NATIVE_CAPACITY_REQUIRED") == "1"
+    if once and capacity_required:
+        signal.signal(signal.SIGTERM, _stop_waiting)
+    if capacity_required:
+        become_subreaper()
+    standby = os.environ.get("STRICT_STANDBY") == "1"
+    if standby and not (once and capacity_required):
+        raise ValueError
+    with (
+        _listener_ownership(ROOT, name=".runner-turn", standby=standby)
+        if capacity_required
+        else contextlib.nullcontext()
+    ):
+        _serve(once=once, capacity_required=capacity_required)
+
+
+def _serve(*, once: bool, capacity_required: bool) -> None:
     socket_path = ROOT / ("once.sock" if once else "runner.sock")
+    if capacity_required and socket_path.exists():
+        # Older generations used only the readiness lease. Do not unlink their
+        # live socket when a rollout was not fully drained.
+        with (ROOT / ".runner-alive").open("ab") as previous:
+            fcntl.flock(previous, fcntl.LOCK_SH | fcntl.LOCK_NB)
     if socket_path.exists():
         socket_path.unlink()
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as server:
@@ -188,22 +228,45 @@ def main() -> None:
         socket_path.chmod(0o600)
         server.listen(16)
         server.settimeout(10)
-        while True:
-            _sweep()
+        stopping = False
+
+        def drain(_signum: int, _frame: object) -> None:
+            nonlocal stopping
+            stopping = True
+
+        if once and capacity_required:
+            signal.signal(signal.SIGTERM, drain)
+            server.settimeout(0.5)
+        with _listener_ownership(ROOT) if capacity_required else contextlib.nullcontext():
             try:
-                connection, _ = server.accept()
-            except TimeoutError:
-                continue
-            with connection:
-                try:
-                    credentials = struct.unpack("3i", connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
-                    if credentials[1] != os.getuid():
-                        raise ValueError  # noqa: TRY301 - fixed local protocol refusal
-                    connection.settimeout(5)
-                    if once:
-                        server.close()
-                        socket_path.unlink(missing_ok=True)
-                        connection.sendall(b"1")
+                _accept(server, socket_path, once=once, capacity_required=capacity_required, stopping=lambda: stopping)
+            finally:
+                if once and capacity_required:
+                    socket_path.unlink(missing_ok=True)
+
+
+def _accept(
+    server: socket.socket, socket_path: Path, *, once: bool, capacity_required: bool, stopping: Callable[[], bool]
+) -> None:
+    while not stopping():
+        _sweep()
+        try:
+            connection, _ = server.accept()
+        except TimeoutError:
+            continue
+        with connection:
+            try:
+                credentials = struct.unpack("3i", connection.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, 12))
+                if credentials[1] != os.getuid():
+                    raise ValueError  # noqa: TRY301 - fixed local protocol refusal
+                connection.settimeout(5)
+                if once:
+                    server.close()
+                    socket_path.unlink(missing_ok=True)
+                    connection.sendall(b"1")
+                if capacity_required:
+                    connection.sendall(b"G")
+                with receive_permits(connection) if capacity_required else contextlib.nullcontext(()) as descriptors:
                     identifier = _receive(connection)
                     parsed = uuid.UUID(identifier)
                     if str(parsed) != identifier or parsed.version != 4:
@@ -212,13 +275,30 @@ def main() -> None:
                     if not directory.is_dir() or directory.is_symlink() or directory.stat().st_uid != os.getuid():
                         raise ValueError  # noqa: TRY301 - fixed local protocol refusal
                     connection.settimeout(310)
-                    _send(connection, _execute(directory))
-                except OSError, ValueError, TimeoutError, subprocess.SubprocessError:
-                    with contextlib.suppress(OSError):
-                        _send(connection, {"ok": False, "code": "native_unavailable"})
-            if once:
-                return
+                    if capacity_required:
+                        with guarded(descriptors):
+                            try:
+                                result = _execute(
+                                    directory,
+                                    disconnected=lambda peer=connection: bool(select.select([peer], [], [], 0)[0]),
+                                )
+                            except OSError, ValueError, subprocess.SubprocessError:
+                                result = {"ok": False, "code": "native_unavailable"}
+                            finally:
+                                reap_descendants()
+                    else:
+                        result = _execute(directory)
+                    _send(connection, result)
+            except OSError, ValueError, TimeoutError, subprocess.SubprocessError:
+                with contextlib.suppress(OSError):
+                    _send(connection, {"ok": False, "code": "native_unavailable"})
+        if once:
+            return
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except OSError, ValueError:
+        msg = "native_unavailable"
+        raise SystemExit(msg) from None

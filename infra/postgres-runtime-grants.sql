@@ -11,8 +11,9 @@ DO $$ BEGIN RAISE EXCEPTION 'Expected the DocMasker database and migration role'
 
 BEGIN;
 REVOKE ALL ON TABLE public.alembic_version, public.auth_accounts, public.auth_sessions,
-    public.jobs, public.office_batches, public.office_reviews FROM PUBLIC, docmasker_runtime;
+    public.jobs, public.processing_reservations, public.office_batches, public.office_reviews FROM PUBLIC, docmasker_runtime;
 GRANT SELECT, INSERT, UPDATE ON TABLE public.auth_accounts, public.office_batches,
     public.office_reviews TO docmasker_runtime;
 GRANT SELECT, INSERT, UPDATE, DELETE ON TABLE public.auth_sessions, public.jobs TO docmasker_runtime;
+GRANT SELECT, INSERT, DELETE ON TABLE public.processing_reservations TO docmasker_runtime;
 COMMIT;

@@ -1,0 +1,74 @@
+{
+  "ready": "200",
+  "containers": [
+    {
+      "name": "/kashtanka-staging-back-1",
+      "status": "running",
+      "restarts": 0,
+      "oom": false,
+      "image": "kashtanka-api:basic2-20261220",
+      "cpu": 0,
+      "memory_limit": 0,
+      "network": "kashtanka-staging_private",
+      "work_volumes": [
+        "kashtanka-staging_office-work"
+      ]
+    },
+    {
+      "name": "/kashtanka-staging-worker-1",
+      "status": "running",
+      "restarts": 0,
+      "oom": false,
+      "image": "kashtanka-api:basic2-20261220",
+      "cpu": 0,
+      "memory_limit": 0,
+      "network": "kashtanka-staging_private",
+      "work_volumes": [
+        "kashtanka-staging_office-work"
+      ]
+    },
+    {
+      "name": "/kashtanka-staging-worker-enhanced-1",
+      "status": "running",
+      "restarts": 0,
+      "oom": false,
+      "image": "kashtanka-api:basic2-20261220",
+      "cpu": 0,
+      "memory_limit": 0,
+      "network": "kashtanka-staging_private",
+      "work_volumes": []
+    },
+    {
+      "name": "/kashtanka-staging-office-1",
+      "status": "running",
+      "restarts": 0,
+      "oom": false,
+      "image": "kashtanka-office:basic2-20261220",
+      "cpu": 1500000000,
+      "memory_limit": 1610612736,
+      "network": "none",
+      "work_volumes": [
+        "kashtanka-staging_office-work"
+      ]
+    },
+    {
+      "name": "/kashtanka-staging-office-basic-2-1",
+      "status": "running",
+      "restarts": 0,
+      "oom": false,
+      "image": "kashtanka-office:basic2-20261220",
+      "cpu": 1500000000,
+      "memory_limit": 1610612736,
+      "network": "none",
+      "work_volumes": [
+        "kashtanka-staging_office-basic-2"
+      ]
+    }
+  ],
+  "active_reservations": "0",
+  "strict_services": [
+    "active",
+    "active"
+  ],
+  "rollback_present": true
+}

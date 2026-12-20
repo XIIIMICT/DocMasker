@@ -1,0 +1,26 @@
+{
+  "profile": "strict",
+  "kind": "unavailable",
+  "status": "pass",
+  "directStatus": 503,
+  "directCode": "profile_unavailable",
+  "startedMs": 1797762015162,
+  "directMs": 10063,
+  "elapsedMs": 22066,
+  "strictError": "native_unavailable",
+  "noResult": true,
+  "api_worker_runtime_sha256": "9111094a64f2a93da94b139c961836427d4efab5306ee1da9b47107feccc5cdb",
+  "healthy_office_workspace_creations": {
+    "basic": 0,
+    "enhanced": 0,
+    "enhanced-2": 0
+  },
+  "db_status": "failed",
+  "db_attempt": 0,
+  "db_error": "native_unavailable",
+  "db_result_artifact_null": true,
+  "db_submission_to_failure_s": 10.86,
+  "supervisor_restored": true,
+  "lifetime_lock_verified": true,
+  "watcher": "Linux inotify CREATE directory events on each alternate Office runner root throughout both negative requests."
+}

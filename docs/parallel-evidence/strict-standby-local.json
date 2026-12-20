@@ -1,0 +1,123 @@
+{
+  "runtime": "088c02bc468e7f5af5726ac6f3d046faff0f39e3aa2f559b6617e50e00c4b786",
+  "supervisor_sha256": "03734858c830ecbda86a6ee840037774013b4eafa9986169194b4b5641d3451c",
+  "environment": "Local Docker Desktop Linux/arm64, 1.5 CPU and 1536 MiB per runner, two synthetic sessions via current checkout Next on loopback",
+  "strict_matrix": [
+    {
+      "kind": "txt",
+      "status": "pass",
+      "ms": 18814,
+      "matches": 2
+    },
+    {
+      "kind": "docx",
+      "status": "pass",
+      "ms": 51845,
+      "matches": 2,
+      "otherSessionDenied": true
+    },
+    {
+      "kind": "xlsx",
+      "status": "pass",
+      "ms": 30748,
+      "matches": 3,
+      "otherSessionDenied": true
+    },
+    {
+      "kind": "xlsm",
+      "status": "pass",
+      "ms": 25655,
+      "matches": 3,
+      "otherSessionDenied": true
+    },
+    {
+      "kind": "rtf",
+      "status": "pass",
+      "ms": 27523,
+      "matches": 1,
+      "otherSessionDenied": true
+    },
+    {
+      "kind": "pdf",
+      "status": "pass",
+      "ms": 30179,
+      "candidates": 2,
+      "canonicalPages": 1,
+      "otherSessionDenied": true
+    },
+    {
+      "kind": "zip",
+      "status": "pass",
+      "ms": 78435,
+      "restoredFiles": 4,
+      "progressEvents": 20,
+      "erroneousPair": "002",
+      "partialResult": false
+    }
+  ],
+  "pdf_pixels": {
+    "profile": "strict",
+    "pixel_exact_pages": 1,
+    "mask_black": true,
+    "text_layer_absent": true
+  },
+  "precreated_layers_per_family": 2,
+  "running_containers_per_family": 2,
+  "host_restart_reused_identical_four_containers": true,
+  "duplicate_host_rejected": true,
+  "waiting_pid1_rss_kib": {
+    "strict": 20064,
+    "strict-pdf": 18468
+  },
+  "same_bank_die_to_next_start_seconds": {
+    "strict": [
+      5.599,
+      6.018,
+      21.007,
+      18.887,
+      11.787,
+      6.023,
+      6.768,
+      4.195,
+      7.954,
+      4.05,
+      9.089,
+      5.168,
+      2.099,
+      3.536,
+      3.824,
+      0.614,
+      0.803,
+      1.086,
+      0.532,
+      1.179,
+      0.853,
+      1.542,
+      1.574
+    ],
+    "strict-pdf": [
+      1.717,
+      2.077,
+      0.761
+    ]
+  },
+  "latency_note": "Docker events measure same-bank rotation; a separate bank can serve requests meanwhile. Socket readiness and process start are distinct events.",
+  "strict_chromium": "pass",
+  "negative": {
+    "profile": "strict",
+    "kind": "unavailable",
+    "status": "pass",
+    "directStatus": 503,
+    "directCode": "profile_unavailable",
+    "startedMs": 1797774114990,
+    "directMs": 10023,
+    "elapsedMs": 22969,
+    "strictError": "native_unavailable",
+    "noResult": true
+  },
+  "negative_other_office_workspace_creations": {
+    "basic": 0,
+    "enhanced": 0,
+    "enhanced-2": 0
+  }
+}

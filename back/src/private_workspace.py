@@ -8,7 +8,7 @@ from collections.abc import Generator
 from contextlib import contextmanager
 from pathlib import Path
 
-_PREFIXES = (".pdf-review-", ".pdf-docx-review-", ".pdf-export-", ".pdf-docx-export-")
+_PREFIXES = (".result-stage-", ".pdf-review-", ".pdf-docx-review-", ".pdf-export-", ".pdf-docx-export-")
 
 
 @contextmanager

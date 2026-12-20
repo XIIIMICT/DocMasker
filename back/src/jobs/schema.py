@@ -45,7 +45,7 @@ KINDS = (
 #: the DB CHECK constraint only guards the status vocabulary itself.
 ALLOWED_TRANSITIONS: dict[str, frozenset[str]] = {
     "staging": frozenset({"queued", "failed"}),
-    "queued": frozenset({"running", "cancelled", "expired"}),
+    "queued": frozenset({"running", "cancelled", "expired", "failed"}),
     "running": frozenset({"running", "cancelling", "succeeded", "queued", "failed", "cancelled"}),
     "cancelling": frozenset({"cancelled", "queued", "failed"}),
     "succeeded": frozenset({"expired"}),
@@ -84,6 +84,7 @@ jobs: Table = sa.Table(
     sa.Column("result_artifact", sa.Text()),
     sa.Column("cache_key", sa.Text()),
     sa.Column("error_code", sa.Text()),
+    sa.Column("native_wait_started_at", sa.DateTime(timezone=True)),
     sa.Column("next_attempt_at", sa.DateTime(timezone=True)),
     sa.CheckConstraint(f"kind IN {KINDS}", name="ck_jobs_kind"),
     sa.CheckConstraint("processing_lane IN ('shared','enhanced')", name="ck_jobs_processing_lane"),
@@ -148,6 +149,12 @@ office_reviews: Table = sa.Table(
     sa.Column("operation_token", sa.Uuid()),
     sa.Column("review_job_id", sa.Uuid()),
     sa.Column("confirm_job_id", sa.Uuid()),
+    sa.Index(
+        "ix_office_reviews_review_job_id", "review_job_id", postgresql_where=sa.column("review_job_id").is_not(None)
+    ),
+    sa.Index(
+        "ix_office_reviews_confirm_job_id", "confirm_job_id", postgresql_where=sa.column("confirm_job_id").is_not(None)
+    ),
     sa.Column("confirmed_revision", sa.Integer()),
     sa.Column("result_sha256", sa.Text()),
     sa.Column("error_code", sa.Text()),
@@ -173,4 +180,21 @@ office_batches: Table = sa.Table(
     sa.Column("expires_at", sa.DateTime(timezone=True), nullable=False),
     sa.Column("deleted_at", sa.DateTime(timezone=True)),
     sa.Index("ix_office_batches_owner", "owner_id"),
+)
+
+processing_reservations: Table = sa.Table(
+    "processing_reservations",
+    metadata,
+    sa.Column("token", sa.Uuid(), primary_key=True),
+    sa.Column("job_lease_token", sa.Uuid()),
+    sa.Column("job_id", sa.Uuid()),
+    sa.Column("family", sa.Text(), nullable=False),
+    sa.Column("profile", sa.Text(), nullable=False),
+    sa.Column("lane", sa.Text(), nullable=False),
+    sa.Column("format_group", sa.Text(), nullable=False),
+    sa.Column("slot", sa.SmallInteger(), nullable=False),
+    sa.Column("cpu_millis", sa.Integer(), nullable=False),
+    sa.Column("memory_mb", sa.Integer(), nullable=False),
+    sa.Column("created_at", sa.DateTime(timezone=True), nullable=False, server_default=sa.func.now()),
+    sa.UniqueConstraint("family", "profile", "slot", name="uq_processing_slot"),
 )

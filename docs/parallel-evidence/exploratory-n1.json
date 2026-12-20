@@ -1,0 +1,236 @@
+{
+  "version": "dd48515e8ea5",
+  "environment": "Shared arm64 Linux Docker VM on macOS. Build and test activity overlapped some exploratory runs. Excluded from quiet paired comparison.",
+  "cpu_per_native": 1.5,
+  "mib_per_native": 1536,
+  "cold": [
+    {
+      "scenario": "zip",
+      "sessions": 1,
+      "rep": 1,
+      "started": 1797758862585,
+      "wall_ms": 22154,
+      "success": 1,
+      "errors": {},
+      "completed_per_min": 2.7083145255935723,
+      "submit_p50_p95_ms": [
+        257,
+        257
+      ],
+      "ready_p50_p95_ms": [
+        15415,
+        15415
+      ],
+      "total_p50_p95_ms": [
+        22152,
+        22152
+      ]
+    }
+  ],
+  "warmup": [
+    {
+      "scenario": "zip",
+      "sessions": 1,
+      "rep": 1,
+      "started": 1797758884861,
+      "wall_ms": 12940,
+      "success": 1,
+      "errors": {},
+      "completed_per_min": 4.636785162287481,
+      "submit_p50_p95_ms": [
+        86,
+        86
+      ],
+      "ready_p50_p95_ms": [
+        6919,
+        6919
+      ],
+      "total_p50_p95_ms": [
+        12940,
+        12940
+      ]
+    }
+  ],
+  "full_zip_trials": [
+    {
+      "wall_ms": 32288,
+      "ready_ms": 24458,
+      "success": 1,
+      "errors": {},
+      "vm_iowait_pct": 26.59
+    },
+    {
+      "wall_ms": 18137,
+      "ready_ms": 9977,
+      "success": 1,
+      "errors": {},
+      "vm_iowait_pct": 2.53
+    },
+    {
+      "wall_ms": 17640,
+      "ready_ms": 10260,
+      "success": 1,
+      "errors": {},
+      "vm_iowait_pct": 1.72
+    },
+    {
+      "wall_ms": 22872,
+      "ready_ms": 9754,
+      "success": 1,
+      "errors": {},
+      "vm_iowait_pct": 10.22
+    },
+    {
+      "wall_ms": 68116,
+      "ready_ms": 28311,
+      "success": 1,
+      "errors": {},
+      "vm_iowait_pct": 13.79
+    }
+  ],
+  "isolation": [
+    {
+      "scenario": "isolation",
+      "sessions": 2,
+      "rep": 1,
+      "started": 1797759057830,
+      "wall_ms": 37555,
+      "success": 2,
+      "errors": {},
+      "completed_per_min": 3.1953135401411266,
+      "submit_p50_p95_ms": [
+        917,
+        925
+      ],
+      "ready_p50_p95_ms": [
+        7917,
+        17251
+      ],
+      "total_p50_p95_ms": [
+        36152,
+        37552
+      ]
+    },
+    {
+      "scenario": "isolation",
+      "sessions": 2,
+      "rep": 2,
+      "started": 1797759095735,
+      "wall_ms": 44393,
+      "success": 2,
+      "errors": {},
+      "completed_per_min": 2.703128871668957,
+      "submit_p50_p95_ms": [
+        702,
+        706
+      ],
+      "ready_p50_p95_ms": [
+        4219,
+        19528
+      ],
+      "total_p50_p95_ms": [
+        41904,
+        44393
+      ]
+    },
+    {
+      "scenario": "isolation",
+      "sessions": 2,
+      "rep": 3,
+      "started": 1797759141776,
+      "wall_ms": 41809,
+      "success": 2,
+      "errors": {},
+      "completed_per_min": 2.870195412470999,
+      "submit_p50_p95_ms": [
+        7190,
+        7352
+      ],
+      "ready_p50_p95_ms": [
+        16785,
+        19062
+      ],
+      "total_p50_p95_ms": [
+        33754,
+        41808
+      ]
+    },
+    {
+      "scenario": "isolation",
+      "sessions": 2,
+      "rep": 4,
+      "started": 1797759183859,
+      "wall_ms": 55696,
+      "success": 2,
+      "errors": {},
+      "completed_per_min": 2.154553289284688,
+      "submit_p50_p95_ms": [
+        7071,
+        7072
+      ],
+      "ready_p50_p95_ms": [
+        14080,
+        22318
+      ],
+      "total_p50_p95_ms": [
+        54390,
+        55695
+      ]
+    },
+    {
+      "scenario": "isolation",
+      "sessions": 2,
+      "rep": 5,
+      "started": 1797759239634,
+      "wall_ms": 48298,
+      "success": 2,
+      "errors": {},
+      "completed_per_min": 2.4845749306389497,
+      "submit_p50_p95_ms": [
+        460,
+        484
+      ],
+      "ready_p50_p95_ms": [
+        4577,
+        16995
+      ],
+      "total_p50_p95_ms": [
+        43408,
+        48297
+      ]
+    }
+  ],
+  "office_bursts": [
+    {
+      "sessions": 5,
+      "wall_ms": 97973,
+      "success": 4,
+      "errors": {
+        "terminal": 1
+      },
+      "vm_iowait_pct": 62.62,
+      "ready_ms_p50_p95": [
+        47057,
+        91442
+      ]
+    },
+    {
+      "sessions": 10,
+      "wall_ms": 118574,
+      "success": 10,
+      "errors": {},
+      "vm_iowait_pct": 56.25,
+      "ready_ms_p50_p95": [
+        69680,
+        118567
+      ]
+    }
+  ],
+  "observed_db_failure": "artifact_io in 5-session burst, 1 failed job",
+  "earlier_two_cpu_probe": {
+    "cpu_per_native": 2,
+    "purpose": "Initial ZIP upload-to-ready only",
+    "cold_review_ms": 70321,
+    "warmup_review_ms": 9803
+  }
+}

@@ -10,8 +10,8 @@ enqueue/claim race. No PII/keys/filenames live in a row, log or exception.
 """
 
 import uuid
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import Callable, Generator
+from contextlib import ExitStack, contextmanager
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Any, cast
 
@@ -21,10 +21,9 @@ from sqlalchemy.orm import Session
 
 from src.auth.context import owner_id
 
+from . import capacity
 from .models import Claim, Job, JobKind, JobPhase
 from .schema import ALLOWED_TRANSITIONS, jobs
-
-_PDF_KINDS = ("review_pdf", "review_pdf_docx", "apply_pdf", "restore_pdf")
 
 if TYPE_CHECKING:
     from src.config import Settings
@@ -244,20 +243,15 @@ class JobRepository:
                 raise IllegalTransitionError("staging -> queued")
         return self.get(job_id)
 
-    def abort_staging(self, job_id: str, error_code: str) -> None:
-        """Fail a staging row after a failed atomic publish (idempotent)."""
+    def abort_staging(self, job_id: str, error_code: str) -> bool:
+        """Authorize artifact removal only when this call revoked staging."""
         with self._session() as session, session.begin():
-            current = session.execute(
-                select(jobs.c.status).where(jobs.c.id == uuid.UUID(job_id)).with_for_update()
-            ).scalar_one_or_none()
-            if current is None or current != "staging":
-                return
-            self._transition(current, "failed")
-            session.execute(
+            result = session.execute(
                 update(jobs)
                 .where(jobs.c.id == uuid.UUID(job_id), jobs.c.status == "staging")
-                .values(status="failed", error_code=error_code, finished_at=self._db_now(session))
+                .values(status="failed", error_code=error_code, finished_at=func.clock_timestamp())
             )
+            return _affected(result) == 1
 
     # -- public API used by routing/api/worker --------------------------------
 
@@ -364,6 +358,8 @@ class JobRepository:
 
     def claim(self, *, lease_seconds: float, concurrency: int) -> Job | None:
         """Atomically claim one job (legacy shape, for API/contract tests)."""
+        if self._settings.parallel_processing_enabled:
+            raise IllegalTransitionError("Parallel claims require a physical guard owner.")
         pair = self.claim_with_owner(lease_seconds=lease_seconds, concurrency=concurrency)
         return pair[0] if pair else None
 
@@ -384,126 +380,146 @@ class JobRepository:
         claimable. Returns the ownership credentials every later mutation needs.
         """
         worker = worker_id or str(uuid.uuid4())
-        with self._session() as session, session.begin():
-            # Serialize the brief admission decision across worker processes.
-            # Enforce the Office lane and global PDF concurrency limits.
-            session.execute(select(func.pg_advisory_xact_lock(72418503)))
-            now = self._db_now(session)
-            # A worker may die after cancellation was requested. Expired
-            # cancellation leases cannot publish or hold admission forever.
-            # Native scratch still follows its independent bounded deadline.
-            session.execute(
-                update(jobs)
-                .where(jobs.c.status == "cancelling", jobs.c.lease_until <= now)
-                .values(
-                    status="cancelled",
-                    phase="cancelled",
-                    lease_token=None,
-                    lease_until=None,
-                    finished_at=now,
-                    updated_at=now,
-                )
-            )
-            # Lease recovery: a crashed worker's running row returns to queued
-            # (or fails when attempts are exhausted). No separate SELECT+UPDATE.
-            stale = session.execute(
-                select(jobs.c.id, jobs.c.attempt, jobs.c.max_attempts)
-                .where(jobs.c.status == "running", jobs.c.lease_until <= now)
-                .with_for_update(skip_locked=True)
-            ).all()
-            for record in stale:
-                if record.attempt + 1 >= record.max_attempts:
-                    session.execute(
-                        update(jobs)
-                        .where(jobs.c.id == record.id, jobs.c.status == "running")
-                        .values(
-                            status="failed",
-                            error_code="attempts_exhausted",
-                            lease_token=None,
-                            lease_until=None,
-                            finished_at=now,
-                            updated_at=now,
-                        )
+        with ExitStack() as cleanup:
+            with self._session() as session, session.begin():
+                # Serialize the brief admission decision across worker processes.
+                # Enforce the Office lane and global PDF concurrency limits.
+                session.execute(select(func.pg_advisory_xact_lock(capacity.ADMISSION_LOCK)))
+                now = self._db_now(session)
+                # A worker may die after cancellation was requested. Expired
+                # cancellation leases cannot publish or hold admission forever.
+                # Native scratch still follows its independent bounded deadline.
+                session.execute(
+                    update(jobs)
+                    .where(jobs.c.status == "cancelling", jobs.c.lease_until <= now)
+                    .values(
+                        status="cancelled",
+                        phase="cancelled",
+                        lease_token=None,
+                        lease_until=None,
+                        finished_at=now,
+                        updated_at=now,
                     )
+                )
+                # Lease recovery: a crashed worker's running row returns to queued
+                # (or fails when attempts are exhausted). No separate SELECT+UPDATE.
+                stale = session.execute(
+                    select(jobs.c.id, jobs.c.attempt, jobs.c.max_attempts)
+                    .where(jobs.c.status == "running", jobs.c.lease_until <= now)
+                    .with_for_update(skip_locked=True)
+                ).all()
+                for record in stale:
+                    if record.attempt + 1 >= record.max_attempts:
+                        session.execute(
+                            update(jobs)
+                            .where(jobs.c.id == record.id, jobs.c.status == "running")
+                            .values(
+                                status="failed",
+                                error_code="attempts_exhausted",
+                                lease_token=None,
+                                lease_until=None,
+                                finished_at=now,
+                                updated_at=now,
+                            )
+                        )
+                    else:
+                        session.execute(
+                            update(jobs)
+                            .where(jobs.c.id == record.id, jobs.c.status == "running")
+                            .values(
+                                status="queued",
+                                phase="queued",
+                                lease_token=None,
+                                lease_until=None,
+                                error_code="worker_lost",
+                                updated_at=now,
+                            )
+                        )
+                running = session.execute(
+                    select(func.count())
+                    .select_from(jobs)
+                    .where(jobs.c.processing_lane == lane, jobs.c.status == "running")
+                ).scalar_one()
+                if running >= concurrency:
+                    return None
+                candidates = (
+                    select(
+                        jobs.c.id,
+                        jobs.c.kind,
+                        jobs.c.processing_lane,
+                        jobs.c.processing_policy,
+                        jobs.c.native_wait_started_at,
+                    )
+                    .where(
+                        jobs.c.status == "queued",
+                        jobs.c.processing_lane == lane,
+                        (jobs.c.attempt > 0) | (jobs.c.queue_expires_at.is_(None)) | (jobs.c.queue_expires_at > now),
+                        (jobs.c.next_attempt_at.is_(None)) | (jobs.c.next_attempt_at <= now),
+                    )
+                    .order_by(jobs.c.created_at, jobs.c.id)
+                )
+                token = uuid.uuid4()
+                guard = None
+                if self._settings.parallel_processing_enabled:
+                    active = capacity.occupied(session, self._settings)
+                    if capacity.untracked_work(session):
+                        return None
+                    for identifier in session.scalars(candidates.with_only_columns(jobs.c.id)):
+                        candidate = session.execute(
+                            candidates.where(jobs.c.id == identifier).with_for_update(skip_locked=True)
+                        ).first()
+                        if candidate is None:
+                            continue
+                        guard = capacity.reserve_job(session, self._settings, active, candidate._mapping, token, now)  # noqa: SLF001
+                        if guard is not None:
+                            cleanup.callback(guard.close)
+                            row = candidate
+                            break
+                    else:
+                        return None
                 else:
-                    session.execute(
-                        update(jobs)
-                        .where(jobs.c.id == record.id, jobs.c.status == "running")
-                        .values(
-                            status="queued",
-                            phase="queued",
-                            lease_token=None,
-                            lease_until=None,
-                            error_code="worker_lost",
-                            updated_at=now,
-                        )
+                    busy = select(jobs.c.id).where(jobs.c.status.in_(("running", "cancelling")))
+                    if session.scalar(
+                        busy.where(jobs.c.processing_lane == lane, jobs.c.kind.in_(capacity.OFFICE_KINDS)).limit(1)
+                    ):
+                        candidates = candidates.where(~jobs.c.kind.in_(capacity.OFFICE_KINDS))
+                    if session.scalar(busy.where(jobs.c.kind.in_(capacity.PDF_KINDS)).limit(1)):
+                        candidates = candidates.where(~jobs.c.kind.in_(capacity.PDF_KINDS))
+                    row = session.execute(candidates.limit(1).with_for_update(skip_locked=True)).first()
+                    if row is None:
+                        return None
+                lease_until = now + timedelta(seconds=lease_seconds)
+                result = session.execute(
+                    update(jobs)
+                    .where(jobs.c.id == row.id, jobs.c.status == "queued")
+                    .values(
+                        status="running",
+                        phase="validation",
+                        attempt=jobs.c.attempt + 1,
+                        worker_id=worker,
+                        lease_token=token,
+                        lease_until=lease_until,
+                        heartbeat_at=now,
+                        native_wait_started_at=None,
+                        started_at=now,
+                        cancel_requested_at=None,
+                        error_code=None,
+                        next_attempt_at=None,
+                        updated_at=now,
                     )
-            running = session.execute(
-                select(func.count()).select_from(jobs).where(jobs.c.processing_lane == lane, jobs.c.status == "running")
-            ).scalar_one()
-            if running >= concurrency:
-                return None
-            office_kinds = ("office_review", "office_confirm", "restore_original", "office_batch")
-            office_running = session.execute(
-                select(func.count())
-                .select_from(jobs)
-                .where(
-                    jobs.c.processing_lane == lane,
-                    jobs.c.kind.in_(office_kinds),
-                    jobs.c.status.in_(("running", "cancelling")),
                 )
-            ).scalar_one()
-            pdf_running = session.execute(
-                select(jobs.c.id)
-                .where(jobs.c.kind.in_(_PDF_KINDS), jobs.c.status.in_(("running", "cancelling")))
-                .limit(1)
-            ).first()
-            row = session.execute(
-                select(jobs.c.id)
-                .where(
-                    jobs.c.status == "queued",
-                    jobs.c.processing_lane == lane,
-                    (jobs.c.attempt > 0) | (jobs.c.queue_expires_at.is_(None)) | (jobs.c.queue_expires_at > now),
-                    (jobs.c.next_attempt_at.is_(None)) | (jobs.c.next_attempt_at <= now),
-                    ~jobs.c.kind.in_(office_kinds) if office_running else jobs.c.kind.is_not(None),
-                    ~jobs.c.kind.in_(_PDF_KINDS) if pdf_running else jobs.c.kind.is_not(None),
-                )
-                .order_by(jobs.c.created_at)
-                .with_for_update(skip_locked=True)
-                .limit(1)
-            ).first()
-            if row is None:
-                return None
-            token = uuid.uuid4()
-            lease_until = now + timedelta(seconds=lease_seconds)
-            result = session.execute(
-                update(jobs)
-                .where(jobs.c.id == row.id, jobs.c.status == "queued")
-                .values(
-                    status="running",
-                    phase="validation",
-                    attempt=jobs.c.attempt + 1,
-                    worker_id=worker,
-                    lease_token=token,
-                    lease_until=lease_until,
-                    heartbeat_at=now,
-                    started_at=now,
-                    cancel_requested_at=None,
-                    error_code=None,
-                    next_attempt_at=None,
-                    updated_at=now,
-                )
+                if _affected(result) != 1:
+                    return None
+                claimed_id = str(row.id)
+            job = self.get(claimed_id)
+            cleanup.pop_all()
+            return job, Claim(
+                worker_id=worker,
+                lease_token=str(token),
+                lease_until=lease_until.timestamp(),
+                cancel_requested=False,
+                guard=guard,
             )
-            if _affected(result) != 1:
-                return None
-            claimed_id = str(row.id)
-        job = self.get(claimed_id)
-        return job, Claim(
-            worker_id=worker,
-            lease_token=str(token),
-            lease_until=lease_until.timestamp(),
-            cancel_requested=False,
-        )
 
     def heartbeat(
         self,
@@ -558,14 +574,17 @@ class JobRepository:
         except ValueError:
             return True
         with self._session() as session:
-            value = session.execute(
-                select(jobs.c.cancel_requested_at).where(
+            live = session.execute(
+                select(jobs.c.id).where(
                     jobs.c.id == key,
+                    jobs.c.status == "running",
                     jobs.c.worker_id == claim.worker_id,
                     jobs.c.lease_token == uuid.UUID(claim.lease_token),
+                    jobs.c.lease_until > func.clock_timestamp(),
+                    jobs.c.cancel_requested_at.is_(None),
                 )
-            ).scalar_one_or_none()
-        return value is not None
+            ).first()
+        return live is None
 
     def request_cancel(self, job_id: str) -> str:
         """
@@ -609,15 +628,16 @@ class JobRepository:
                 raise JobNotFoundError(job_id)
             return str(row)
 
-    def acknowledge_cancel(self, job_id: str, claim: Claim) -> None:
+    def acknowledge_cancel(self, job_id: str, claim: Claim) -> bool:
         """Worker acknowledged cancellation; fenced by the claim token."""
         with self._session() as session, session.begin():
             now = self._db_now(session)
-            session.execute(
+            result = session.execute(
                 update(jobs)
                 .where(
                     jobs.c.id == uuid.UUID(job_id),
                     jobs.c.status == "cancelling",
+                    jobs.c.lease_until > func.clock_timestamp(),
                     jobs.c.worker_id == claim.worker_id,
                     jobs.c.lease_token == uuid.UUID(claim.lease_token),
                 )
@@ -630,6 +650,7 @@ class JobRepository:
                     updated_at=now,
                 )
             )
+            return _affected(result) == 1
 
     def succeed(
         self,
@@ -639,6 +660,7 @@ class JobRepository:
         ttl_seconds: float,
         claim: Claim | None = None,
         expires_by: float | None = None,
+        publish: Callable[[], None] | None = None,
     ) -> None:
         """
         Attach an immutable result and transition to `succeeded`.
@@ -656,7 +678,7 @@ class JobRepository:
                 conditions += [
                     jobs.c.worker_id == claim.worker_id,
                     jobs.c.lease_token == uuid.UUID(claim.lease_token),
-                    jobs.c.lease_until > now,
+                    jobs.c.lease_until > func.clock_timestamp(),
                     jobs.c.cancel_requested_at.is_(None),
                 ]
             result = session.execute(
@@ -676,8 +698,9 @@ class JobRepository:
                 )
             )
             if _affected(result) != 1:
-                self.get(job_id)
                 raise IllegalTransitionError("succeed requires a live owned lease")
+            if publish is not None:
+                publish()
 
     def fail(
         self,
@@ -695,14 +718,16 @@ class JobRepository:
             conditions = [jobs.c.id == uuid.UUID(job_id)]
             if claim is not None:
                 conditions += [
+                    jobs.c.status.in_(("running", "cancelling")),
+                    jobs.c.lease_until > func.clock_timestamp(),
                     jobs.c.worker_id == claim.worker_id,
                     jobs.c.lease_token == uuid.UUID(claim.lease_token),
                 ]
             row = session.execute(select(jobs.c.attempt, jobs.c.status).where(*conditions).with_for_update()).first()
             if row is None:
-                return "failed"
+                return "lease_lost"
             if row.status == "cancelling":
-                session.execute(
+                result = session.execute(
                     update(jobs)
                     .where(*conditions)
                     .values(
@@ -715,9 +740,9 @@ class JobRepository:
                         updated_at=now,
                     )
                 )
-                return "cancelled"
+                return "cancelled" if _affected(result) == 1 else "lease_lost"
             if retryable and row.attempt < max_attempts:
-                session.execute(
+                result = session.execute(
                     update(jobs)
                     .where(*conditions)
                     .values(
@@ -732,8 +757,8 @@ class JobRepository:
                         updated_at=now,
                     )
                 )
-                return "queued"
-            session.execute(
+                return "queued" if _affected(result) == 1 else "lease_lost"
+            result = session.execute(
                 update(jobs)
                 .where(*conditions)
                 .values(
@@ -748,7 +773,7 @@ class JobRepository:
                     updated_at=now,
                 )
             )
-            return "failed"
+            return "failed" if _affected(result) == 1 else "lease_lost"
 
     def cancel(self, job_id: str) -> bool:
         """Idempotent cancellation request (legacy bool shape for the API)."""

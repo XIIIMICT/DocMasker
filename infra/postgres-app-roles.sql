@@ -45,6 +45,7 @@ ALTER TABLE IF EXISTS public.alembic_version OWNER TO docmasker_migrator;
 ALTER TABLE IF EXISTS public.auth_accounts OWNER TO docmasker_migrator;
 ALTER TABLE IF EXISTS public.auth_sessions OWNER TO docmasker_migrator;
 ALTER TABLE IF EXISTS public.jobs OWNER TO docmasker_migrator;
+ALTER TABLE IF EXISTS public.processing_reservations OWNER TO docmasker_migrator;
 ALTER TABLE IF EXISTS public.office_batches OWNER TO docmasker_migrator;
 ALTER TABLE IF EXISTS public.office_reviews OWNER TO docmasker_migrator;
 COMMIT;

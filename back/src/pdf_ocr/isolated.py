@@ -5,7 +5,7 @@ import fcntl
 import json
 import os
 import signal
-import subprocess
+import subprocess  # noqa: F401 - existing test instrumentation shares the process module
 import sys
 import time
 from collections.abc import Callable
@@ -14,7 +14,8 @@ from pathlib import Path
 import psutil
 
 from src.config import get_settings
-from src.native_environment import native_environment
+from src.jobs.physical import pdf_spool_lock
+from src.pdf_ocr.local_monitor import monitored
 from src.processing_profiles import ProcessingPolicy
 
 from .limits import MAX_ARTIFACT_BYTES, MAX_JOB_SECONDS, MAX_RSS_BYTES, PdfReviewError
@@ -45,17 +46,19 @@ def run(
         if single_use or policy is not None:
             from .strict import process as isolated_pdf  # noqa: PLC0415
 
-            isolated_pdf(action, folder, source, progress, checkpoint, **({"policy": policy} if policy else {}))
+            with pdf_spool_lock.set(lock.fileno()):
+                isolated_pdf(action, folder, source, progress, checkpoint, **({"policy": policy} if policy else {}))
             return
-        process = subprocess.Popen(  # noqa: S603 - fixed module and server-generated paths, no shell
-            [sys.executable, "-m", "src.pdf_ocr.isolated", action, str(folder), str(source or folder)],
-            stdout=subprocess.DEVNULL,
-            stderr=subprocess.DEVNULL,
-            start_new_session=True,
-            env={**native_environment(), "TMPDIR": str(folder)},
-        )
-        started = time.monotonic()
-        try:
+        settings = get_settings()
+        if settings.parallel_processing_enabled:
+            from src.jobs.capacity import native_operation  # noqa: PLC0415
+
+            admission = native_operation(settings, "pdf", "legacy")
+        else:
+            admission = contextlib.nullcontext(None)
+        argv = [sys.executable, "-m", "src.pdf_ocr.isolated", action, str(folder), str(source or folder)]
+        with admission as guard, monitored(argv, folder, guard, lock.fileno()) as process:
+            started = time.monotonic()
             while process.poll() is None:
                 if checkpoint:
                     checkpoint()
@@ -82,10 +85,6 @@ def run(
             if sum(p.stat().st_size for p in folder.iterdir() if p.is_file()) > MAX_ARTIFACT_BYTES * 2:
                 msg = "pdf_artifact_limit"
                 raise PdfReviewError(msg) from None
-        finally:
-            with contextlib.suppress(ProcessLookupError):
-                os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
 
 
 def _main() -> None:

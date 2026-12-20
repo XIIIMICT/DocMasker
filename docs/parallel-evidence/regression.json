@@ -1,0 +1,213 @@
+{
+  "backend_final": {
+    "platform": "Linux arm64, Python 3.15.3, PostgreSQL 18, Valkey 8",
+    "tests_passed": 1589,
+    "failed": 0,
+    "skipped": 0,
+    "seconds": 221.48,
+    "coverage": {
+      "num_statements": 14949,
+      "covered_lines": 12893,
+      "num_branches": 5342,
+      "covered_branches": 4276,
+      "percent_covered": 84.6138682174363
+    }
+  },
+  "native_fixture": {
+    "final_repetitions": 6,
+    "scenarios": 6,
+    "passed": 36,
+    "failed": 0
+  },
+  "frontend_unit": {
+    "passed": 241,
+    "failed": 0,
+    "line_coverage_percent": 69.45
+  },
+  "playwright_latest": {
+    "collected": 247,
+    "passed": 164,
+    "failed": 14,
+    "skipped": 69,
+    "failed_cases": [
+      {
+        "project": "smoke",
+        "spec": "e2e/corporate-palette.smoke.spec.ts",
+        "line": 28,
+        "check": "locator.click: Test timeout of 30000ms exceeded."
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/corporate-palette.smoke.spec.ts",
+        "line": 111,
+        "check": "locator.click: Test timeout of 30000ms exceeded."
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/corporate-palette.smoke.spec.ts",
+        "line": 111,
+        "check": "locator.click: Test timeout of 30000ms exceeded."
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/corporate-palette.smoke.spec.ts",
+        "line": 225,
+        "check": "locator.click: Test timeout of 30000ms exceeded."
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/corporate-palette.smoke.spec.ts",
+        "line": 285,
+        "check": "locator.click: Test timeout of 30000ms exceeded."
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/corporate-palette.smoke.spec.ts",
+        "line": 317,
+        "check": "expect(locator).toHaveAttribute(expected) failed"
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/office-entry.smoke.spec.ts",
+        "line": 16,
+        "check": "expect(locator).toHaveAttribute(expected) failed"
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/pdf-next-conflict.smoke.spec.ts",
+        "line": 63,
+        "check": null
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/secret-icons.smoke.spec.ts",
+        "line": 3,
+        "check": "expect(received).toBe(expected) // Object.is equality"
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/secret-presentation.smoke.spec.ts",
+        "line": 51,
+        "check": "expect(locator).toHaveAttribute(expected) failed"
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/secret-snow.smoke.spec.ts",
+        "line": 3,
+        "check": "expect(received).toBe(expected) // Object.is equality"
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/smoke.spec.ts",
+        "line": 858,
+        "check": "expect(locator).toHaveCSS(expected) failed"
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/upload-dropzone.smoke.spec.ts",
+        "line": 4,
+        "check": "expect(received).toBe(expected) // Object.is equality"
+      },
+      {
+        "project": "xlsx-review",
+        "spec": "e2e/xlsx-review.spec.ts",
+        "line": 414,
+        "check": "expect(locator).toHaveAttribute(expected) failed"
+      }
+    ]
+  },
+  "profile_operator_queue": {
+    "passed": [
+      "basic",
+      "enhanced"
+    ],
+    "failed": [
+      "strict"
+    ]
+  },
+  "monitor_offline": {
+    "passed": 3,
+    "failed": 0
+  },
+  "runtime_role_metric_sql": "passed",
+  "playwright_baseline_subset": {
+    "purpose": "Rerun of all 14 failed candidate cases on dd48515",
+    "passed": 1,
+    "failed": 13,
+    "skipped": 0,
+    "failed_cases": [
+      {
+        "project": "smoke",
+        "spec": "e2e/corporate-palette.smoke.spec.ts",
+        "line": 28
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/corporate-palette.smoke.spec.ts",
+        "line": 111
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/corporate-palette.smoke.spec.ts",
+        "line": 111
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/corporate-palette.smoke.spec.ts",
+        "line": 225
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/corporate-palette.smoke.spec.ts",
+        "line": 285
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/corporate-palette.smoke.spec.ts",
+        "line": 317
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/office-entry.smoke.spec.ts",
+        "line": 16
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/pdf-next-conflict.smoke.spec.ts",
+        "line": 63
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/secret-icons.smoke.spec.ts",
+        "line": 3
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/secret-presentation.smoke.spec.ts",
+        "line": 51
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/secret-snow.smoke.spec.ts",
+        "line": 3
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/smoke.spec.ts",
+        "line": 858
+      },
+      {
+        "project": "smoke",
+        "spec": "e2e/upload-dropzone.smoke.spec.ts",
+        "line": 4
+      }
+    ]
+  },
+  "xlsx_review_candidate_recheck": {
+    "spec": "e2e/xlsx-review.spec.ts",
+    "line": 414,
+    "fresh_sessions": 3,
+    "passed": 3,
+    "failed": 0
+  }
+}

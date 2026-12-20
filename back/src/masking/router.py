@@ -3,6 +3,7 @@
 import base64
 import json
 import re
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any
@@ -13,7 +14,9 @@ from fastapi.responses import JSONResponse
 from pydantic import TypeAdapter, ValidationError
 
 from src.config import get_settings
+from src.errors import ApiError
 from src.jobs.cache import build_cache_key, canonical_json, fingerprint_for
+from src.jobs.capacity import native_operation
 from src.jobs.dependencies import result_cache
 from src.jobs.repository import JobQueueFullError
 from src.jobs.routing import (
@@ -85,6 +88,23 @@ if TYPE_CHECKING:
 router = APIRouter(tags=["masking"])
 
 
+def _admitted[T](format_group: str, function: Callable[..., T], *args: object, **kwargs: object) -> T:
+    with native_operation(get_settings(), "generic", "basic", format_group=format_group):
+        return function(*args, **kwargs)
+
+
+async def _document_work[T](format_group: str, function: Callable[..., T], *args: object, **kwargs: object) -> T:
+    if get_settings().parallel_processing_enabled:
+        return await run_cpu(_admitted, format_group, function, *args, **kwargs)
+    return await run_cpu(function, *args, **kwargs)
+
+
+async def _document_io[T](format_group: str, function: Callable[..., T], *args: object, **kwargs: object) -> T:
+    if get_settings().parallel_processing_enabled:
+        return await run_blocking(_admitted, format_group, function, *args, **kwargs)
+    return await run_blocking(function, *args, **kwargs)
+
+
 @router.get("/labels", response_model=LabelsResponse)
 async def labels_endpoint() -> LabelsResponse:
     """Return the single canonical label catalogue (read-only, runtime source)."""
@@ -127,7 +147,7 @@ async def inspect_review_batch(file: Annotated[UploadFile, File(description="Bat
     except UploadTooLargeError as error:
         raise HTTPException(status_code=413, detail=str(error)) from error
     try:
-        entries = await run_blocking(inspect_batch, staged.path, limits)
+        entries = await _document_io("zip", inspect_batch, staged.path, limits)
     except BatchArchiveError as error:
         code = str(error)
         too_large = code in {
@@ -179,12 +199,12 @@ async def create_review_session(file: Annotated[UploadFile, File(description="DO
     try:
         try:
             if extension == "docx":
-                await run_blocking(validate_docx_package_path, staged.path, upload_limits())
+                await _document_io("docx", validate_docx_package_path, staged.path, upload_limits())
             else:
                 limit = limits.max_upload_bytes
                 if importing_xlsm:
-                    await run_blocking(_normalize_staged_xlsm, staged.path, limit)
-                await run_blocking(validate_xlsx_path, staged.path, limit)
+                    await _document_io("xlsm", _normalize_staged_xlsm, staged.path, limit)
+                await _document_io("xlsx", validate_xlsx_path, staged.path, limit)
             store = review_session_store()
             await run_blocking(store.cleanup_expired)
             session_id = await run_blocking(store.create, staged.path, extension)
@@ -306,10 +326,11 @@ async def review_xlsx_endpoint(
                 detail="Очередь обработки занята. Попробуйте позже.",
             ) from error
     try:
-        result = await run_cpu(
+        result = await _document_work(
+            "xlsx",
             lambda: review_xlsx_in_memory(
                 source, get_masker(), axis_assignments, include_amounts=include_amounts, selected_types=chosen
-            )
+            ),
         )
         if profile is not None:
             analysis = result.get("analysis")
@@ -318,6 +339,8 @@ async def review_xlsx_endpoint(
         return result  # noqa: TRY300 - unified response for sync review
     except ExecutorBusyError as error:
         raise _busy() from error
+    except ApiError:
+        raise
     except Exception as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось прочитать книгу Excel."
@@ -343,9 +366,11 @@ async def preview_xlsx_endpoint(
             status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Файл Excel превышает допустимый размер."
         )
     try:
-        return await run_cpu(lambda: inspect_xlsx_in_memory(source, sheet=sheet, row=row, column=column))
+        return await _document_work("xlsx", lambda: inspect_xlsx_in_memory(source, sheet=sheet, row=row, column=column))
     except ExecutorBusyError as error:
         raise _busy() from error
+    except ApiError:
+        raise
     except Exception as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось прочитать книгу Excel."
@@ -369,7 +394,7 @@ async def xlsx_money_selection_endpoint(
     axis = _parse_xlsx_assignments(assignments)
     try:
         target = ManualMoneySelection.model_validate_json(selection)
-        return await run_cpu(lambda: locate_xlsx_manual_money(source, target, axis, chosen, analysis_id))
+        return await _document_work("xlsx", lambda: locate_xlsx_manual_money(source, target, axis, chosen, analysis_id))
     except ExecutorBusyError as error:
         raise _busy() from error
     except (ValueError, KeyError) as error:
@@ -402,7 +427,8 @@ async def xlsx_money_impact_endpoint(
         payload = json.loads(decisions)
         if not isinstance(payload, list):
             raise TypeError("Invalid decisions")  # noqa: TRY301 - safe envelope below
-        return await run_cpu(
+        return await _document_work(
+            "xlsx",
             lambda: xlsx_money_export_impact(
                 source,
                 payload,
@@ -411,12 +437,14 @@ async def xlsx_money_impact_endpoint(
                 money_review=amounts,
                 selected_types=chosen,
                 analysis_id=analysis_id,
-            )
+            ),
         )
     except (XlsxMoneyDecisionError, ReviewTypesError) as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
     except ExecutorBusyError as error:
         raise _busy() from error
+    except ApiError:
+        raise
     except Exception as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -463,7 +491,8 @@ async def apply_xlsx_review_endpoint(
     )
     try:
         if preview:
-            result = await run_cpu(
+            result = await _document_work(
+                "xlsx",
                 lambda: preview_xlsx_in_memory(
                     source,
                     payload,
@@ -472,10 +501,11 @@ async def apply_xlsx_review_endpoint(
                     money_review=amount_decisions,
                     selected_types=chosen,
                     analysis_id=analysis_id,
-                )
+                ),
             )
             return JSONResponse(result, headers={"Cache-Control": "no-store"})
-        masked, keys, entities = await run_cpu(
+        masked, keys, entities = await _document_work(
+            "xlsx",
             lambda: apply_xlsx_review_in_memory(
                 source,
                 payload,
@@ -484,12 +514,14 @@ async def apply_xlsx_review_endpoint(
                 money_review=amount_decisions,
                 selected_types=chosen,
                 analysis_id=analysis_id,
-            )
+            ),
         )
     except (MoneySafetyError, XlsxMoneyDecisionError, ReviewTypesError) as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
     except ExecutorBusyError as error:
         raise _busy() from error
+    except ApiError:
+        raise
     except Exception as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось применить решения Excel."
@@ -513,7 +545,7 @@ async def apply_xlsx_review_endpoint(
         masking_ruleset_version=ruleset,
         exception_config_digest=digest,
     )
-    archive = await run_blocking(mask_xlsx_archive, masked, keys.to_yaml(), base, manifest)
+    archive = await _document_io("xlsx", mask_xlsx_archive, masked, keys.to_yaml(), base, manifest)
     return Response(
         content=archive, media_type=_ZIP_CONTENT_TYPE, headers=_download_headers(f"{base} (замаскированный).zip")
     )
@@ -557,7 +589,8 @@ async def preview_xlsx_review_endpoint(
         money_review, enabled=("amount" in chosen if chosen is not None else include_amounts)
     )
     try:
-        preview = await run_cpu(
+        preview = await _document_work(
+            "xlsx",
             lambda: review_xlsx_preview_in_memory(
                 source,
                 payload,
@@ -568,10 +601,12 @@ async def preview_xlsx_review_endpoint(
                 money_review=amount_decisions,
                 selected_types=chosen,
                 analysis_id=analysis_id,
-            )
+            ),
         )
     except ExecutorBusyError as error:
         raise _busy() from error
+    except ApiError:
+        raise
     except Exception as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось подготовить предпросмотр Excel."
@@ -654,11 +689,11 @@ async def _invalidate_async(key: str) -> None:
 
 
 async def _validate_docx_async(source: bytes) -> None:
-    await run_blocking(validate_docx_package, source, upload_limits())
+    await _document_io("docx", validate_docx_package, source, upload_limits())
 
 
 async def _count_paragraphs_async(source: bytes) -> int:
-    return await run_blocking(count_docx_paragraphs, source)
+    return await _document_io("docx", count_docx_paragraphs, source)
 
 
 async def _job_overflow_async(
@@ -768,15 +803,16 @@ async def review_file_endpoint(
         except JobQueueFullError as error:
             raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(error)) from error
     try:
-        proposals, _coverage = await run_cpu(
-            lambda: review_docx_in_memory(source, get_masker(), include_amounts=include_amounts, selected_types=chosen)
+        proposals, _coverage = await _document_work(
+            "docx",
+            lambda: review_docx_in_memory(source, get_masker(), include_amounts=include_amounts, selected_types=chosen),
         )
     except ExecutorBusyError as error:
         raise _busy() from error
     except (OoxmlPackageError, ReviewTypesError) as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
     if chosen is not None:
-        context = await run_cpu(analysis_context, source, "docx", chosen)
+        context = await _document_work("docx", analysis_context, source, "docx", chosen)
         if profile is not None:
             context["profile_snapshot"] = profile
         return {"proposals": proposals, "analysis": context}
@@ -809,7 +845,8 @@ async def review_selection_endpoint(
         except DocxValidationError as error:
             raise HTTPException(status_code=error.http_status, detail=str(error)) from error
     try:
-        return await run_cpu(
+        return await _document_work(
+            "docx",
             locate_docx_review_selection,
             source,
             container_text=container_text,
@@ -849,8 +886,14 @@ async def review_search_endpoint(
         except DocxValidationError as error:
             raise HTTPException(status_code=error.http_status, detail=str(error)) from error
     try:
-        return await run_cpu(
-            search_docx_review_text, source, text=text, label=label, selected_types=chosen, analysis_id=analysis_id
+        return await _document_work(
+            "docx",
+            search_docx_review_text,
+            source,
+            text=text,
+            label=label,
+            selected_types=chosen,
+            analysis_id=analysis_id,
         )
     except ExecutorBusyError as error:
         raise _busy() from error
@@ -869,7 +912,7 @@ async def search_xlsx_endpoint(
     if not source:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Файл пуст.")
     try:
-        return await run_cpu(search_xlsx_review_in_memory, source, text=text)
+        return await _document_work("xlsx", search_xlsx_review_in_memory, source, text=text)
     except ExecutorBusyError as error:
         raise _busy() from error
     except ValueError as error:
@@ -879,6 +922,8 @@ async def search_xlsx_endpoint(
             else "Не удалось выполнить поиск в книге Excel."
         )
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=detail) from error
+    except ApiError:
+        raise
     except Exception as error:
         raise HTTPException(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось выполнить поиск в книге Excel."
@@ -940,7 +985,8 @@ async def apply_review_endpoint(
             raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS, detail=str(error)) from error
     payload = [item.model_dump() for item in parsed]
     try:
-        masked_bytes, entities, keys, coverage = await run_cpu(
+        masked_bytes, entities, keys, coverage = await _document_work(
+            "docx",
             apply_docx_review_in_memory,
             source,
             payload,
@@ -953,7 +999,8 @@ async def apply_review_endpoint(
     except (OoxmlPackageError, ValueError) as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
     base = Path(filename if session_id else (file.filename if file and file.filename else filename)).stem
-    archive, headers = await run_blocking(
+    archive, headers = await _document_io(
+        "docx",
         _build_mask_archive,
         source=source,
         masked_bytes=masked_bytes,
@@ -1022,7 +1069,7 @@ async def mask_text_endpoint(request: MaskRequest) -> MaskResponse | JSONRespons
         except Exception:
             await _invalidate_async(key)
     try:
-        masked, entities, keys = await run_cpu(mask_document, request)
+        masked, entities, keys = await _document_work("txt", mask_document, request)
     except ExecutorBusyError as error:
         raise _busy() from error
     response = MaskResponse(text=masked, stats=mask_stats(entities), keys=keys.to_yaml())
@@ -1044,9 +1091,11 @@ async def mask_file_endpoint(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE, detail="Файл Excel превышает допустимый размер."
             )
         try:
-            masked, keys, entities = await run_cpu(lambda: mask_xlsx_in_memory(source, get_masker()))
+            masked, keys, entities = await _document_work("xlsx", lambda: mask_xlsx_in_memory(source, get_masker()))
         except ExecutorBusyError as error:
             raise _busy() from error
+        except ApiError:
+            raise
         except Exception as error:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
@@ -1071,7 +1120,7 @@ async def mask_file_endpoint(
             masking_ruleset_version=ruleset,
             exception_config_digest=digest,
         )
-        archive = await run_blocking(mask_xlsx_archive, masked, keys.to_yaml(), base, manifest)
+        archive = await _document_io("xlsx", mask_xlsx_archive, masked, keys.to_yaml(), base, manifest)
         return Response(
             content=archive, media_type=_ZIP_CONTENT_TYPE, headers=_download_headers(f"{base} (замаскированный).zip")
         )
@@ -1121,7 +1170,7 @@ async def mask_file_endpoint(
         return mask_docx_in_memory(source, get_masker())
 
     try:
-        masked_bytes, entities, keys, coverage = await run_cpu(_mask_file)
+        masked_bytes, entities, keys, coverage = await _document_work("docx", _mask_file)
     except ExecutorBusyError as error:
         raise _busy() from error
     except (OoxmlPackageError, VariantKeysError, CoreMetadataError) as error:
@@ -1129,7 +1178,8 @@ async def mask_file_endpoint(
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
 
     base = Path(file.filename).stem
-    archive, headers = await run_blocking(
+    archive, headers = await _document_io(
+        "docx",
         _build_mask_archive,
         source=source,
         masked_bytes=masked_bytes,
@@ -1174,7 +1224,7 @@ async def unmask_text_endpoint(request: UnmaskRequest) -> UnmaskResponse | JSONR
         except Exception:
             await _invalidate_async(key)
     try:
-        restored = await run_cpu(unmask_document, request)
+        restored = await _document_work("txt", unmask_document, request)
     except ExecutorBusyError as error:
         raise _busy() from error
     except KeysValidationError as error:
@@ -1206,13 +1256,15 @@ async def unmask_file_endpoint(
             )
         try:
             placeholders = await run_blocking(placeholders_from_document, await run_blocking(validate_keys_yaml, keys))
-            restored = await run_cpu(unmask_xlsx_in_memory, source, placeholders, keys_yaml=keys)
+            restored = await _document_work("xlsx", unmask_xlsx_in_memory, source, placeholders, keys_yaml=keys)
         except ExecutorBusyError as error:
             raise _busy() from error
         except KeysValidationError as error:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
         except (MoneyRecoveryError, VariantKeysError, CoreMetadataError) as error:
             raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
+        except ApiError:
+            raise
         except Exception as error:
             raise HTTPException(
                 status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail="Не удалось восстановить книгу Excel."
@@ -1234,7 +1286,7 @@ async def unmask_file_endpoint(
             masking_ruleset_version=ruleset,
             exception_config_digest=digest,
         )
-        archive = await run_blocking(restore_xlsx_archive, restored, base, manifest)
+        archive = await _document_io("xlsx", restore_xlsx_archive, restored, base, manifest)
         return Response(
             content=archive, media_type=_ZIP_CONTENT_TYPE, headers=_download_headers(f"{base} (демаскированный).zip")
         )
@@ -1293,14 +1345,15 @@ async def unmask_file_endpoint(
         return unmask_docx_in_memory(source, placeholders, keys_yaml=keys)
 
     try:
-        restored, unused, coverage = await run_cpu(_unmask_file)
+        restored, unused, coverage = await _document_work("docx", _unmask_file)
     except ExecutorBusyError as error:
         raise _busy() from error
     except (OoxmlPackageError, VariantKeysError, CoreMetadataError) as error:
         raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_CONTENT, detail=str(error)) from error
 
     base = Path(file.filename).stem.removesuffix(" (замаскированный)")
-    archive, headers = await run_blocking(
+    archive, headers = await _document_io(
+        "docx",
         _build_restore_archive,
         source=source,
         restored=restored,

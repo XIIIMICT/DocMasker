@@ -1,0 +1,197 @@
+{
+  "method": "Both variants on the same local Linux arm64 Docker host. One cold, one excluded warmup, five full three-child ZIPs, five independent single-user DOCX reviews. ZIP wall covers upload to byte-verified restored documents. Nearest-rank review p95. All times in milliseconds.",
+  "n1_revision": "dd48515e8ea5",
+  "n1_source_volume_sha256": "a3ce958f6f1a1440bcd2820e10936c271490d4762d8c9bcb906592a0a58c9562",
+  "n2_source_manifest_sha256": "45248548c5ad3d2cee8e59ae56dacced1069502027d39be7adcdbf0c6f65cc6c",
+  "n2_source_volume_sha256": "f62b4bb5a81383e3b73861f77970672044f6771e4403a5bad48cbc4c15053648",
+  "n1": {
+    "cold": [
+      {
+        "started_ms": 1797763153592,
+        "success": 1,
+        "wall_ms": 53094,
+        "review_ms": 29529,
+        "errors": {}
+      }
+    ],
+    "warmup": [
+      {
+        "started_ms": 1797763206998,
+        "success": 1,
+        "wall_ms": 17148,
+        "review_ms": 8088,
+        "errors": {}
+      }
+    ],
+    "measured-zip": [
+      {
+        "started_ms": 1797763224366,
+        "success": 1,
+        "wall_ms": 17921,
+        "review_ms": 10573,
+        "errors": {}
+      },
+      {
+        "started_ms": 1797763242352,
+        "success": 1,
+        "wall_ms": 16340,
+        "review_ms": 10274,
+        "errors": {}
+      },
+      {
+        "started_ms": 1797763258711,
+        "success": 1,
+        "wall_ms": 17446,
+        "review_ms": 10237,
+        "errors": {}
+      },
+      {
+        "started_ms": 1797763276181,
+        "success": 1,
+        "wall_ms": 23322,
+        "review_ms": 9715,
+        "errors": {}
+      },
+      {
+        "started_ms": 1797763299543,
+        "success": 1,
+        "wall_ms": 19697,
+        "review_ms": 9906,
+        "errors": {}
+      }
+    ],
+    "single-docx": [
+      {
+        "started_ms": 1797763320008,
+        "success": 1,
+        "wall_ms": 5072,
+        "review_ms": 5071,
+        "errors": {}
+      },
+      {
+        "started_ms": 1797763325105,
+        "success": 1,
+        "wall_ms": 2286,
+        "review_ms": 2285,
+        "errors": {}
+      },
+      {
+        "started_ms": 1797763327412,
+        "success": 1,
+        "wall_ms": 4167,
+        "review_ms": 4166,
+        "errors": {}
+      },
+      {
+        "started_ms": 1797763331597,
+        "success": 1,
+        "wall_ms": 2400,
+        "review_ms": 2400,
+        "errors": {}
+      },
+      {
+        "started_ms": 1797763334018,
+        "success": 1,
+        "wall_ms": 2123,
+        "review_ms": 2123,
+        "errors": {}
+      }
+    ]
+  },
+  "n2": {
+    "cold": [
+      {
+        "started_ms": 1797762723203,
+        "success": 1,
+        "wall_ms": 53944,
+        "review_ms": 26870,
+        "errors": {}
+      }
+    ],
+    "warmup": [
+      {
+        "started_ms": 1797762777474,
+        "success": 1,
+        "wall_ms": 19979,
+        "review_ms": 12814,
+        "errors": {}
+      }
+    ],
+    "measured-zip": [
+      {
+        "started_ms": 1797762797735,
+        "success": 1,
+        "wall_ms": 19730,
+        "review_ms": 10799,
+        "errors": {}
+      },
+      {
+        "started_ms": 1797762817485,
+        "success": 1,
+        "wall_ms": 13698,
+        "review_ms": 5906,
+        "errors": {}
+      },
+      {
+        "started_ms": 1797762831216,
+        "success": 1,
+        "wall_ms": 13628,
+        "review_ms": 6437,
+        "errors": {}
+      },
+      {
+        "started_ms": 1797762844872,
+        "success": 1,
+        "wall_ms": 11345,
+        "review_ms": 6091,
+        "errors": {}
+      },
+      {
+        "started_ms": 1797762856242,
+        "success": 1,
+        "wall_ms": 11337,
+        "review_ms": 6054,
+        "errors": {}
+      }
+    ],
+    "single-docx": [
+      {
+        "started_ms": 1797762868603,
+        "success": 1,
+        "wall_ms": 1968,
+        "review_ms": 1967,
+        "errors": {}
+      },
+      {
+        "started_ms": 1797762871496,
+        "success": 1,
+        "wall_ms": 8916,
+        "review_ms": 8916,
+        "errors": {}
+      },
+      {
+        "started_ms": 1797762880437,
+        "success": 1,
+        "wall_ms": 2165,
+        "review_ms": 2165,
+        "errors": {}
+      },
+      {
+        "started_ms": 1797762882618,
+        "success": 1,
+        "wall_ms": 2139,
+        "review_ms": 2139,
+        "errors": {}
+      },
+      {
+        "started_ms": 1797762884770,
+        "success": 1,
+        "wall_ms": 2227,
+        "review_ms": 2227,
+        "errors": {}
+      }
+    ]
+  },
+  "zip_median_reduction_pct": 23.96,
+  "single_docx_review_p95_change_pct": 75.82
+}

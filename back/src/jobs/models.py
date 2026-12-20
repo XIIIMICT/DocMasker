@@ -6,9 +6,12 @@ logged. Input and result artifacts live as files on a private volume keyed by
 the opaque job id. Statuses and phases are safe to expose to the client.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from time import time
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
+
+if TYPE_CHECKING:
+    from src.jobs.physical import PhysicalGuard
 
 JobKind = Literal[
     "mask_text",
@@ -45,6 +48,7 @@ class Claim:
     lease_token: str
     lease_until: float
     cancel_requested: bool = False
+    guard: PhysicalGuard | None = field(default=None, compare=False, repr=False)
 
 
 @dataclass(frozen=True, slots=True)

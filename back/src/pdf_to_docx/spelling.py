@@ -3,6 +3,7 @@
 import os
 import re
 import subprocess
+import sys
 from functools import lru_cache
 from pathlib import Path
 
@@ -93,22 +94,63 @@ def _distance(left: str, right: str) -> int:
     return previous[-1]
 
 
+def _dictionary(argv: list[str], payload: bytes, *, descriptors: tuple[int, ...] = ()) -> bytes:
+    return subprocess.run(  # noqa: S603 - fixed helper and server-configured dictionary
+        argv,
+        input=payload,
+        capture_output=True,
+        timeout=8 if descriptors else 3,
+        check=True,
+        pass_fds=descriptors,
+        env=native_environment(),
+    ).stdout
+
+
+def _command() -> list[str]:
+    return [os.getenv("HUNSPELL_CMD", "hunspell"), "-a", "-i", "UTF-8", "-p", os.devnull, "-d", str(_ROOT / "ru_RU")]
+
+
+def _supervise_dictionary() -> int:
+    from src.native_supervisor import guard_monitor, monitor_child  # noqa: PLC0415
+
+    if sys.argv[1] == "--monitor":
+        descriptors = tuple(map(int, sys.argv[2].split(",")))
+        return monitor_child(descriptors, _command(), input_fd=int(sys.argv[3]), seconds=3)
+    descriptors = tuple(map(int, sys.argv[1].split(",")))
+    # Stdin carries only the bounded Hunspell request. A distinct pipe reports
+    # caller death so completing a normal request write cannot cancel the work.
+    with os.fdopen(os.dup(0), "rb") as payload:
+        fd = payload.fileno()
+        argv = [sys.executable, "-m", "src.pdf_to_docx.spelling", "--monitor", sys.argv[1], str(fd)]
+        return guard_monitor(descriptors, argv, control_fd=int(sys.argv[2]), payload_fds=(fd,))
+
+
+def _guarded_dictionary(payload: bytes, descriptors: tuple[int, ...]) -> bytes:
+    reader, writer = os.pipe()
+    try:
+        inherited = ",".join(str(fd) for fd in descriptors)
+        argv = [sys.executable, "-m", "src.pdf_to_docx.spelling", inherited, str(reader)]
+        return _dictionary(argv, payload, descriptors=(*descriptors, reader))
+    finally:
+        os.close(reader)
+        os.close(writer)
+
+
 def _choices(words: list[str]) -> list[list[str] | None]:
     """One fixed local process; escape the Hunspell command protocol, no shell."""
     if not words:
         return []
-    result = subprocess.run(  # noqa: S603 - fixed CLI and dictionary, bounded validated words over stdin
-        [os.getenv("HUNSPELL_CMD", "hunspell"), "-a", "-i", "UTF-8", "-p", os.devnull, "-d", str(_ROOT / "ru_RU")],
-        input="".join(f"^{word}\n" for word in words).encode(),
-        capture_output=True,
-        timeout=3,
-        check=True,
-        env=native_environment(),
-    )
-    if len(result.stdout) > 65536:
+    from src.config import get_settings  # noqa: PLC0415
+    from src.jobs.capacity import native_operation  # noqa: PLC0415
+
+    payload = "".join(f"^{word}\n" for word in words).encode()
+    with native_operation(get_settings(), "generic", "basic", format_group="txt") as guard:
+        descriptors = guard.descriptors if guard else ()
+        output = _guarded_dictionary(payload, descriptors) if descriptors else _dictionary(_command(), payload)
+    if len(output) > 65536:
         msg = "spelling_limit"
         raise OSError(msg)
-    header = result.stdout.decode("utf-8").split("\n", 1)
+    header = output.decode("utf-8").split("\n", 1)
     if len(header) != 2 or not header[0].startswith("@(#)"):
         msg = "spelling_protocol"
         raise OSError(msg)
@@ -267,3 +309,7 @@ def _overlaps(start: int, end: int, protected: list[tuple[int, int]], issues: li
 def check_obvious_cells(texts: list[str]) -> dict:
     """Use exactly the existing protected finite rules, without dictionary guessing."""
     return {"reports": [check_spelling(text, obvious_only=True) for text in texts]}
+
+
+if __name__ == "__main__":
+    raise SystemExit(_supervise_dictionary())

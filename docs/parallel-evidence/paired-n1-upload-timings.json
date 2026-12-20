@@ -1,0 +1,2230 @@
+{
+  "phase": "paired-n1",
+  "app_source_sha256": "a3ce958f6f1a1440bcd2820e10936c271490d4762d8c9bcb906592a0a58c9562",
+  "diagnostic_source_sha256": "ee945a440c4e7b04bb21b72c151ffd47908694c7d8f26e73f06755e4791a916d",
+  "stage_p50_p95_ms": {
+    "ArtifactStore.write.input": [
+      10.036,
+      143.829
+    ],
+    "ArtifactStore.write.keys": [
+      3.084,
+      5.19
+    ],
+    "ArtifactStore.write.kind": [
+      2.912,
+      4.243
+    ],
+    "ArtifactStore.write.name": [
+      2.854,
+      3.618
+    ],
+    "JobRepository.create_staging": [
+      2.08,
+      5.317
+    ],
+    "JobRepository.get": [
+      2.004,
+      2.775
+    ],
+    "JobRepository.publish_staging": [
+      1.777,
+      2.763
+    ],
+    "OfficeRepository.attach_job": [
+      0.6,
+      0.728
+    ],
+    "OfficeRepository.create": [
+      1.026,
+      1.445
+    ],
+    "OfficeRepository.get": [
+      1.975,
+      6.208
+    ],
+    "OfficeRepository.reserve": [
+      1.061,
+      3.946
+    ],
+    "OfficeStore.write.metadata.json": [
+      2.846,
+      4.28
+    ],
+    "OfficeStore.write.original": [
+      6.211,
+      63.344
+    ],
+    "flock": [
+      0.013,
+      0.027
+    ],
+    "fsync.ArtifactStore.write.input": [
+      4.884,
+      141.222
+    ],
+    "fsync.ArtifactStore.write.keys": [
+      3.03,
+      5.106
+    ],
+    "fsync.ArtifactStore.write.kind": [
+      2.807,
+      4.171
+    ],
+    "fsync.ArtifactStore.write.name": [
+      2.761,
+      3.256
+    ],
+    "fsync.OfficeStore.write.metadata.json": [
+      2.741,
+      4.128
+    ],
+    "fsync.OfficeStore.write.original": [
+      5.856,
+      62.919
+    ],
+    "service.create": [
+      40.546,
+      231.911
+    ],
+    "service.enqueue": [
+      24.426,
+      163.671
+    ],
+    "service.launch": [
+      27.417,
+      175.04
+    ],
+    "service.reconcile": [
+      1.906,
+      2.416
+    ],
+    "service.state": [
+      2.458,
+      3.062
+    ],
+    "upload.cleanup": [
+      0.073,
+      0.127
+    ],
+    "upload.read_staged": [
+      0.276,
+      0.424
+    ],
+    "upload.stage_upload": [
+      0.849,
+      1.09
+    ]
+  },
+  "runs": {
+    "cold": [
+      {
+        "start_ms": 1797773250263,
+        "success": 1,
+        "wall_ms": 3427,
+        "submit_ms": [
+          228,
+          228
+        ],
+        "ready_ms": [
+          3425,
+          3425
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.258058,0.258058}|{2.90289,2.90289}|{3.160948,3.160948}"
+        ],
+        "routes": {
+          "state": {
+            "n": 13,
+            "server_p50_p95_ms": [
+              5.459,
+              29.874
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773251813,
+              "server_us": 29874,
+              "stage_us": {
+                "OfficeRepository.get": 9745,
+                "flock": 15,
+                "JobRepository.get": 8100,
+                "service.reconcile": 17673,
+                "service.state": 18845
+              }
+            }
+          },
+          "submit": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              212.399,
+              212.399
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773250273,
+              "server_us": 212399,
+              "stage_us": {
+                "flock": 41,
+                "upload.stage_upload": 1391,
+                "upload.read_staged": 250,
+                "OfficeRepository.create": 3597,
+                "fsync.OfficeStore.write.original": 99252,
+                "OfficeStore.write.original": 103735,
+                "fsync.OfficeStore.write.metadata.json": 3042,
+                "OfficeStore.write.metadata.json": 3393,
+                "OfficeRepository.get": 4228,
+                "OfficeRepository.reserve": 2251,
+                "JobRepository.get": 2805,
+                "JobRepository.create_staging": 5401,
+                "fsync.ArtifactStore.write.input": 47626,
+                "ArtifactStore.write.input": 50294,
+                "fsync.ArtifactStore.write.name": 1505,
+                "ArtifactStore.write.name": 1675,
+                "fsync.ArtifactStore.write.kind": 3840,
+                "ArtifactStore.write.kind": 3951,
+                "fsync.ArtifactStore.write.keys": 4197,
+                "ArtifactStore.write.keys": 4300,
+                "JobRepository.publish_staging": 2622,
+                "service.enqueue": 68989,
+                "OfficeRepository.attach_job": 867,
+                "service.launch": 75445,
+                "service.reconcile": 2022,
+                "service.state": 2775,
+                "service.create": 189678,
+                "upload.cleanup": 110
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              19.876,
+              19.876
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773253574,
+              "server_us": 19876,
+              "stage_us": {
+                "JobRepository.get": 2119,
+                "OfficeRepository.get": 3479,
+                "flock": 14,
+                "fsync.OfficeStore.write.source.docx": 2867,
+                "OfficeStore.write.source.docx": 3092,
+                "fsync.OfficeStore.write.review.json": 4195,
+                "OfficeStore.write.review.json": 4325,
+                "fsync.OfficeStore.write.decisions": 2902,
+                "OfficeStore.write.decisions": 3024,
+                "service.reconcile": 18882
+              }
+            }
+          }
+        }
+      }
+    ],
+    "warmup": [
+      {
+        "start_ms": 1797773256661,
+        "success": 1,
+        "wall_ms": 1732,
+        "submit_ms": [
+          149,
+          149
+        ],
+        "ready_ms": [
+          1731,
+          1731
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.070174,0.070174}|{1.410039,1.410039}|{1.480213,1.480213}"
+        ],
+        "routes": {
+          "state": {
+            "n": 7,
+            "server_p50_p95_ms": [
+              4.658,
+              5.225
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773258123,
+              "server_us": 5225,
+              "stage_us": {
+                "OfficeRepository.get": 1460,
+                "flock": 4,
+                "JobRepository.get": 1329,
+                "service.reconcile": 2313,
+                "service.state": 3002
+              }
+            }
+          },
+          "submit": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              142.216,
+              142.216
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773256668,
+              "server_us": 142216,
+              "stage_us": {
+                "flock": 14,
+                "upload.stage_upload": 1105,
+                "upload.read_staged": 298,
+                "OfficeRepository.create": 42977,
+                "fsync.OfficeStore.write.original": 51129,
+                "OfficeStore.write.original": 54476,
+                "fsync.OfficeStore.write.metadata.json": 4299,
+                "OfficeStore.write.metadata.json": 4501,
+                "OfficeRepository.get": 2625,
+                "OfficeRepository.reserve": 1236,
+                "JobRepository.get": 2104,
+                "JobRepository.create_staging": 2430,
+                "fsync.ArtifactStore.write.input": 5201,
+                "ArtifactStore.write.input": 11708,
+                "fsync.ArtifactStore.write.name": 2754,
+                "ArtifactStore.write.name": 2833,
+                "fsync.ArtifactStore.write.kind": 2848,
+                "ArtifactStore.write.kind": 2933,
+                "fsync.ArtifactStore.write.keys": 2190,
+                "ArtifactStore.write.keys": 2287,
+                "JobRepository.publish_staging": 1824,
+                "service.enqueue": 24654,
+                "OfficeRepository.attach_job": 764,
+                "service.launch": 28178,
+                "service.reconcile": 2420,
+                "service.state": 2959,
+                "service.create": 133483,
+                "upload.cleanup": 99
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              14.867,
+              14.867
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773258263,
+              "server_us": 14867,
+              "stage_us": {
+                "JobRepository.get": 1003,
+                "OfficeRepository.get": 1440,
+                "flock": 9,
+                "fsync.OfficeStore.write.source.docx": 4377,
+                "OfficeStore.write.source.docx": 4537,
+                "fsync.OfficeStore.write.review.json": 2885,
+                "OfficeStore.write.review.json": 2990,
+                "fsync.OfficeStore.write.decisions": 2724,
+                "OfficeStore.write.decisions": 2818,
+                "service.reconcile": 14257
+              }
+            }
+          }
+        }
+      }
+    ],
+    "single": [
+      {
+        "start_ms": 1797773258447,
+        "success": 1,
+        "wall_ms": 2109,
+        "submit_ms": [
+          249,
+          249
+        ],
+        "ready_ms": [
+          2108,
+          2108
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.378875,0.378875}|{1.365945,1.365945}|{1.74482,1.74482}"
+        ],
+        "routes": {
+          "state": {
+            "n": 8,
+            "server_p50_p95_ms": [
+              4.953,
+              12.656
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773260540,
+              "server_us": 12656,
+              "stage_us": {
+                "OfficeRepository.get": 3518,
+                "flock": 10,
+                "service.reconcile": 3818,
+                "service.state": 4514
+              }
+            }
+          },
+          "submit": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              244.866,
+              244.866
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773258450,
+              "server_us": 244866,
+              "stage_us": {
+                "flock": 27,
+                "upload.stage_upload": 1090,
+                "upload.read_staged": 316,
+                "OfficeRepository.create": 1445,
+                "fsync.OfficeStore.write.original": 48459,
+                "OfficeStore.write.original": 49220,
+                "fsync.OfficeStore.write.metadata.json": 2140,
+                "OfficeStore.write.metadata.json": 2697,
+                "OfficeRepository.get": 6208,
+                "OfficeRepository.reserve": 3946,
+                "JobRepository.get": 2775,
+                "JobRepository.create_staging": 5317,
+                "fsync.ArtifactStore.write.input": 141222,
+                "ArtifactStore.write.input": 143829,
+                "fsync.ArtifactStore.write.name": 3256,
+                "ArtifactStore.write.name": 3618,
+                "fsync.ArtifactStore.write.kind": 2753,
+                "ArtifactStore.write.kind": 2912,
+                "fsync.ArtifactStore.write.keys": 3991,
+                "ArtifactStore.write.keys": 4113,
+                "JobRepository.publish_staging": 2763,
+                "service.enqueue": 163671,
+                "OfficeRepository.attach_job": 724,
+                "service.launch": 175040,
+                "service.reconcile": 2416,
+                "service.state": 3062,
+                "service.create": 231911,
+                "upload.cleanup": 127
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              15.304,
+              15.304
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773260317,
+              "server_us": 15304,
+              "stage_us": {
+                "JobRepository.get": 1214,
+                "OfficeRepository.get": 1541,
+                "flock": 4,
+                "fsync.OfficeStore.write.source.docx": 4481,
+                "OfficeStore.write.source.docx": 4661,
+                "fsync.OfficeStore.write.review.json": 2240,
+                "OfficeStore.write.review.json": 2349,
+                "fsync.OfficeStore.write.decisions": 3869,
+                "OfficeStore.write.decisions": 3993,
+                "service.reconcile": 14549
+              }
+            }
+          }
+        }
+      },
+      {
+        "start_ms": 1797773260583,
+        "success": 1,
+        "wall_ms": 1912,
+        "submit_ms": [
+          55,
+          55
+        ],
+        "ready_ms": [
+          1912,
+          1912
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.357945,0.357945}|{1.412766,1.412766}|{1.770711,1.770711}"
+        ],
+        "routes": {
+          "state": {
+            "n": 8,
+            "server_p50_p95_ms": [
+              4.889,
+              12.674
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773260902,
+              "server_us": 12674,
+              "stage_us": {
+                "OfficeRepository.get": 3625,
+                "flock": 8,
+                "JobRepository.get": 2520,
+                "service.reconcile": 5247,
+                "service.state": 6593
+              }
+            }
+          },
+          "submit": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              50.05,
+              50.05
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773260586,
+              "server_us": 50050,
+              "stage_us": {
+                "flock": 11,
+                "upload.stage_upload": 777,
+                "upload.read_staged": 225,
+                "OfficeRepository.create": 1168,
+                "fsync.OfficeStore.write.original": 4749,
+                "OfficeStore.write.original": 5133,
+                "fsync.OfficeStore.write.metadata.json": 2741,
+                "OfficeStore.write.metadata.json": 2846,
+                "OfficeRepository.get": 1828,
+                "OfficeRepository.reserve": 926,
+                "JobRepository.get": 1811,
+                "JobRepository.create_staging": 1870,
+                "fsync.ArtifactStore.write.input": 4778,
+                "ArtifactStore.write.input": 11365,
+                "fsync.ArtifactStore.write.name": 2407,
+                "ArtifactStore.write.name": 2513,
+                "fsync.ArtifactStore.write.kind": 3434,
+                "ArtifactStore.write.kind": 3533,
+                "fsync.ArtifactStore.write.keys": 3928,
+                "ArtifactStore.write.keys": 4017,
+                "JobRepository.publish_staging": 1531,
+                "service.enqueue": 25210,
+                "OfficeRepository.attach_job": 597,
+                "service.launch": 27705,
+                "service.reconcile": 1852,
+                "service.state": 2427,
+                "service.create": 39604,
+                "upload.cleanup": 62
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              14.841,
+              14.841
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773262379,
+              "server_us": 14841,
+              "stage_us": {
+                "JobRepository.get": 910,
+                "OfficeRepository.get": 1276,
+                "flock": 4,
+                "fsync.OfficeStore.write.source.docx": 4283,
+                "OfficeStore.write.source.docx": 4428,
+                "fsync.OfficeStore.write.review.json": 2837,
+                "OfficeStore.write.review.json": 2915,
+                "fsync.OfficeStore.write.decisions": 3841,
+                "OfficeStore.write.decisions": 3931,
+                "service.reconcile": 14348
+              }
+            }
+          }
+        }
+      },
+      {
+        "start_ms": 1797773262512,
+        "success": 1,
+        "wall_ms": 1967,
+        "submit_ms": [
+          111,
+          111
+        ],
+        "ready_ms": [
+          1967,
+          1967
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.417569,0.417569}|{1.449727,1.449727}|{1.867296,1.867296}"
+        ],
+        "routes": {
+          "state": {
+            "n": 8,
+            "server_p50_p95_ms": [
+              5.398,
+              11.517
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773264466,
+              "server_us": 11517,
+              "stage_us": {
+                "OfficeRepository.get": 1169,
+                "flock": 7268,
+                "service.reconcile": 8539,
+                "service.state": 8781
+              }
+            }
+          },
+          "submit": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              106.266,
+              106.266
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773262514,
+              "server_us": 106266,
+              "stage_us": {
+                "flock": 11,
+                "upload.stage_upload": 840,
+                "upload.read_staged": 229,
+                "OfficeRepository.create": 1026,
+                "fsync.OfficeStore.write.original": 62919,
+                "OfficeStore.write.original": 63344,
+                "fsync.OfficeStore.write.metadata.json": 2781,
+                "OfficeStore.write.metadata.json": 2930,
+                "OfficeRepository.get": 2188,
+                "OfficeRepository.reserve": 1177,
+                "JobRepository.get": 2004,
+                "JobRepository.create_staging": 2115,
+                "fsync.ArtifactStore.write.input": 6685,
+                "ArtifactStore.write.input": 10036,
+                "fsync.ArtifactStore.write.name": 2887,
+                "ArtifactStore.write.name": 3018,
+                "fsync.ArtifactStore.write.kind": 2840,
+                "ArtifactStore.write.kind": 2951,
+                "fsync.ArtifactStore.write.keys": 4140,
+                "ArtifactStore.write.keys": 4238,
+                "JobRepository.publish_staging": 1674,
+                "service.enqueue": 24426,
+                "OfficeRepository.attach_job": 570,
+                "service.launch": 27417,
+                "service.reconcile": 1964,
+                "service.state": 2526,
+                "service.create": 97570,
+                "upload.cleanup": 71
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              14.824,
+              14.824
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773264461,
+              "server_us": 14824,
+              "stage_us": {
+                "JobRepository.get": 1092,
+                "OfficeRepository.get": 1466,
+                "flock": 10,
+                "fsync.OfficeStore.write.source.docx": 3598,
+                "OfficeStore.write.source.docx": 3761,
+                "fsync.OfficeStore.write.review.json": 3810,
+                "OfficeStore.write.review.json": 3950,
+                "fsync.OfficeStore.write.decisions": 2819,
+                "OfficeStore.write.decisions": 2946,
+                "service.reconcile": 14149
+              }
+            }
+          }
+        }
+      },
+      {
+        "start_ms": 1797773264494,
+        "success": 1,
+        "wall_ms": 1621,
+        "submit_ms": [
+          43,
+          43
+        ],
+        "ready_ms": [
+          1621,
+          1621
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.139902,0.139902}|{1.367508,1.367508}|{1.50741,1.50741}"
+        ],
+        "routes": {
+          "state": {
+            "n": 7,
+            "server_p50_p95_ms": [
+              4.671,
+              5.654
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773264801,
+              "server_us": 5654,
+              "stage_us": {
+                "OfficeRepository.get": 1685,
+                "flock": 4,
+                "JobRepository.get": 1094,
+                "service.reconcile": 2318,
+                "service.state": 2978
+              }
+            }
+          },
+          "submit": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              38.763,
+              38.763
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773264497,
+              "server_us": 38763,
+              "stage_us": {
+                "flock": 13,
+                "upload.stage_upload": 912,
+                "upload.read_staged": 271,
+                "OfficeRepository.create": 1017,
+                "fsync.OfficeStore.write.original": 4051,
+                "OfficeStore.write.original": 4446,
+                "fsync.OfficeStore.write.metadata.json": 2456,
+                "OfficeStore.write.metadata.json": 2571,
+                "OfficeRepository.get": 1561,
+                "OfficeRepository.reserve": 978,
+                "JobRepository.get": 1633,
+                "JobRepository.create_staging": 1999,
+                "fsync.ArtifactStore.write.input": 4857,
+                "ArtifactStore.write.input": 6888,
+                "fsync.ArtifactStore.write.name": 2761,
+                "ArtifactStore.write.name": 2854,
+                "fsync.ArtifactStore.write.kind": 2760,
+                "ArtifactStore.write.kind": 2860,
+                "fsync.ArtifactStore.write.keys": 2740,
+                "ArtifactStore.write.keys": 2835,
+                "JobRepository.publish_staging": 1454,
+                "service.enqueue": 19310,
+                "OfficeRepository.attach_job": 531,
+                "service.launch": 21742,
+                "service.reconcile": 1487,
+                "service.state": 1928,
+                "service.create": 32034,
+                "upload.cleanup": 68
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              15.241,
+              15.241
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773266022,
+              "server_us": 15241,
+              "stage_us": {
+                "JobRepository.get": 1393,
+                "OfficeRepository.get": 1495,
+                "flock": 4,
+                "fsync.OfficeStore.write.source.docx": 4631,
+                "OfficeStore.write.source.docx": 4751,
+                "fsync.OfficeStore.write.review.json": 2182,
+                "OfficeStore.write.review.json": 2332,
+                "fsync.OfficeStore.write.decisions": 3736,
+                "OfficeStore.write.decisions": 3903,
+                "service.reconcile": 14448
+              }
+            }
+          }
+        }
+      },
+      {
+        "start_ms": 1797773266129,
+        "success": 1,
+        "wall_ms": 1694,
+        "submit_ms": [
+          110,
+          110
+        ],
+        "ready_ms": [
+          1694,
+          1694
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.078304,0.078304}|{1.391621,1.391621}|{1.469925,1.469925}"
+        ],
+        "routes": {
+          "state": {
+            "n": 7,
+            "server_p50_p95_ms": [
+              5.727,
+              8.699
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773266764,
+              "server_us": 8699,
+              "stage_us": {
+                "OfficeRepository.get": 2635,
+                "flock": 4,
+                "JobRepository.get": 2579,
+                "service.reconcile": 3620,
+                "service.state": 5459
+              }
+            }
+          },
+          "submit": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              102.326,
+              102.326
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773266133,
+              "server_us": 102326,
+              "stage_us": {
+                "flock": 19,
+                "upload.stage_upload": 849,
+                "upload.read_staged": 280,
+                "OfficeRepository.create": 1175,
+                "fsync.OfficeStore.write.original": 58820,
+                "OfficeStore.write.original": 59303,
+                "fsync.OfficeStore.write.metadata.json": 4128,
+                "OfficeStore.write.metadata.json": 4280,
+                "OfficeRepository.get": 2248,
+                "OfficeRepository.reserve": 1163,
+                "JobRepository.get": 2075,
+                "JobRepository.create_staging": 2080,
+                "fsync.ArtifactStore.write.input": 4884,
+                "ArtifactStore.write.input": 9216,
+                "fsync.ArtifactStore.write.name": 1463,
+                "ArtifactStore.write.name": 1561,
+                "fsync.ArtifactStore.write.kind": 4171,
+                "ArtifactStore.write.kind": 4243,
+                "fsync.ArtifactStore.write.keys": 3030,
+                "ArtifactStore.write.keys": 3084,
+                "JobRepository.publish_staging": 1556,
+                "service.enqueue": 22113,
+                "OfficeRepository.attach_job": 638,
+                "service.launch": 25480,
+                "service.reconcile": 1906,
+                "service.state": 2458,
+                "service.create": 93039,
+                "upload.cleanup": 67
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              17.046,
+              17.046
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773267681,
+              "server_us": 17046,
+              "stage_us": {
+                "JobRepository.get": 1118,
+                "OfficeRepository.get": 1880,
+                "flock": 6,
+                "fsync.OfficeStore.write.source.docx": 4241,
+                "OfficeStore.write.source.docx": 4469,
+                "fsync.OfficeStore.write.review.json": 2190,
+                "OfficeStore.write.review.json": 2321,
+                "fsync.OfficeStore.write.decisions": 3900,
+                "OfficeStore.write.decisions": 4017,
+                "service.reconcile": 16244
+              }
+            }
+          }
+        }
+      },
+      {
+        "start_ms": 1797773267833,
+        "success": 1,
+        "wall_ms": 1986,
+        "submit_ms": [
+          140,
+          140
+        ],
+        "ready_ms": [
+          1986,
+          1986
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.478057,0.478057}|{1.422103,1.422103}|{1.90016,1.90016}"
+        ],
+        "routes": {
+          "state": {
+            "n": 8,
+            "server_p50_p95_ms": [
+              4.931,
+              13.985
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773268234,
+              "server_us": 13985,
+              "stage_us": {
+                "OfficeRepository.get": 3972,
+                "flock": 7,
+                "JobRepository.get": 3364,
+                "service.reconcile": 6048,
+                "service.state": 7860
+              }
+            }
+          },
+          "submit": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              137.054,
+              137.054
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773267835,
+              "server_us": 137054,
+              "stage_us": {
+                "flock": 19,
+                "upload.stage_upload": 918,
+                "upload.read_staged": 321,
+                "OfficeRepository.create": 1335,
+                "fsync.OfficeStore.write.original": 4841,
+                "OfficeStore.write.original": 5314,
+                "fsync.OfficeStore.write.metadata.json": 3969,
+                "OfficeStore.write.metadata.json": 4078,
+                "OfficeRepository.get": 2000,
+                "OfficeRepository.reserve": 1027,
+                "JobRepository.get": 2076,
+                "JobRepository.create_staging": 2256,
+                "fsync.ArtifactStore.write.input": 95716,
+                "ArtifactStore.write.input": 99204,
+                "fsync.ArtifactStore.write.name": 1517,
+                "ArtifactStore.write.name": 1658,
+                "fsync.ArtifactStore.write.kind": 3930,
+                "ArtifactStore.write.kind": 4059,
+                "fsync.ArtifactStore.write.keys": 2849,
+                "ArtifactStore.write.keys": 2939,
+                "JobRepository.publish_staging": 2164,
+                "service.enqueue": 112704,
+                "OfficeRepository.attach_job": 692,
+                "service.launch": 115702,
+                "service.reconcile": 1990,
+                "service.state": 2612,
+                "service.create": 129379,
+                "upload.cleanup": 75
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              14.668,
+              14.668
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773269756,
+              "server_us": 14668,
+              "stage_us": {
+                "JobRepository.get": 931,
+                "OfficeRepository.get": 1208,
+                "flock": 15,
+                "fsync.OfficeStore.write.source.docx": 4179,
+                "OfficeStore.write.source.docx": 4343,
+                "fsync.OfficeStore.write.review.json": 3953,
+                "OfficeStore.write.review.json": 4038,
+                "fsync.OfficeStore.write.decisions": 2048,
+                "OfficeStore.write.decisions": 2159,
+                "service.reconcile": 14011
+              }
+            }
+          }
+        }
+      },
+      {
+        "start_ms": 1797773269831,
+        "success": 1,
+        "wall_ms": 1653,
+        "submit_ms": [
+          54,
+          54
+        ],
+        "ready_ms": [
+          1653,
+          1653
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.126572,0.126572}|{1.399792,1.399792}|{1.526364,1.526364}"
+        ],
+        "routes": {
+          "state": {
+            "n": 7,
+            "server_p50_p95_ms": [
+              5.067,
+              27.536
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773271455,
+              "server_us": 27536,
+              "stage_us": {
+                "OfficeRepository.get": 1383,
+                "flock": 23604,
+                "service.reconcile": 25055,
+                "service.state": 25273
+              }
+            }
+          },
+          "submit": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              48.346,
+              48.346
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773269835,
+              "server_us": 48346,
+              "stage_us": {
+                "flock": 14,
+                "upload.stage_upload": 926,
+                "upload.read_staged": 424,
+                "OfficeRepository.create": 993,
+                "fsync.OfficeStore.write.original": 5856,
+                "OfficeStore.write.original": 6211,
+                "fsync.OfficeStore.write.metadata.json": 2725,
+                "OfficeStore.write.metadata.json": 2830,
+                "OfficeRepository.get": 1975,
+                "OfficeRepository.reserve": 1061,
+                "JobRepository.get": 2154,
+                "JobRepository.create_staging": 2123,
+                "fsync.ArtifactStore.write.input": 5842,
+                "ArtifactStore.write.input": 9704,
+                "fsync.ArtifactStore.write.name": 3071,
+                "ArtifactStore.write.name": 3126,
+                "fsync.ArtifactStore.write.kind": 2109,
+                "ArtifactStore.write.kind": 2222,
+                "fsync.ArtifactStore.write.keys": 5106,
+                "ArtifactStore.write.keys": 5190,
+                "JobRepository.publish_staging": 1857,
+                "service.enqueue": 24686,
+                "OfficeRepository.attach_job": 619,
+                "service.launch": 27469,
+                "service.reconcile": 1976,
+                "service.state": 2594,
+                "service.create": 40429,
+                "upload.cleanup": 75
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              99.25,
+              99.25
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773271382,
+              "server_us": 99250,
+              "stage_us": {
+                "JobRepository.get": 791,
+                "OfficeRepository.get": 1340,
+                "flock": 8,
+                "fsync.OfficeStore.write.source.docx": 89136,
+                "OfficeStore.write.source.docx": 89302,
+                "fsync.OfficeStore.write.review.json": 2901,
+                "OfficeStore.write.review.json": 3120,
+                "fsync.OfficeStore.write.decisions": 2704,
+                "OfficeStore.write.decisions": 2808,
+                "service.reconcile": 98747
+              }
+            }
+          }
+        }
+      },
+      {
+        "start_ms": 1797773271496,
+        "success": 1,
+        "wall_ms": 1630,
+        "submit_ms": [
+          54,
+          54
+        ],
+        "ready_ms": [
+          1629,
+          1629
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.089109,0.089109}|{1.422853,1.422853}|{1.511962,1.511962}"
+        ],
+        "routes": {
+          "state": {
+            "n": 7,
+            "server_p50_p95_ms": [
+              4.882,
+              8.262
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773271812,
+              "server_us": 8262,
+              "stage_us": {
+                "OfficeRepository.get": 2225,
+                "flock": 5,
+                "JobRepository.get": 2268,
+                "service.reconcile": 3191,
+                "service.state": 4793
+              }
+            }
+          },
+          "submit": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              48.092,
+              48.092
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773271501,
+              "server_us": 48092,
+              "stage_us": {
+                "flock": 13,
+                "upload.stage_upload": 776,
+                "upload.read_staged": 240,
+                "OfficeRepository.create": 1153,
+                "fsync.OfficeStore.write.original": 6124,
+                "OfficeStore.write.original": 6580,
+                "fsync.OfficeStore.write.metadata.json": 3989,
+                "OfficeStore.write.metadata.json": 4090,
+                "OfficeRepository.get": 2045,
+                "OfficeRepository.reserve": 2450,
+                "JobRepository.get": 2124,
+                "JobRepository.create_staging": 2066,
+                "fsync.ArtifactStore.write.input": 4214,
+                "ArtifactStore.write.input": 7245,
+                "fsync.ArtifactStore.write.name": 3043,
+                "ArtifactStore.write.name": 3132,
+                "fsync.ArtifactStore.write.kind": 2114,
+                "ArtifactStore.write.kind": 2264,
+                "fsync.ArtifactStore.write.keys": 3791,
+                "ArtifactStore.write.keys": 3898,
+                "JobRepository.publish_staging": 2255,
+                "service.enqueue": 21267,
+                "OfficeRepository.attach_job": 728,
+                "service.launch": 25813,
+                "service.reconcile": 1975,
+                "service.state": 2578,
+                "service.create": 40546,
+                "upload.cleanup": 91
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              13.466,
+              13.466
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773273036,
+              "server_us": 13466,
+              "stage_us": {
+                "JobRepository.get": 1005,
+                "OfficeRepository.get": 1402,
+                "flock": 4,
+                "fsync.OfficeStore.write.source.docx": 3973,
+                "OfficeStore.write.source.docx": 4109,
+                "fsync.OfficeStore.write.review.json": 2458,
+                "OfficeStore.write.review.json": 2554,
+                "fsync.OfficeStore.write.decisions": 2840,
+                "OfficeStore.write.decisions": 2940,
+                "service.reconcile": 12871
+              }
+            }
+          }
+        }
+      },
+      {
+        "start_ms": 1797773273139,
+        "success": 1,
+        "wall_ms": 1946,
+        "submit_ms": [
+          48,
+          48
+        ],
+        "ready_ms": [
+          1946,
+          1946
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.083963,0.083963}|{1.652072,1.652072}|{1.736035,1.736035}"
+        ],
+        "routes": {
+          "state": {
+            "n": 8,
+            "server_p50_p95_ms": [
+              5.039,
+              59.816
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773273976,
+              "server_us": 59816,
+              "stage_us": {
+                "OfficeRepository.get": 46830,
+                "flock": 8,
+                "JobRepository.get": 5688,
+                "service.reconcile": 52189,
+                "service.state": 52947
+              }
+            }
+          },
+          "submit": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              42.706,
+              42.706
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773273143,
+              "server_us": 42706,
+              "stage_us": {
+                "flock": 11,
+                "upload.stage_upload": 777,
+                "upload.read_staged": 276,
+                "OfficeRepository.create": 878,
+                "fsync.OfficeStore.write.original": 3854,
+                "OfficeStore.write.original": 4252,
+                "fsync.OfficeStore.write.metadata.json": 2418,
+                "OfficeStore.write.metadata.json": 2523,
+                "OfficeRepository.get": 1659,
+                "OfficeRepository.reserve": 1007,
+                "JobRepository.get": 1593,
+                "JobRepository.create_staging": 1859,
+                "fsync.ArtifactStore.write.input": 4629,
+                "ArtifactStore.write.input": 10308,
+                "fsync.ArtifactStore.write.name": 1472,
+                "ArtifactStore.write.name": 1560,
+                "fsync.ArtifactStore.write.kind": 3928,
+                "ArtifactStore.write.kind": 4020,
+                "fsync.ArtifactStore.write.keys": 2786,
+                "ArtifactStore.write.keys": 2883,
+                "JobRepository.publish_staging": 1777,
+                "service.enqueue": 22788,
+                "OfficeRepository.attach_job": 498,
+                "service.launch": 25475,
+                "service.reconcile": 1379,
+                "service.state": 1833,
+                "service.create": 35286,
+                "upload.cleanup": 73
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              15.569,
+              15.569
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773274897,
+              "server_us": 15569,
+              "stage_us": {
+                "JobRepository.get": 1210,
+                "OfficeRepository.get": 1698,
+                "flock": 5,
+                "fsync.OfficeStore.write.source.docx": 4688,
+                "OfficeStore.write.source.docx": 4893,
+                "fsync.OfficeStore.write.review.json": 2768,
+                "OfficeStore.write.review.json": 2895,
+                "fsync.OfficeStore.write.decisions": 2792,
+                "OfficeStore.write.decisions": 2931,
+                "service.reconcile": 14795
+              }
+            }
+          }
+        }
+      },
+      {
+        "start_ms": 1797773275099,
+        "success": 1,
+        "wall_ms": 1690,
+        "submit_ms": [
+          107,
+          107
+        ],
+        "ready_ms": [
+          1689,
+          1689
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.108638,0.108638}|{1.405215,1.405215}|{1.513853,1.513853}"
+        ],
+        "routes": {
+          "state": {
+            "n": 7,
+            "server_p50_p95_ms": [
+              5.353,
+              7.149
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773275999,
+              "server_us": 7149,
+              "stage_us": {
+                "OfficeRepository.get": 1567,
+                "flock": 4,
+                "JobRepository.get": 1055,
+                "service.reconcile": 2206,
+                "service.state": 2812
+              }
+            }
+          },
+          "submit": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              102.946,
+              102.946
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773275102,
+              "server_us": 102946,
+              "stage_us": {
+                "flock": 12,
+                "upload.stage_upload": 883,
+                "upload.read_staged": 303,
+                "OfficeRepository.create": 984,
+                "fsync.OfficeStore.write.original": 59927,
+                "OfficeStore.write.original": 60509,
+                "fsync.OfficeStore.write.metadata.json": 4021,
+                "OfficeStore.write.metadata.json": 4155,
+                "OfficeRepository.get": 1800,
+                "OfficeRepository.reserve": 1280,
+                "JobRepository.get": 1842,
+                "JobRepository.create_staging": 2605,
+                "fsync.ArtifactStore.write.input": 5133,
+                "ArtifactStore.write.input": 12300,
+                "fsync.ArtifactStore.write.name": 2925,
+                "ArtifactStore.write.name": 3021,
+                "fsync.ArtifactStore.write.kind": 2807,
+                "ArtifactStore.write.kind": 2892,
+                "fsync.ArtifactStore.write.keys": 2072,
+                "ArtifactStore.write.keys": 2174,
+                "JobRepository.publish_staging": 1855,
+                "service.enqueue": 25333,
+                "OfficeRepository.attach_job": 600,
+                "service.launch": 28433,
+                "service.reconcile": 1467,
+                "service.state": 1917,
+                "service.create": 96333,
+                "upload.cleanup": 74
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              14.781,
+              14.781
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773276692,
+              "server_us": 14781,
+              "stage_us": {
+                "JobRepository.get": 858,
+                "OfficeRepository.get": 1520,
+                "flock": 5,
+                "fsync.OfficeStore.write.source.docx": 4117,
+                "OfficeStore.write.source.docx": 4292,
+                "fsync.OfficeStore.write.review.json": 4001,
+                "OfficeStore.write.review.json": 4121,
+                "fsync.OfficeStore.write.decisions": 2020,
+                "OfficeStore.write.decisions": 2122,
+                "service.reconcile": 14246
+              }
+            }
+          }
+        }
+      }
+    ],
+    "zip": [
+      {
+        "start_ms": 1797773276881,
+        "success": 1,
+        "wall_ms": 19964,
+        "submit_ms": [
+          46,
+          46
+        ],
+        "ready_ms": [
+          7703,
+          7703
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_confirm|1|{0.047135,0.047135}|{8.269555,8.269555}|{8.31669,8.31669}",
+          "enhanced|docx|office_review|1|{0.280332,0.280332}|{1.406448,1.406448}|{1.68678,1.68678}",
+          "enhanced|rtf|office_confirm|1|{10.181167,10.181167}|{1.43499,1.43499}|{11.616157,11.616157}",
+          "enhanced|rtf|office_review|1|{4.714172,4.714172}|{1.810429,1.810429}|{6.524601,6.524601}",
+          "enhanced|xlsx|office_confirm|1|{8.561261,8.561261}|{1.588834,1.588834}|{10.150095,10.150095}",
+          "enhanced|xlsx|office_review|1|{1.884717,1.884717}|{2.440414,2.440414}|{4.325131,4.325131}",
+          "enhanced|zip|office_batch|1|{0.423092,0.423092}|{0.390371,0.390371}|{0.813463,0.813463}"
+        ],
+        "routes": {
+          "state": {
+            "n": 168,
+            "server_p50_p95_ms": [
+              10.084,
+              18.206
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773289282,
+              "server_us": 23551,
+              "stage_us": {
+                "OfficeRepository.get": 10040,
+                "flock": 2,
+                "JobRepository.get": 2683,
+                "service.reconcile": 12180,
+                "service.state": 14531
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 7,
+            "server_p50_p95_ms": [
+              15.918,
+              137.855
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773277716,
+              "server_us": 137855,
+              "stage_us": {
+                "JobRepository.get": 1314,
+                "flock": 15,
+                "fsync.OfficeStore.write.other": 5728,
+                "OfficeStore.write.other": 6025,
+                "OfficeRepository.get": 2618,
+                "OfficeRepository.create": 5283,
+                "fsync.OfficeStore.write.original": 107415,
+                "OfficeStore.write.original": 108730,
+                "fsync.OfficeStore.write.metadata.json": 8837,
+                "OfficeStore.write.metadata.json": 9912
+              }
+            }
+          }
+        }
+      },
+      {
+        "start_ms": 1797773296873,
+        "success": 1,
+        "wall_ms": 12696,
+        "submit_ms": [
+          136,
+          136
+        ],
+        "ready_ms": [
+          7187,
+          7187
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_confirm|1|{3.318972,3.318972}|{1.543031,1.543031}|{4.862003,4.862003}",
+          "enhanced|docx|office_review|1|{0.264379,0.264379}|{1.496816,1.496816}|{1.761195,1.761195}",
+          "enhanced|rtf|office_confirm|1|{1.651849,1.651849}|{1.468397,1.468397}|{3.120246,3.120246}",
+          "enhanced|rtf|office_review|1|{4.242728,4.242728}|{1.725345,1.725345}|{5.968073,5.968073}",
+          "enhanced|xlsx|office_confirm|1|{0.031796,0.031796}|{1.601305,1.601305}|{1.633101,1.633101}",
+          "enhanced|xlsx|office_review|1|{1.87126,1.87126}|{2.084556,2.084556}|{3.955816,3.955816}",
+          "enhanced|zip|office_batch|1|{0.363109,0.363109}|{0.347038,0.347038}|{0.710147,0.710147}"
+        ],
+        "routes": {
+          "state": {
+            "n": 89,
+            "server_p50_p95_ms": [
+              7.687,
+              13.559
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773305284,
+              "server_us": 18243,
+              "stage_us": {
+                "OfficeRepository.get": 7355,
+                "flock": 36,
+                "JobRepository.get": 3414,
+                "service.reconcile": 10210,
+                "service.state": 11437
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 7,
+            "server_p50_p95_ms": [
+              14.78,
+              107.5
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773305798,
+              "server_us": 107500,
+              "stage_us": {
+                "JobRepository.get": 1103,
+                "OfficeRepository.get": 1669,
+                "flock": 5,
+                "fsync.OfficeStore.write.other": 102466,
+                "OfficeStore.write.other": 102964,
+                "service.reconcile": 106819
+              }
+            }
+          }
+        }
+      },
+      {
+        "start_ms": 1797773309589,
+        "success": 1,
+        "wall_ms": 13524,
+        "submit_ms": [
+          151,
+          151
+        ],
+        "ready_ms": [
+          8001,
+          8001
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_confirm|1|{3.516257,3.516257}|{1.613273,1.613273}|{5.12953,5.12953}",
+          "enhanced|docx|office_review|1|{0.221895,0.221895}|{3.094253,3.094253}|{3.316148,3.316148}",
+          "enhanced|rtf|office_confirm|1|{1.887372,1.887372}|{1.496583,1.496583}|{3.383955,3.383955}",
+          "enhanced|rtf|office_review|1|{5.254038,5.254038}|{1.726484,1.726484}|{6.980522,6.980522}",
+          "enhanced|xlsx|office_confirm|1|{0.257965,0.257965}|{1.501712,1.501712}|{1.759677,1.759677}",
+          "enhanced|xlsx|office_review|1|{3.636404,3.636404}|{1.576634,1.576634}|{5.213038,5.213038}",
+          "enhanced|zip|office_batch|1|{0.340682,0.340682}|{0.451808,0.451808}|{0.79249,0.79249}"
+        ],
+        "routes": {
+          "state": {
+            "n": 104,
+            "server_p50_p95_ms": [
+              9.895,
+              17.83
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773314132,
+              "server_us": 23106,
+              "stage_us": {
+                "OfficeRepository.get": 6718,
+                "flock": 14,
+                "JobRepository.get": 3620,
+                "service.reconcile": 10433,
+                "service.state": 11953
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 7,
+            "server_p50_p95_ms": [
+              14.306,
+              37.553
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773310398,
+              "server_us": 37553,
+              "stage_us": {
+                "JobRepository.get": 1094,
+                "flock": 4,
+                "fsync.OfficeStore.write.other": 6859,
+                "OfficeStore.write.other": 7079,
+                "OfficeRepository.get": 1754,
+                "OfficeRepository.create": 2556,
+                "fsync.OfficeStore.write.original": 11947,
+                "OfficeStore.write.original": 12762,
+                "fsync.OfficeStore.write.metadata.json": 9086,
+                "OfficeStore.write.metadata.json": 9473
+              }
+            }
+          }
+        }
+      },
+      {
+        "start_ms": 1797773323130,
+        "success": 1,
+        "wall_ms": 12407,
+        "submit_ms": [
+          42,
+          42
+        ],
+        "ready_ms": [
+          6298,
+          6298
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_confirm|1|{1.848277,1.848277}|{1.652576,1.652576}|{3.500853,3.500853}",
+          "enhanced|docx|office_review|1|{0.273329,0.273329}|{1.386058,1.386058}|{1.659387,1.659387}",
+          "enhanced|rtf|office_confirm|1|{0.219819,0.219819}|{1.385823,1.385823}|{1.605642,1.605642}",
+          "enhanced|rtf|office_review|1|{3.893398,3.893398}|{1.72766,1.72766}|{5.621058,5.621058}",
+          "enhanced|xlsx|office_confirm|1|{3.898102,3.898102}|{1.623236,1.623236}|{5.521338,5.521338}",
+          "enhanced|xlsx|office_review|1|{1.866207,1.866207}|{1.705316,1.705316}|{3.571523,3.571523}",
+          "enhanced|zip|office_batch|1|{0.022453,0.022453}|{0.345958,0.345958}|{0.368411,0.368411}"
+        ],
+        "routes": {
+          "state": {
+            "n": 86,
+            "server_p50_p95_ms": [
+              7.802,
+              15.942
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773326463,
+              "server_us": 72938,
+              "stage_us": {
+                "OfficeRepository.get": 20353,
+                "flock": 9,
+                "JobRepository.get": 7638,
+                "service.reconcile": 23837,
+                "service.state": 28425
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 7,
+            "server_p50_p95_ms": [
+              16.053,
+              124.651
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773323516,
+              "server_us": 124651,
+              "stage_us": {
+                "JobRepository.get": 1020,
+                "flock": 4,
+                "fsync.OfficeStore.write.other": 6212,
+                "OfficeStore.write.other": 6406,
+                "OfficeRepository.get": 1682,
+                "OfficeRepository.create": 2769,
+                "fsync.OfficeStore.write.original": 99100,
+                "OfficeStore.write.original": 99943,
+                "fsync.OfficeStore.write.metadata.json": 9658,
+                "OfficeStore.write.metadata.json": 10018
+              }
+            }
+          }
+        }
+      },
+      {
+        "start_ms": 1797773335573,
+        "success": 1,
+        "wall_ms": 12190,
+        "submit_ms": [
+          48,
+          48
+        ],
+        "ready_ms": [
+          6119,
+          6119
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_confirm|1|{0.224711,0.224711}|{1.547561,1.547561}|{1.772272,1.772272}",
+          "enhanced|docx|office_review|1|{0.217191,0.217191}|{1.393164,1.393164}|{1.610355,1.610355}",
+          "enhanced|rtf|office_confirm|1|{3.883576,3.883576}|{1.620091,1.620091}|{5.503667,5.503667}",
+          "enhanced|rtf|office_review|1|{3.335456,3.335456}|{1.723619,1.723619}|{5.059075,5.059075}",
+          "enhanced|xlsx|office_confirm|1|{1.859775,1.859775}|{1.714866,1.714866}|{3.574641,3.574641}",
+          "enhanced|xlsx|office_review|1|{1.724894,1.724894}|{1.484157,1.484157}|{3.209051,3.209051}",
+          "enhanced|zip|office_batch|1|{0.23332,0.23332}|{0.338474,0.338474}|{0.571794,0.571794}"
+        ],
+        "routes": {
+          "state": {
+            "n": 84,
+            "server_p50_p95_ms": [
+              9.734,
+              15.12
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773344493,
+              "server_us": 69111,
+              "stage_us": {
+                "OfficeRepository.get": 18886,
+                "flock": 19,
+                "JobRepository.get": 5204,
+                "service.reconcile": 22936,
+                "service.state": 27129
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 7,
+            "server_p50_p95_ms": [
+              14.144,
+              172.946
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773336166,
+              "server_us": 172946,
+              "stage_us": {
+                "JobRepository.get": 1111,
+                "flock": 4,
+                "fsync.OfficeStore.write.other": 8170,
+                "OfficeStore.write.other": 8436,
+                "OfficeRepository.get": 2013,
+                "OfficeRepository.create": 2950,
+                "fsync.OfficeStore.write.original": 142661,
+                "OfficeStore.write.original": 143525,
+                "fsync.OfficeStore.write.metadata.json": 11374,
+                "OfficeStore.write.metadata.json": 11820
+              }
+            }
+          }
+        }
+      }
+    ],
+    "burst": [
+      {
+        "start_ms": 1797773347978,
+        "success": 10,
+        "wall_ms": 16840,
+        "submit_ms": [
+          598,
+          631
+        ],
+        "ready_ms": [
+          8559,
+          16836
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|10|{7.635341,14.197480399999998}|{1.4911195,1.5777121}|{9.014192999999999,15.639243249999998}"
+        ],
+        "routes": {
+          "state": {
+            "n": 346,
+            "server_p50_p95_ms": [
+              7.013,
+              22.568
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773348580,
+              "server_us": 41060,
+              "stage_us": {
+                "OfficeRepository.get": 14707,
+                "flock": 6,
+                "JobRepository.get": 14044,
+                "service.reconcile": 22900,
+                "service.state": 30736
+              }
+            }
+          },
+          "submit": {
+            "n": 10,
+            "server_p50_p95_ms": [
+              577.136,
+              612.496
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773347998,
+              "server_us": 612496,
+              "stage_us": {
+                "flock": 36,
+                "upload.stage_upload": 7039,
+                "upload.read_staged": 550,
+                "OfficeRepository.create": 73385,
+                "fsync.OfficeStore.write.original": 53699,
+                "OfficeStore.write.original": 60449,
+                "fsync.OfficeStore.write.metadata.json": 8499,
+                "OfficeStore.write.metadata.json": 13050,
+                "OfficeRepository.get": 19796,
+                "OfficeRepository.reserve": 9521,
+                "JobRepository.get": 11372,
+                "JobRepository.create_staging": 137221,
+                "fsync.ArtifactStore.write.input": 8087,
+                "ArtifactStore.write.input": 12291,
+                "fsync.ArtifactStore.write.name": 152097,
+                "ArtifactStore.write.name": 152361,
+                "fsync.ArtifactStore.write.kind": 11255,
+                "ArtifactStore.write.kind": 13836,
+                "fsync.ArtifactStore.write.keys": 4480,
+                "ArtifactStore.write.keys": 7234,
+                "JobRepository.publish_staging": 15851,
+                "service.enqueue": 339205,
+                "OfficeRepository.attach_job": 5934,
+                "service.launch": 366379,
+                "service.reconcile": 17830,
+                "service.state": 22886,
+                "service.create": 536844,
+                "upload.cleanup": 385
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 10,
+            "server_p50_p95_ms": [
+              15.633,
+              37.342
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773351724,
+              "server_us": 37342,
+              "stage_us": {
+                "JobRepository.get": 7571,
+                "OfficeRepository.get": 8363,
+                "flock": 11,
+                "fsync.OfficeStore.write.source.docx": 8767,
+                "OfficeStore.write.source.docx": 9434,
+                "fsync.OfficeStore.write.review.json": 2570,
+                "OfficeStore.write.review.json": 2905,
+                "fsync.OfficeStore.write.decisions": 3951,
+                "OfficeStore.write.decisions": 4208,
+                "service.reconcile": 30326
+              }
+            }
+          }
+        }
+      },
+      {
+        "start_ms": 1797773364918,
+        "success": 10,
+        "wall_ms": 19362,
+        "submit_ms": [
+          570,
+          598
+        ],
+        "ready_ms": [
+          10853,
+          19359
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|10|{9.655492500000001,16.385412849999998}|{1.5585535,2.292124149999999}|{11.333076,17.959128599999996}"
+        ],
+        "routes": {
+          "state": {
+            "n": 405,
+            "server_p50_p95_ms": [
+              7.977,
+              39.3
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773366892,
+              "server_us": 266529,
+              "stage_us": {
+                "OfficeRepository.get": 212236,
+                "flock": 4,
+                "JobRepository.get": 42537,
+                "service.reconcile": 219883,
+                "service.state": 255736
+              }
+            }
+          },
+          "submit": {
+            "n": 10,
+            "server_p50_p95_ms": [
+              556.052,
+              576.864
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773364928,
+              "server_us": 576864,
+              "stage_us": {
+                "flock": 264,
+                "upload.stage_upload": 1358,
+                "upload.read_staged": 763,
+                "OfficeRepository.create": 18621,
+                "fsync.OfficeStore.write.original": 78193,
+                "OfficeStore.write.original": 84096,
+                "fsync.OfficeStore.write.metadata.json": 28596,
+                "OfficeStore.write.metadata.json": 31958,
+                "OfficeRepository.get": 17037,
+                "OfficeRepository.reserve": 57237,
+                "JobRepository.get": 15717,
+                "JobRepository.create_staging": 206578,
+                "fsync.ArtifactStore.write.input": 14926,
+                "ArtifactStore.write.input": 22447,
+                "fsync.ArtifactStore.write.name": 9623,
+                "ArtifactStore.write.name": 12271,
+                "fsync.ArtifactStore.write.kind": 6574,
+                "ArtifactStore.write.kind": 7029,
+                "fsync.ArtifactStore.write.keys": 5927,
+                "ArtifactStore.write.keys": 7757,
+                "JobRepository.publish_staging": 11625,
+                "service.enqueue": 268596,
+                "OfficeRepository.attach_job": 5173,
+                "service.launch": 338379,
+                "service.reconcile": 19275,
+                "service.state": 25124,
+                "service.create": 498888,
+                "upload.cleanup": 114
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 10,
+            "server_p50_p95_ms": [
+              21.17,
+              205.661
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773373668,
+              "server_us": 205661,
+              "stage_us": {
+                "JobRepository.get": 2591,
+                "OfficeRepository.get": 7470,
+                "flock": 12,
+                "fsync.OfficeStore.write.source.docx": 91677,
+                "OfficeStore.write.source.docx": 92683,
+                "fsync.OfficeStore.write.review.json": 3382,
+                "OfficeStore.write.review.json": 4258,
+                "fsync.OfficeStore.write.decisions": 91704,
+                "OfficeStore.write.decisions": 93128,
+                "service.reconcile": 204111
+              }
+            }
+          }
+        }
+      },
+      {
+        "start_ms": 1797773384376,
+        "success": 10,
+        "wall_ms": 17871,
+        "submit_ms": [
+          1183,
+          1266
+        ],
+        "ready_ms": [
+          9307,
+          17871
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|10|{7.821273,14.651461449999998}|{1.5427695,1.7131918499999998}|{9.5268265,16.16828365}"
+        ],
+        "routes": {
+          "state": {
+            "n": 341,
+            "server_p50_p95_ms": [
+              10.532,
+              39.594
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773393329,
+              "server_us": 90850,
+              "stage_us": {
+                "OfficeRepository.get": 16800,
+                "flock": 12,
+                "JobRepository.get": 9097,
+                "service.reconcile": 23806,
+                "service.state": 26965
+              }
+            }
+          },
+          "submit": {
+            "n": 10,
+            "server_p50_p95_ms": [
+              1167.577,
+              1250.29
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773384391,
+              "server_us": 1250290,
+              "stage_us": {
+                "flock": 24,
+                "upload.stage_upload": 1091,
+                "upload.read_staged": 764,
+                "OfficeRepository.create": 112756,
+                "fsync.OfficeStore.write.original": 290719,
+                "OfficeStore.write.original": 298260,
+                "fsync.OfficeStore.write.metadata.json": 143352,
+                "OfficeStore.write.metadata.json": 145681,
+                "OfficeRepository.get": 10957,
+                "OfficeRepository.reserve": 43199,
+                "JobRepository.get": 13122,
+                "JobRepository.create_staging": 395724,
+                "fsync.ArtifactStore.write.input": 69420,
+                "ArtifactStore.write.input": 77135,
+                "fsync.ArtifactStore.write.name": 4400,
+                "ArtifactStore.write.name": 6656,
+                "fsync.ArtifactStore.write.kind": 52582,
+                "ArtifactStore.write.kind": 53357,
+                "fsync.ArtifactStore.write.keys": 4058,
+                "ArtifactStore.write.keys": 5596,
+                "JobRepository.publish_staging": 12027,
+                "service.enqueue": 551882,
+                "OfficeRepository.attach_job": 4476,
+                "service.launch": 606213,
+                "service.reconcile": 12338,
+                "service.state": 16474,
+                "service.create": 1179719,
+                "upload.cleanup": 1043
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 10,
+            "server_p50_p95_ms": [
+              15.108,
+              131.621
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773391761,
+              "server_us": 131621,
+              "stage_us": {
+                "JobRepository.get": 1223,
+                "OfficeRepository.get": 1729,
+                "flock": 10,
+                "fsync.OfficeStore.write.source.docx": 2861,
+                "OfficeStore.write.source.docx": 3039,
+                "fsync.OfficeStore.write.review.json": 115567,
+                "OfficeStore.write.review.json": 115681,
+                "fsync.OfficeStore.write.decisions": 7983,
+                "OfficeStore.write.decisions": 8141,
+                "service.reconcile": 130759
+              }
+            }
+          }
+        }
+      },
+      {
+        "start_ms": 1797773402346,
+        "success": 10,
+        "wall_ms": 18209,
+        "submit_ms": [
+          1449,
+          1508
+        ],
+        "ready_ms": [
+          10166,
+          18205
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|10|{8.133441999999999,14.776493699999998}|{1.4749565,1.6591547}|{9.620292,16.227859499999997}"
+        ],
+        "routes": {
+          "state": {
+            "n": 357,
+            "server_p50_p95_ms": [
+              9.592,
+              21.873
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773412218,
+              "server_us": 294121,
+              "stage_us": {
+                "OfficeRepository.get": 1836,
+                "flock": 289201,
+                "service.reconcile": 291112,
+                "service.state": 291369
+              }
+            }
+          },
+          "submit": {
+            "n": 10,
+            "server_p50_p95_ms": [
+              1429.265,
+              1487.672
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773402365,
+              "server_us": 1487672,
+              "stage_us": {
+                "flock": 19,
+                "upload.stage_upload": 8636,
+                "upload.read_staged": 901,
+                "OfficeRepository.create": 255325,
+                "fsync.OfficeStore.write.original": 619475,
+                "OfficeStore.write.original": 621255,
+                "fsync.OfficeStore.write.metadata.json": 96654,
+                "OfficeStore.write.metadata.json": 106347,
+                "OfficeRepository.get": 48560,
+                "OfficeRepository.reserve": 55502,
+                "JobRepository.get": 14394,
+                "JobRepository.create_staging": 197646,
+                "fsync.ArtifactStore.write.input": 57133,
+                "ArtifactStore.write.input": 64001,
+                "fsync.ArtifactStore.write.name": 5310,
+                "ArtifactStore.write.name": 7998,
+                "fsync.ArtifactStore.write.kind": 3104,
+                "ArtifactStore.write.kind": 5433,
+                "fsync.ArtifactStore.write.keys": 5273,
+                "ArtifactStore.write.keys": 6518,
+                "JobRepository.publish_staging": 28678,
+                "service.enqueue": 310764,
+                "OfficeRepository.attach_job": 10007,
+                "service.launch": 410252,
+                "service.reconcile": 22175,
+                "service.state": 24329,
+                "service.create": 1418450,
+                "upload.cleanup": 283
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 10,
+            "server_p50_p95_ms": [
+              58.693,
+              391.228
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773412119,
+              "server_us": 391228,
+              "stage_us": {
+                "JobRepository.get": 939,
+                "OfficeRepository.get": 1345,
+                "flock": 4,
+                "fsync.OfficeStore.write.source.docx": 50949,
+                "OfficeStore.write.source.docx": 51126,
+                "fsync.OfficeStore.write.review.json": 332712,
+                "OfficeStore.write.review.json": 332957,
+                "fsync.OfficeStore.write.decisions": 2988,
+                "OfficeStore.write.decisions": 3212,
+                "service.reconcile": 390684
+              }
+            }
+          }
+        }
+      },
+      {
+        "start_ms": 1797773420650,
+        "success": 10,
+        "wall_ms": 19568,
+        "submit_ms": [
+          1080,
+          1120
+        ],
+        "ready_ms": [
+          9816,
+          19566
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|10|{8.4682085,15.411161099999998}|{1.4686725,2.2261789499999995}|{10.1433135,17.415264599999997}"
+        ],
+        "routes": {
+          "state": {
+            "n": 367,
+            "server_p50_p95_ms": [
+              14.051,
+              27.33
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773430408,
+              "server_us": 58534,
+              "stage_us": {
+                "OfficeRepository.get": 1380,
+                "flock": 54305,
+                "service.reconcile": 55779,
+                "service.state": 55989
+              }
+            }
+          },
+          "submit": {
+            "n": 10,
+            "server_p50_p95_ms": [
+              1061.511,
+              1104.672
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773420665,
+              "server_us": 1104672,
+              "stage_us": {
+                "flock": 12,
+                "upload.stage_upload": 3249,
+                "upload.read_staged": 463,
+                "OfficeRepository.create": 49330,
+                "fsync.OfficeStore.write.original": 373686,
+                "OfficeStore.write.original": 379417,
+                "fsync.OfficeStore.write.metadata.json": 6057,
+                "OfficeStore.write.metadata.json": 6507,
+                "OfficeRepository.get": 39616,
+                "OfficeRepository.reserve": 123197,
+                "JobRepository.get": 10326,
+                "JobRepository.create_staging": 244587,
+                "fsync.ArtifactStore.write.input": 120372,
+                "ArtifactStore.write.input": 122817,
+                "fsync.ArtifactStore.write.name": 4804,
+                "ArtifactStore.write.name": 7431,
+                "fsync.ArtifactStore.write.kind": 4415,
+                "ArtifactStore.write.kind": 5097,
+                "fsync.ArtifactStore.write.keys": 5588,
+                "ArtifactStore.write.keys": 8937,
+                "JobRepository.publish_staging": 21159,
+                "service.enqueue": 411017,
+                "OfficeRepository.attach_job": 5008,
+                "service.launch": 571373,
+                "service.reconcile": 12856,
+                "service.state": 16881,
+                "service.create": 1023819,
+                "upload.cleanup": 323
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 10,
+            "server_p50_p95_ms": [
+              15.725,
+              126.919
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773439996,
+              "server_us": 126919,
+              "stage_us": {
+                "JobRepository.get": 1123,
+                "OfficeRepository.get": 1629,
+                "flock": 4,
+                "fsync.OfficeStore.write.source.docx": 115024,
+                "OfficeStore.write.source.docx": 115200,
+                "fsync.OfficeStore.write.review.json": 4490,
+                "OfficeStore.write.review.json": 4599,
+                "fsync.OfficeStore.write.decisions": 2390,
+                "OfficeStore.write.decisions": 2479,
+                "service.reconcile": 126238
+              }
+            }
+          }
+        }
+      }
+    ]
+  }
+}

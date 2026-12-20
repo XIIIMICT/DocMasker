@@ -242,3 +242,8 @@ RTF inline rasters use the closed Stage 3 grammar in rtf_picture.py.
 Never decode in admission. Only the isolated Office child may run RGB OCR
 after the whole document passes both barriers. Keep the opaque projection
 independent of recognition confidence. See docs/RTF_POLICY.md.
+
+Direct CPU processing and Office package parsing in the legacy router share
+the parallel admission budget when enabled. Keep the reservation inside the
+synchronous callable so an HTTP disconnect cannot release a running thread's
+capacity. The original IO and CPU executor limits still apply.

@@ -114,3 +114,29 @@ Office launch/batch paths already hold document file locks. Their queue
 publication must not wait for the owner PDF-admission lock: queue-wide removal
 holds that owner lock before acquiring Office file locks. Preserve this order;
 `pdf_admission` therefore serializes only review_pdf/apply_pdf publication.
+
+## Parallel admission and publication
+
+Keep the spool publication lock across the fenced DB update, final rename and
+commit. Stage and fsync the complete result in a leased workspace first.
+Successful cancellation acknowledgement and owned terminal failure are the
+only worker paths that delete the job's artifacts. Retry diagnostics use the
+job and attempt that produced them. See the capacity design and operating
+procedure in `docs/PARALLEL_PROCESSING.md`.
+A lost reply to staging publication can follow a successful commit. Only
+remove staged files after the conditional staging abort actually succeeds.
+Translate DB failures at direct admission before entering the document handler.
+Keep parser failures within the existing format-specific error handling.
+
+For an initial asynchronous Office document review, the original and the staged
+job input can be two private links to one immutable inode. Always replace Office
+and job artifacts atomically. Never truncate a published inode in place.
+The job input link must match the verified upload bytes and the directory sync
+must succeed before publishing the staging row. Cleanup removes only the owning
+artifact's directory entry. Retries, confirmations and other uploads use their
+existing independent artifact writes.
+
+Basic Office can opt into a second independent native endpoint using
+BASIC_RUNNER_SOCKET_2 and PARALLEL_BASIC_PROFILE_LIMIT=2. Retain the shared
+two-native and memory budgets. Strict stays single-use and globally exclusive.
+See docs/PARALLEL_PROCESSING.md for the explicit shared-lane and CPU settings.

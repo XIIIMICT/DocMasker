@@ -1,0 +1,731 @@
+{
+  "phase": "pilot-n2",
+  "app_source_sha256": "f62b4bb5a81383e3b73861f77970672044f6771e4403a5bad48cbc4c15053648",
+  "diagnostic_source_sha256": "c18136ef8a39b73c3e5a26465f9e1cb3cecb3cb53a08aa9b92df66ba525f357a",
+  "stage_p50_p95_ms": {
+    "ArtifactStore.write.input": [
+      56.462,
+      1059.989
+    ],
+    "ArtifactStore.write.keys": [
+      5.215,
+      606.752
+    ],
+    "ArtifactStore.write.kind": [
+      7.974,
+      351.216
+    ],
+    "ArtifactStore.write.name": [
+      5.354,
+      290.862
+    ],
+    "JobRepository.create_staging": [
+      7.876,
+      171.661
+    ],
+    "JobRepository.get": [
+      5.709,
+      9.817
+    ],
+    "JobRepository.publish_staging": [
+      7.815,
+      617.069
+    ],
+    "OfficeRepository.attach_job": [
+      1.639,
+      1285.208
+    ],
+    "OfficeRepository.create": [
+      23.518,
+      261.697
+    ],
+    "OfficeRepository.get": [
+      4.246,
+      16.157
+    ],
+    "OfficeRepository.reserve": [
+      3.79,
+      126.145
+    ],
+    "OfficeStore.write.metadata.json": [
+      47.758,
+      476.329
+    ],
+    "OfficeStore.write.original": [
+      142.955,
+      629.114
+    ],
+    "fsync.ArtifactStore.write.input": [
+      53.514,
+      1058.498
+    ],
+    "fsync.ArtifactStore.write.keys": [
+      4.802,
+      606.222
+    ],
+    "fsync.ArtifactStore.write.kind": [
+      7.575,
+      350.958
+    ],
+    "fsync.ArtifactStore.write.name": [
+      5.12,
+      290.445
+    ],
+    "fsync.OfficeStore.write.metadata.json": [
+      47.485,
+      476.059
+    ],
+    "fsync.OfficeStore.write.original": [
+      141.672,
+      574.711
+    ],
+    "service.create": [
+      571.592,
+      2691.025
+    ],
+    "service.enqueue": [
+      139.086,
+      1914.659
+    ],
+    "service.launch": [
+      145.03,
+      2171.207
+    ],
+    "service.state": [
+      5.551,
+      18.988
+    ],
+    "upload.cleanup": [
+      0.136,
+      80.82
+    ],
+    "upload.read_staged": [
+      0.328,
+      0.656
+    ],
+    "upload.stage_upload": [
+      1.359,
+      70.196
+    ]
+  },
+  "runs": {
+    "cold": [
+      {
+        "start_ms": 1797772611207,
+        "success": 1,
+        "wall_ms": 64985,
+        "submit_ms": [
+          7285,
+          7285
+        ],
+        "ready_ms": [
+          64982,
+          64982
+        ],
+        "errors": {},
+        "uploads": [
+          {
+            "start_ms": 1797772611222,
+            "server_us": 7257215,
+            "stage_us": {
+              "upload.stage_upload": 5155,
+              "upload.read_staged": 263,
+              "OfficeRepository.create": 528556,
+              "fsync.OfficeStore.write.original": 993478,
+              "OfficeStore.write.original": 1003174,
+              "fsync.OfficeStore.write.metadata.json": 1471608,
+              "OfficeStore.write.metadata.json": 1573146,
+              "OfficeRepository.get": 5710,
+              "OfficeRepository.reserve": 992584,
+              "JobRepository.get": 5269,
+              "JobRepository.create_staging": 228079,
+              "fsync.ArtifactStore.write.input": 873023,
+              "ArtifactStore.write.input": 878891,
+              "fsync.ArtifactStore.write.name": 706548,
+              "ArtifactStore.write.name": 706937,
+              "fsync.ArtifactStore.write.kind": 447887,
+              "ArtifactStore.write.kind": 448493,
+              "fsync.ArtifactStore.write.keys": 212876,
+              "ArtifactStore.write.keys": 296293,
+              "JobRepository.publish_staging": 48532,
+              "service.enqueue": 2608387,
+              "OfficeRepository.attach_job": 84856,
+              "service.launch": 3963757,
+              "service.state": 3815,
+              "service.create": 7073529,
+              "upload.cleanup": 138
+            }
+          }
+        ],
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{2.618054,2.618054}|{57.723243,57.723243}|{60.341297,60.341297}"
+        ]
+      }
+    ],
+    "warmup": [
+      {
+        "start_ms": 1797772676380,
+        "success": 1,
+        "wall_ms": 2631,
+        "submit_ms": [
+          242,
+          242
+        ],
+        "ready_ms": [
+          2630,
+          2630
+        ],
+        "errors": {},
+        "uploads": [
+          {
+            "start_ms": 1797772676384,
+            "server_us": 236155,
+            "stage_us": {
+              "upload.stage_upload": 3217,
+              "upload.read_staged": 291,
+              "OfficeRepository.create": 36948,
+              "fsync.OfficeStore.write.original": 29684,
+              "OfficeStore.write.original": 30444,
+              "fsync.OfficeStore.write.metadata.json": 6042,
+              "OfficeStore.write.metadata.json": 6236,
+              "OfficeRepository.get": 2429,
+              "OfficeRepository.reserve": 1531,
+              "JobRepository.get": 2735,
+              "JobRepository.create_staging": 4753,
+              "fsync.ArtifactStore.write.input": 49181,
+              "ArtifactStore.write.input": 55440,
+              "fsync.ArtifactStore.write.name": 50902,
+              "ArtifactStore.write.name": 51076,
+              "fsync.ArtifactStore.write.kind": 16556,
+              "ArtifactStore.write.kind": 16864,
+              "fsync.ArtifactStore.write.keys": 7602,
+              "ArtifactStore.write.keys": 7891,
+              "JobRepository.publish_staging": 2949,
+              "service.enqueue": 139840,
+              "OfficeRepository.attach_job": 837,
+              "service.launch": 143704,
+              "service.state": 2808,
+              "service.create": 220622,
+              "upload.cleanup": 86
+            }
+          }
+        ],
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.300092,0.300092}|{2.03094,2.03094}|{2.331032,2.331032}"
+        ]
+      }
+    ],
+    "single": [
+      {
+        "start_ms": 1797772679057,
+        "success": 1,
+        "wall_ms": 16800,
+        "submit_ms": [
+          146,
+          146
+        ],
+        "ready_ms": [
+          16799,
+          16799
+        ],
+        "errors": {},
+        "uploads": [
+          {
+            "start_ms": 1797772679061,
+            "server_us": 139518,
+            "stage_us": {
+              "upload.stage_upload": 1135,
+              "upload.read_staged": 267,
+              "OfficeRepository.create": 1308,
+              "fsync.OfficeStore.write.original": 43380,
+              "OfficeStore.write.original": 44136,
+              "fsync.OfficeStore.write.metadata.json": 4925,
+              "OfficeStore.write.metadata.json": 5114,
+              "OfficeRepository.get": 2172,
+              "OfficeRepository.reserve": 1245,
+              "JobRepository.get": 2171,
+              "JobRepository.create_staging": 5973,
+              "fsync.ArtifactStore.write.input": 53514,
+              "ArtifactStore.write.input": 56462,
+              "fsync.ArtifactStore.write.name": 1617,
+              "ArtifactStore.write.name": 1797,
+              "fsync.ArtifactStore.write.kind": 2851,
+              "ArtifactStore.write.kind": 2979,
+              "fsync.ArtifactStore.write.keys": 1615,
+              "ArtifactStore.write.keys": 1708,
+              "JobRepository.publish_staging": 2336,
+              "service.enqueue": 72823,
+              "OfficeRepository.attach_job": 606,
+              "service.launch": 76563,
+              "service.state": 2240,
+              "service.create": 129778,
+              "upload.cleanup": 113
+            }
+          }
+        ],
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.112936,0.112936}|{2.510067,2.510067}|{2.623003,2.623003}"
+        ]
+      },
+      {
+        "start_ms": 1797772696070,
+        "success": 1,
+        "wall_ms": 8363,
+        "submit_ms": [
+          2387,
+          2387
+        ],
+        "ready_ms": [
+          8363,
+          8363
+        ],
+        "errors": {},
+        "uploads": [
+          {
+            "start_ms": 1797772696078,
+            "server_us": 2377673,
+            "stage_us": {
+              "upload.stage_upload": 1507,
+              "upload.read_staged": 355,
+              "OfficeRepository.create": 23518,
+              "fsync.OfficeStore.write.original": 574711,
+              "OfficeStore.write.original": 629114,
+              "fsync.OfficeStore.write.metadata.json": 476059,
+              "OfficeStore.write.metadata.json": 476329,
+              "OfficeRepository.get": 4246,
+              "OfficeRepository.reserve": 96103,
+              "JobRepository.get": 4993,
+              "JobRepository.create_staging": 10593,
+              "fsync.ArtifactStore.write.input": 182136,
+              "ArtifactStore.write.input": 183693,
+              "fsync.ArtifactStore.write.name": 290445,
+              "ArtifactStore.write.name": 290862,
+              "fsync.ArtifactStore.write.kind": 193387,
+              "ArtifactStore.write.kind": 194116,
+              "fsync.ArtifactStore.write.keys": 93910,
+              "ArtifactStore.write.keys": 94285,
+              "JobRepository.publish_staging": 352535,
+              "service.enqueue": 1127145,
+              "OfficeRepository.attach_job": 1639,
+              "service.launch": 1227987,
+              "service.state": 5684,
+              "service.create": 2363243,
+              "upload.cleanup": 136
+            }
+          }
+        ],
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{1.42486,1.42486}|{3.886441,3.886441}|{5.311301,5.311301}"
+        ]
+      },
+      {
+        "start_ms": 1797772704582,
+        "success": 1,
+        "wall_ms": 4479,
+        "submit_ms": [
+          598,
+          598
+        ],
+        "ready_ms": [
+          4478,
+          4478
+        ],
+        "errors": {},
+        "uploads": [
+          {
+            "start_ms": 1797772704588,
+            "server_us": 586105,
+            "stage_us": {
+              "upload.stage_upload": 1359,
+              "upload.read_staged": 222,
+              "OfficeRepository.create": 61711,
+              "fsync.OfficeStore.write.original": 347634,
+              "OfficeStore.write.original": 348579,
+              "fsync.OfficeStore.write.metadata.json": 7532,
+              "OfficeStore.write.metadata.json": 10257,
+              "OfficeRepository.get": 5094,
+              "OfficeRepository.reserve": 1829,
+              "JobRepository.get": 6751,
+              "JobRepository.create_staging": 7345,
+              "fsync.ArtifactStore.write.input": 95400,
+              "ArtifactStore.write.input": 99550,
+              "fsync.ArtifactStore.write.name": 5120,
+              "ArtifactStore.write.name": 5354,
+              "fsync.ArtifactStore.write.kind": 12264,
+              "ArtifactStore.write.kind": 13835,
+              "fsync.ArtifactStore.write.keys": 4191,
+              "ArtifactStore.write.keys": 4456,
+              "JobRepository.publish_staging": 7815,
+              "service.enqueue": 139086,
+              "OfficeRepository.attach_job": 1631,
+              "service.launch": 145030,
+              "service.state": 5551,
+              "service.create": 571592,
+              "upload.cleanup": 113
+            }
+          }
+        ],
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.490108,0.490108}|{3.246481,3.246481}|{3.736589,3.736589}"
+        ]
+      },
+      {
+        "start_ms": 1797772709281,
+        "success": 1,
+        "wall_ms": 7643,
+        "submit_ms": [
+          275,
+          275
+        ],
+        "ready_ms": [
+          7643,
+          7643
+        ],
+        "errors": {},
+        "uploads": [
+          {
+            "start_ms": 1797772709287,
+            "server_us": 267938,
+            "stage_us": {
+              "upload.stage_upload": 1814,
+              "upload.read_staged": 415,
+              "OfficeRepository.create": 34282,
+              "fsync.OfficeStore.write.original": 98020,
+              "OfficeStore.write.original": 98694,
+              "fsync.OfficeStore.write.metadata.json": 47485,
+              "OfficeStore.write.metadata.json": 47758,
+              "OfficeRepository.get": 6048,
+              "OfficeRepository.reserve": 3790,
+              "JobRepository.get": 7526,
+              "JobRepository.create_staging": 7876,
+              "fsync.ArtifactStore.write.input": 21491,
+              "ArtifactStore.write.input": 26693,
+              "fsync.ArtifactStore.write.name": 2343,
+              "ArtifactStore.write.name": 2648,
+              "fsync.ArtifactStore.write.kind": 3374,
+              "ArtifactStore.write.kind": 3806,
+              "fsync.ArtifactStore.write.keys": 4802,
+              "ArtifactStore.write.keys": 5215,
+              "JobRepository.publish_staging": 6803,
+              "service.enqueue": 53925,
+              "OfficeRepository.attach_job": 2604,
+              "service.launch": 62889,
+              "service.state": 7967,
+              "service.create": 252083,
+              "upload.cleanup": 126
+            }
+          }
+        ],
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.127259,0.127259}|{4.221978,4.221978}|{4.349237,4.349237}"
+        ]
+      },
+      {
+        "start_ms": 1797772717038,
+        "success": 1,
+        "wall_ms": 9233,
+        "submit_ms": [
+          2727,
+          2727
+        ],
+        "ready_ms": [
+          9232,
+          9232
+        ],
+        "errors": {},
+        "uploads": [
+          {
+            "start_ms": 1797772717046,
+            "server_us": 2717639,
+            "stage_us": {
+              "upload.stage_upload": 1692,
+              "upload.read_staged": 328,
+              "OfficeRepository.create": 63328,
+              "fsync.OfficeStore.write.original": 403177,
+              "OfficeStore.write.original": 406252,
+              "fsync.OfficeStore.write.metadata.json": 170278,
+              "OfficeStore.write.metadata.json": 172956,
+              "OfficeRepository.get": 2931,
+              "OfficeRepository.reserve": 126145,
+              "JobRepository.get": 4477,
+              "JobRepository.create_staging": 171661,
+              "fsync.ArtifactStore.write.input": 1058498,
+              "ArtifactStore.write.input": 1059989,
+              "fsync.ArtifactStore.write.name": 5230,
+              "ArtifactStore.write.name": 5588,
+              "fsync.ArtifactStore.write.kind": 350958,
+              "ArtifactStore.write.kind": 351216,
+              "fsync.ArtifactStore.write.keys": 316649,
+              "ArtifactStore.write.keys": 317180,
+              "JobRepository.publish_staging": 8058,
+              "service.enqueue": 1914659,
+              "OfficeRepository.attach_job": 1390,
+              "service.launch": 2044087,
+              "service.state": 3902,
+              "service.create": 2691025,
+              "upload.cleanup": 327
+            }
+          }
+        ],
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{1.941063,1.941063}|{4.487913,4.487913}|{6.428976,6.428976}"
+        ]
+      },
+      {
+        "start_ms": 1797772726785,
+        "success": 1,
+        "wall_ms": 6789,
+        "submit_ms": [
+          2226,
+          2226
+        ],
+        "ready_ms": [
+          6789,
+          6789
+        ],
+        "errors": {},
+        "uploads": [
+          {
+            "start_ms": 1797772726791,
+            "server_us": 2218262,
+            "stage_us": {
+              "upload.stage_upload": 70196,
+              "upload.read_staged": 452,
+              "OfficeRepository.create": 261697,
+              "fsync.OfficeStore.write.original": 135802,
+              "OfficeStore.write.original": 136990,
+              "fsync.OfficeStore.write.metadata.json": 182435,
+              "OfficeStore.write.metadata.json": 184348,
+              "OfficeRepository.get": 3939,
+              "OfficeRepository.reserve": 41358,
+              "JobRepository.get": 6182,
+              "JobRepository.create_staging": 100420,
+              "fsync.ArtifactStore.write.input": 343333,
+              "ArtifactStore.write.input": 348410,
+              "fsync.ArtifactStore.write.name": 89718,
+              "ArtifactStore.write.name": 89964,
+              "fsync.ArtifactStore.write.kind": 88189,
+              "ArtifactStore.write.kind": 88430,
+              "fsync.ArtifactStore.write.keys": 44126,
+              "ArtifactStore.write.keys": 44354,
+              "JobRepository.publish_staging": 617069,
+              "service.enqueue": 1289671,
+              "OfficeRepository.attach_job": 135105,
+              "service.launch": 1469676,
+              "service.state": 3343,
+              "service.create": 2056475,
+              "upload.cleanup": 80820
+            }
+          }
+        ],
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{1.678293,1.678293}|{3.900774,3.900774}|{5.579067,5.579067}"
+        ]
+      },
+      {
+        "start_ms": 1797772733790,
+        "success": 1,
+        "wall_ms": 2580,
+        "submit_ms": [
+          473,
+          473
+        ],
+        "ready_ms": [
+          2580,
+          2580
+        ],
+        "errors": {},
+        "uploads": [
+          {
+            "start_ms": 1797772733796,
+            "server_us": 464949,
+            "stage_us": {
+              "upload.stage_upload": 1354,
+              "upload.read_staged": 315,
+              "OfficeRepository.create": 9232,
+              "fsync.OfficeStore.write.original": 143093,
+              "OfficeStore.write.original": 143920,
+              "fsync.OfficeStore.write.metadata.json": 48233,
+              "OfficeStore.write.metadata.json": 49703,
+              "OfficeRepository.get": 5373,
+              "OfficeRepository.reserve": 42075,
+              "JobRepository.get": 7456,
+              "JobRepository.create_staging": 82861,
+              "fsync.ArtifactStore.write.input": 8978,
+              "ArtifactStore.write.input": 15149,
+              "fsync.ArtifactStore.write.name": 5496,
+              "ArtifactStore.write.name": 7039,
+              "fsync.ArtifactStore.write.kind": 50898,
+              "ArtifactStore.write.kind": 51382,
+              "fsync.ArtifactStore.write.keys": 11323,
+              "ArtifactStore.write.keys": 12380,
+              "JobRepository.publish_staging": 12140,
+              "service.enqueue": 181881,
+              "OfficeRepository.attach_job": 1944,
+              "service.launch": 227798,
+              "service.state": 8882,
+              "service.create": 440004,
+              "upload.cleanup": 166
+            }
+          }
+        ],
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.536467,0.536467}|{1.522101,1.522101}|{2.058568,2.058568}"
+        ]
+      },
+      {
+        "start_ms": 1797772736412,
+        "success": 1,
+        "wall_ms": 2757,
+        "submit_ms": [
+          187,
+          187
+        ],
+        "ready_ms": [
+          2757,
+          2757
+        ],
+        "errors": {},
+        "uploads": [
+          {
+            "start_ms": 1797772736415,
+            "server_us": 182615,
+            "stage_us": {
+              "upload.stage_upload": 1034,
+              "upload.read_staged": 400,
+              "OfficeRepository.create": 1955,
+              "fsync.OfficeStore.write.original": 91937,
+              "OfficeStore.write.original": 92417,
+              "fsync.OfficeStore.write.metadata.json": 4944,
+              "OfficeStore.write.metadata.json": 5146,
+              "OfficeRepository.get": 2439,
+              "OfficeRepository.reserve": 2193,
+              "JobRepository.get": 2176,
+              "JobRepository.create_staging": 3018,
+              "fsync.ArtifactStore.write.input": 49663,
+              "ArtifactStore.write.input": 52214,
+              "fsync.ArtifactStore.write.name": 1539,
+              "ArtifactStore.write.name": 1672,
+              "fsync.ArtifactStore.write.kind": 1562,
+              "ArtifactStore.write.kind": 1656,
+              "fsync.ArtifactStore.write.keys": 3622,
+              "ArtifactStore.write.keys": 3711,
+              "JobRepository.publish_staging": 2133,
+              "service.enqueue": 65076,
+              "OfficeRepository.attach_job": 670,
+              "service.launch": 69303,
+              "service.state": 2613,
+              "service.create": 171801,
+              "upload.cleanup": 88
+            }
+          }
+        ],
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.119495,0.119495}|{1.845496,1.845496}|{1.964991,1.964991}"
+        ]
+      },
+      {
+        "start_ms": 1797772739196,
+        "success": 1,
+        "wall_ms": 7912,
+        "submit_ms": [
+          2429,
+          2429
+        ],
+        "ready_ms": [
+          7912,
+          7912
+        ],
+        "errors": {},
+        "uploads": [
+          {
+            "start_ms": 1797772739207,
+            "server_us": 2414477,
+            "stage_us": {
+              "upload.stage_upload": 4749,
+              "upload.read_staged": 656,
+              "OfficeRepository.create": 4384,
+              "fsync.OfficeStore.write.original": 141672,
+              "OfficeStore.write.original": 142955,
+              "fsync.OfficeStore.write.metadata.json": 4933,
+              "OfficeStore.write.metadata.json": 5365,
+              "OfficeRepository.get": 16157,
+              "OfficeRepository.reserve": 2438,
+              "JobRepository.get": 5709,
+              "JobRepository.create_staging": 5468,
+              "fsync.ArtifactStore.write.input": 146810,
+              "ArtifactStore.write.input": 148379,
+              "fsync.ArtifactStore.write.name": 105171,
+              "ArtifactStore.write.name": 105738,
+              "fsync.ArtifactStore.write.kind": 7575,
+              "ArtifactStore.write.kind": 7974,
+              "fsync.ArtifactStore.write.keys": 606222,
+              "ArtifactStore.write.keys": 606752,
+              "JobRepository.publish_staging": 6007,
+              "service.enqueue": 881108,
+              "OfficeRepository.attach_job": 1285208,
+              "service.launch": 2171207,
+              "service.state": 18988,
+              "service.create": 2343799,
+              "upload.cleanup": 27664
+            }
+          }
+        ],
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.926999,0.926999}|{5.271206,5.271206}|{6.198205,6.198205}"
+        ]
+      },
+      {
+        "start_ms": 1797772747241,
+        "success": 1,
+        "wall_ms": 7074,
+        "submit_ms": [
+          759,
+          759
+        ],
+        "ready_ms": [
+          7073,
+          7073
+        ],
+        "errors": {},
+        "uploads": [
+          {
+            "start_ms": 1797772747248,
+            "server_us": 751899,
+            "stage_us": {
+              "upload.stage_upload": 1176,
+              "upload.read_staged": 316,
+              "OfficeRepository.create": 226825,
+              "fsync.OfficeStore.write.original": 271110,
+              "OfficeStore.write.original": 271775,
+              "fsync.OfficeStore.write.metadata.json": 126151,
+              "OfficeStore.write.metadata.json": 126413,
+              "OfficeRepository.get": 4923,
+              "OfficeRepository.reserve": 5727,
+              "JobRepository.get": 9817,
+              "JobRepository.create_staging": 56640,
+              "fsync.ArtifactStore.write.input": 7608,
+              "ArtifactStore.write.input": 8829,
+              "fsync.ArtifactStore.write.name": 4310,
+              "ArtifactStore.write.name": 4754,
+              "fsync.ArtifactStore.write.kind": 6096,
+              "ArtifactStore.write.kind": 6541,
+              "fsync.ArtifactStore.write.keys": 3869,
+              "ArtifactStore.write.keys": 4431,
+              "JobRepository.publish_staging": 10721,
+              "service.enqueue": 92929,
+              "OfficeRepository.attach_job": 2711,
+              "service.launch": 104319,
+              "service.state": 7411,
+              "service.create": 737190,
+              "upload.cleanup": 194
+            }
+          }
+        ],
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.319536,0.319536}|{3.381193,3.381193}|{3.700729,3.700729}"
+        ]
+      }
+    ]
+  }
+}

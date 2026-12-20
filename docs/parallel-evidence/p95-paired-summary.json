@@ -1,0 +1,499 @@
+{
+  "scope": "Local isolated paired diagnostics; ten independent warm single reviews, five full ZIP and five bursts of ten DOCX per version. One process-cold DOCX and one warmup excluded. Windows chronological N1 then N2. All app and worker timings are numeric aggregates. Review p95 nearest rank across successful requests; throughput denominator sum of client-window walls.",
+  "variants": {
+    "n1": {
+      "app": "a3ce958f6f1a1440bcd2820e10936c271490d4762d8c9bcb906592a0a58c9562",
+      "instrumented": "ee945a440c4e7b04bb21b72c151ffd47908694c7d8f26e73f06755e4791a916d",
+      "summary": {
+        "cold": {
+          "repetitions": 1,
+          "sessions": 1,
+          "ok": 1,
+          "errors": {},
+          "wall_ms": [
+            3427
+          ],
+          "submit_ms": [
+            228,
+            228
+          ],
+          "ready_ms": [
+            3425,
+            3425
+          ],
+          "total_ms": [
+            3425,
+            3425
+          ],
+          "docs_min": 17.508024511234314
+        },
+        "warmup": {
+          "repetitions": 1,
+          "sessions": 1,
+          "ok": 1,
+          "errors": {},
+          "wall_ms": [
+            1732
+          ],
+          "submit_ms": [
+            149,
+            149
+          ],
+          "ready_ms": [
+            1731,
+            1731
+          ],
+          "total_ms": [
+            1731,
+            1731
+          ],
+          "docs_min": 34.64203233256351
+        },
+        "single": {
+          "repetitions": 10,
+          "sessions": 1,
+          "ok": 10,
+          "errors": {},
+          "wall_ms": [
+            2109,
+            1912,
+            1967,
+            1621,
+            1694,
+            1986,
+            1653,
+            1630,
+            1946,
+            1690
+          ],
+          "submit_ms": [
+            55,
+            249
+          ],
+          "ready_ms": [
+            1694,
+            2108
+          ],
+          "total_ms": [
+            1694,
+            2108
+          ],
+          "docs_min": 32.95254833040422
+        },
+        "zip": {
+          "repetitions": 5,
+          "sessions": 1,
+          "ok": 5,
+          "errors": {},
+          "wall_ms": [
+            19964,
+            12696,
+            13524,
+            12407,
+            12190
+          ],
+          "submit_ms": [
+            48,
+            151
+          ],
+          "ready_ms": [
+            7187,
+            8001
+          ],
+          "total_ms": [
+            12696,
+            19964
+          ],
+          "docs_min": 12.715276698549046
+        },
+        "burst": {
+          "repetitions": 5,
+          "sessions": 10,
+          "ok": 50,
+          "errors": {},
+          "wall_ms": [
+            16840,
+            19362,
+            17871,
+            18209,
+            19568
+          ],
+          "submit_ms": [
+            1064,
+            1498
+          ],
+          "ready_ms": [
+            10166,
+            18205
+          ],
+          "total_ms": [
+            10166,
+            18205
+          ],
+          "docs_min": 32.6619488296135
+        }
+      },
+      "inode": {
+        "review_count": 10,
+        "verified_original_job_input_hardlinks": 0
+      },
+      "cgroup": {
+        "oom": 0,
+        "max_swap_mib": 0,
+        "max_vm_iowait_pct": 6.03
+      },
+      "worst_single": {
+        "start_ms": 1797773258447,
+        "success": 1,
+        "wall_ms": 2109,
+        "submit_ms": [
+          249,
+          249
+        ],
+        "ready_ms": [
+          2108,
+          2108
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.378875,0.378875}|{1.365945,1.365945}|{1.74482,1.74482}"
+        ],
+        "routes": {
+          "state": {
+            "n": 8,
+            "server_p50_p95_ms": [
+              4.953,
+              12.656
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773260540,
+              "server_us": 12656,
+              "stage_us": {
+                "OfficeRepository.get": 3518,
+                "flock": 10,
+                "service.reconcile": 3818,
+                "service.state": 4514
+              }
+            }
+          },
+          "submit": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              244.866,
+              244.866
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773258450,
+              "server_us": 244866,
+              "stage_us": {
+                "flock": 27,
+                "upload.stage_upload": 1090,
+                "upload.read_staged": 316,
+                "OfficeRepository.create": 1445,
+                "fsync.OfficeStore.write.original": 48459,
+                "OfficeStore.write.original": 49220,
+                "fsync.OfficeStore.write.metadata.json": 2140,
+                "OfficeStore.write.metadata.json": 2697,
+                "OfficeRepository.get": 6208,
+                "OfficeRepository.reserve": 3946,
+                "JobRepository.get": 2775,
+                "JobRepository.create_staging": 5317,
+                "fsync.ArtifactStore.write.input": 141222,
+                "ArtifactStore.write.input": 143829,
+                "fsync.ArtifactStore.write.name": 3256,
+                "ArtifactStore.write.name": 3618,
+                "fsync.ArtifactStore.write.kind": 2753,
+                "ArtifactStore.write.kind": 2912,
+                "fsync.ArtifactStore.write.keys": 3991,
+                "ArtifactStore.write.keys": 4113,
+                "JobRepository.publish_staging": 2763,
+                "service.enqueue": 163671,
+                "OfficeRepository.attach_job": 724,
+                "service.launch": 175040,
+                "service.reconcile": 2416,
+                "service.state": 3062,
+                "service.create": 231911,
+                "upload.cleanup": 127
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              15.304,
+              15.304
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773260317,
+              "server_us": 15304,
+              "stage_us": {
+                "JobRepository.get": 1214,
+                "OfficeRepository.get": 1541,
+                "flock": 4,
+                "fsync.OfficeStore.write.source.docx": 4481,
+                "OfficeStore.write.source.docx": 4661,
+                "fsync.OfficeStore.write.review.json": 2240,
+                "OfficeStore.write.review.json": 2349,
+                "fsync.OfficeStore.write.decisions": 3869,
+                "OfficeStore.write.decisions": 3993,
+                "service.reconcile": 14549
+              }
+            }
+          }
+        }
+      }
+    },
+    "n2": {
+      "app": "ee24495f5d8d1d4b15bbd1b742bede73f17d6e1cd4d49c650ad5b7a403be2e77",
+      "instrumented": "b2c28f0577f3e1b2816dd69c68517aa25d8ccc3b7f62d16f3e8d1f82b28160aa",
+      "summary": {
+        "cold": {
+          "repetitions": 1,
+          "sessions": 1,
+          "ok": 1,
+          "errors": {},
+          "wall_ms": [
+            11684
+          ],
+          "submit_ms": [
+            9554,
+            9554
+          ],
+          "ready_ms": [
+            11682,
+            11682
+          ],
+          "total_ms": [
+            11682,
+            11682
+          ],
+          "docs_min": 5.1352276617596715
+        },
+        "warmup": {
+          "repetitions": 1,
+          "sessions": 1,
+          "ok": 1,
+          "errors": {},
+          "wall_ms": [
+            1719
+          ],
+          "submit_ms": [
+            140,
+            140
+          ],
+          "ready_ms": [
+            1718,
+            1718
+          ],
+          "total_ms": [
+            1718,
+            1718
+          ],
+          "docs_min": 34.904013961605585
+        },
+        "single": {
+          "repetitions": 10,
+          "sessions": 1,
+          "ok": 10,
+          "errors": {},
+          "wall_ms": [
+            1971,
+            1700,
+            2053,
+            2145,
+            2015,
+            2286,
+            2147,
+            1948,
+            1664,
+            1623
+          ],
+          "submit_ms": [
+            127,
+            300
+          ],
+          "ready_ms": [
+            1971,
+            2286
+          ],
+          "total_ms": [
+            1971,
+            2286
+          ],
+          "docs_min": 30.687397708674304
+        },
+        "zip": {
+          "repetitions": 5,
+          "sessions": 1,
+          "ok": 5,
+          "errors": {},
+          "wall_ms": [
+            28858,
+            11630,
+            10274,
+            10633,
+            10944
+          ],
+          "submit_ms": [
+            134,
+            273
+          ],
+          "ready_ms": [
+            6622,
+            24571
+          ],
+          "total_ms": [
+            10944,
+            28857
+          ],
+          "docs_min": 12.441421639779373
+        },
+        "burst": {
+          "repetitions": 5,
+          "sessions": 10,
+          "ok": 50,
+          "errors": {},
+          "wall_ms": [
+            10591,
+            12286,
+            12596,
+            9788,
+            12043
+          ],
+          "submit_ms": [
+            781,
+            989
+          ],
+          "ready_ms": [
+            6491,
+            12283
+          ],
+          "total_ms": [
+            6491,
+            12283
+          ],
+          "docs_min": 52.35236632695798
+        }
+      },
+      "inode": {
+        "review_count": 10,
+        "verified_original_job_input_hardlinks": 10
+      },
+      "cgroup": {
+        "oom": 0,
+        "max_swap_mib": 0,
+        "max_vm_iowait_pct": 26.54
+      },
+      "worst_single": {
+        "start_ms": 1797773507709,
+        "success": 1,
+        "wall_ms": 2286,
+        "submit_ms": [
+          182,
+          182
+        ],
+        "ready_ms": [
+          2286,
+          2286
+        ],
+        "errors": {},
+        "job_aggregate": [
+          "enhanced|docx|office_review|1|{0.282076,0.282076}|{1.633596,1.633596}|{1.915672,1.915672}"
+        ],
+        "routes": {
+          "state": {
+            "n": 9,
+            "server_p50_p95_ms": [
+              5.12,
+              6.291
+            ],
+            "worst": {
+              "route": "state",
+              "start_ms": 1797773508941,
+              "server_us": 6291,
+              "stage_us": {
+                "OfficeRepository.get": 1657,
+                "flock": 3,
+                "JobRepository.get": 1026,
+                "service.reconcile": 2295,
+                "service.state": 2879
+              }
+            }
+          },
+          "submit": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              176.438,
+              176.438
+            ],
+            "worst": {
+              "route": "submit",
+              "start_ms": 1797773507713,
+              "server_us": 176438,
+              "stage_us": {
+                "flock": 20,
+                "upload.stage_upload": 812,
+                "upload.read_staged": 412,
+                "OfficeRepository.create": 1005,
+                "fsync.OfficeStore.write.original": 134424,
+                "OfficeStore.write.original": 135026,
+                "fsync.OfficeStore.write.metadata.json": 4676,
+                "OfficeStore.write.metadata.json": 4972,
+                "OfficeRepository.get": 2801,
+                "OfficeRepository.reserve": 1605,
+                "JobRepository.get": 2367,
+                "JobRepository.create_staging": 2980,
+                "fsync.job_input_link": 2759,
+                "job_input_link": 3362,
+                "fsync.ArtifactStore.write.name": 2851,
+                "ArtifactStore.write.name": 3007,
+                "fsync.ArtifactStore.write.kind": 2725,
+                "ArtifactStore.write.kind": 2855,
+                "fsync.ArtifactStore.write.keys": 2437,
+                "ArtifactStore.write.keys": 2545,
+                "JobRepository.publish_staging": 2124,
+                "service.enqueue": 17648,
+                "OfficeRepository.attach_job": 685,
+                "service.launch": 21582,
+                "service.reconcile": 2074,
+                "service.state": 2710,
+                "service.create": 165665,
+                "upload.cleanup": 97
+              }
+            }
+          },
+          "worker_completed": {
+            "n": 1,
+            "server_p50_p95_ms": [
+              62.435,
+              62.435
+            ],
+            "worst": {
+              "route": "worker_completed",
+              "start_ms": 1797773509784,
+              "server_us": 62435,
+              "stage_us": {
+                "JobRepository.get": 1277,
+                "OfficeRepository.get": 1776,
+                "flock": 2,
+                "fsync.OfficeStore.write.source.docx": 4162,
+                "OfficeStore.write.source.docx": 4325,
+                "fsync.OfficeStore.write.review.json": 4794,
+                "OfficeStore.write.review.json": 4930,
+                "fsync.OfficeStore.write.decisions": 47537,
+                "OfficeStore.write.decisions": 48144,
+                "service.reconcile": 61572
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "single_ready_p95_change_pct": 8.44,
+  "zip_wall_median_reduction_pct": 13.8,
+  "burst10_throughput_ratio": 1.6028549490436967
+}

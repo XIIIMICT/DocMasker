@@ -8,6 +8,7 @@ import json
 import time
 import uuid
 import zipfile
+from collections.abc import Generator
 from datetime import timedelta
 from typing import TYPE_CHECKING
 
@@ -225,24 +226,30 @@ def start(identifier: str, selected: list[str]) -> dict:
     return state(identifier)
 
 
+@contextlib.contextmanager
+def _export_budget(identifier: str) -> Generator[None]:
+    # Serialize parent revocation against assembly. Each child download also
+    # verifies its current revision, ownership and expiry under its own lock.
+    with service.archive_budget(), office_store().lock(identifier):
+        get(identifier, service.actor())
+        yield
+
+
 def export(identifier: str) -> bytes:
     enabled()
     batch = state(identifier)
     buffer = io.BytesIO()
-    count = 0
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
-        for entry in batch["entries"]:
+    confirmed = [entry for entry in batch["entries"] if entry["document_id"] and entry["state"] == "confirmed"]
+    if not confirmed:
+        raise OfficeConflictError
+    with _export_budget(identifier), zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        for count, entry in enumerate(confirmed, 1):
             child = entry["document_id"]
-            if not child or entry["state"] != "confirmed":
-                continue
             value, _mime, _name = service.artifact(child, "result")
-            count += 1
             extension = "xlsx" if entry["kind"] in {"xlsx", "xlsm"} else "docx"
             info = zipfile.ZipInfo(f"document-{count:03d}.{extension}", (1980, 1, 1, 0, 0, 0))
             info.compress_type = zipfile.ZIP_DEFLATED
             archive.writestr(info, value)
-    if count == 0:
-        raise OfficeConflictError
     return buffer.getvalue()
 
 
@@ -257,7 +264,7 @@ def export_package(identifier: str, selected: list[str]) -> bytes:
         raise OfficeConflictError
     total = 0
     buffer = io.BytesIO()
-    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as output:
+    with _export_budget(identifier), zipfile.ZipFile(buffer, "w", zipfile.ZIP_STORED) as output:
         for child in selected:
             entry = entries[child]
             value, _, _ = service.artifact(child, "archive")

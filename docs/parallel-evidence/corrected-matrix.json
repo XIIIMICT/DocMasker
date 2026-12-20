@@ -1,0 +1,84 @@
+{
+  "api_worker_runtime_sha256": "45248548c5ad3d2cee8e59ae56dacced1069502027d39be7adcdbf0c6f65cc6c",
+  "purpose": "Corrected archive admission. Targeted all affected ZIP rows and all strict formats. The other 12 basic/enhanced non-ZIP rows ran on the prior snapshots.",
+  "rows": [
+    {
+      "profile": "basic",
+      "kind": "zip",
+      "status": "pass",
+      "ms": 24877
+    },
+    {
+      "profile": "enhanced",
+      "kind": "zip",
+      "status": "pass",
+      "ms": 26545
+    },
+    {
+      "profile": "strict",
+      "kind": "txt",
+      "status": "fail",
+      "ms": 11716,
+      "reason": "POST /api/office/protected-text-unmask: 503 profile_unavailable"
+    },
+    {
+      "profile": "strict",
+      "kind": "docx",
+      "status": "fail",
+      "ms": 33588,
+      "reason": "Unexpected stage failed native_unavailable"
+    },
+    {
+      "profile": "strict",
+      "kind": "xlsx",
+      "status": "fail",
+      "ms": 32158,
+      "reason": "Unexpected stage failed native_unavailable"
+    },
+    {
+      "profile": "strict",
+      "kind": "xlsm",
+      "status": "pass",
+      "ms": 32651,
+      "matches": 3,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "strict",
+      "kind": "rtf",
+      "status": "pass",
+      "ms": 36567,
+      "matches": 1,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "strict",
+      "kind": "pdf",
+      "status": "pass",
+      "ms": 42936,
+      "candidates": 2,
+      "canonicalPages": 1,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "strict",
+      "kind": "zip",
+      "status": "fail",
+      "ms": 93652,
+      "reason": "Unexpected stage error native_unavailable"
+    }
+  ],
+  "checked_pdf_pixels": [
+    {
+      "profile": "strict",
+      "pixel_exact_pages": 1,
+      "mask_black": true,
+      "text_layer_absent": true
+    }
+  ],
+  "operator_queue_browser": {
+    "basic": "passed",
+    "enhanced": "passed",
+    "strict": "missing_first_pdf_row_after_5000ms"
+  }
+}

@@ -1,0 +1,39 @@
+# Optional extension to compose.parallel.yaml. Shared total/native limits remain two.
+x-basic-budget: &basic-budget
+  BASIC_RUNNER_SOCKET_2: /office-basic-2/runner.sock
+  PARALLEL_BASIC_PROFILE_LIMIT: "2"
+  PARALLEL_SHARED_LIMIT: "2"
+  PARALLEL_CPU_MILLIS: "4000"
+services:
+  back:
+    environment: *basic-budget
+    volumes:
+      - basic-work-2:/office-basic-2
+  worker:
+    environment:
+      <<: *basic-budget
+      JOBS_CONCURRENCY: "2"
+    volumes:
+      - basic-work-2:/office-basic-2
+  worker-enhanced:
+    environment: *basic-budget
+    volumes:
+      - basic-work-2:/office-basic-2
+  office-basic-2:
+    profiles: [office]
+    image: kashtanka-office-runner:local
+    environment:
+      NATIVE_CAPACITY_REQUIRED: "1"
+    network_mode: none
+    user: "100:101"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 1536m
+    cpus: 2
+    restart: unless-stopped
+    volumes:
+      - basic-work-2:/office-work
+volumes:
+  basic-work-2:

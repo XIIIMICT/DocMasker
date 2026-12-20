@@ -16,7 +16,7 @@ from pathlib import Path
 from src.office.repository import OfficeMissingError, OfficeRepository
 
 _NAME = re.compile(
-    r"(?:original|metadata\.json|manifest\.json|plan\.json|error\.json|source\.docx|review\.json|decisions-[a-f0-9]{64}\.json|prepared-[a-f0-9]{64}\.(?:docx|yaml))\Z"
+    r"(?:original|metadata\.json|manifest\.json|plan\.json|error(?:-[a-f0-9-]{36}-[0-9]+)?\.json|source\.docx|review\.json|decisions-[a-f0-9]{64}\.json|prepared-[a-f0-9]{64}\.(?:docx|yaml))\Z"
 )
 
 

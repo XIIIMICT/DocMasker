@@ -179,3 +179,28 @@ not implicitly granted. Never place migration credentials in runtime images.
 Native Office source/config COPY steps must set the unprivileged 100:101 owner;
 source snapshots may contain mode-0600 files. Verify imports as the runtime user
 before native acceptance. API/PDF COPY ownership follows the same invariant.
+
+For synthetic concurrency measurements through the loopback profile stand, use
+`profile-ci/load.ts`. The workload definitions, success conditions and cgroup
+sampling boundaries are in `docs/PARALLEL_BENCHMARK.md`.
+
+The optional two-slot Office overlay and read-only aggregate queries are
+documented in `docs/PARALLEL_PROCESSING.md`. A deployment must preserve the
+same runner-root and shared spool volume identities across every participant.
+
+Use the marked, disposable fault-project generator and controller described in
+`docs/PARALLEL_BENCHMARK.md` for destructive worker and PostgreSQL scenarios.
+
+The optional host monitor `parallel_alert.py` polls the same aggregate SQL
+predicate as the metrics query. Keep operator events fixed and free of DB
+diagnostics. Offline transition checks live in `test_parallel_alert.py`.
+
+With parallel admission, the existing host one-use launchers invoke
+`strict-standby.py`. Each strict family has one listening and one waiting fresh
+generation, each with one pre-created stopped replacement. Keep the Docker CLI on the trusted host. Drain before changing
+images or config. Handoff, crash adoption and memory accounting are specified
+in `docs/PARALLEL_PROCESSING.md`.
+
+The optional compose.parallel.basic.yaml adds a distinct basic Office root and
+socket. Its actual CPU cap must match the first basic runner's site configuration.
+The deployment and rollback contract is in docs/PARALLEL_PROCESSING.md.

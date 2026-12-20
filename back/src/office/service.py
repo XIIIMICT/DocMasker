@@ -7,6 +7,7 @@ import io
 import json
 import time
 import zipfile
+from collections.abc import Generator
 
 from src.auth.context import owner_id
 from src.config import get_settings
@@ -16,7 +17,7 @@ from src.jobs.repository import JobNotFoundError
 from src.jobs.routing import enqueue
 from src.office.dependencies import office_repository, office_store
 from src.office.repository import OfficeConflictError, OfficeMissingError
-from src.office.storage import digest
+from src.office.storage import OfficeStore, digest
 from src.office.version import engine_version
 from src.processing_profiles import Profile, bind, load
 
@@ -84,7 +85,7 @@ def create(
             ),
         )
         if start:
-            launch(identifier, 1, "review")
+            launch(identifier, 1, "review", fresh_original=source)
         return state(identifier)
     except Exception:
         repo.delete(identifier, owner)
@@ -92,7 +93,14 @@ def create(
         raise
 
 
-def launch(identifier: str, revision: int, operation: str, *, allow_no_matches: bool = False) -> dict:
+def launch(
+    identifier: str,
+    revision: int,
+    operation: str,
+    *,
+    allow_no_matches: bool = False,
+    fresh_original: bytes | None = None,
+) -> dict:
     enabled()
     owner, repo, files = actor(), office_repository(), office_store()
     repo.get(identifier, owner)
@@ -101,6 +109,7 @@ def launch(identifier: str, revision: int, operation: str, *, allow_no_matches: 
         snapshot = metadata.get("processing_policy")
         policy = load(snapshot) if snapshot is not None else None
         row = repo.reserve(identifier, owner, revision, operation)
+        files.path(identifier, "error.json").unlink(missing_ok=True)
         operation = row["operation"]
         token = str(row["operation_token"])
         options = {
@@ -113,7 +122,10 @@ def launch(identifier: str, revision: int, operation: str, *, allow_no_matches: 
         try:
             accepted = enqueue(
                 "office_review" if operation == "review" else "office_confirm",
-                input_bytes=files.read(identifier, "original" if operation == "review" else "source.docx"),
+                input_bytes=fresh_original
+                if fresh_original is not None
+                else files.read(identifier, "original" if operation == "review" else "source.docx"),
+                immutable_office_original=files.path(identifier, "original") if fresh_original is not None else None,
                 keys_bytes=encoded(options),
                 policy=policy,
             )
@@ -219,8 +231,6 @@ def state(identifier: str, *, include_review: bool = True) -> dict:
         "decisions": [],
         "locations": [],
     }
-    if include_review and row["state"] == "error" and files.path(identifier, "error.json").is_file():
-        payload["locations"] = json.loads(files.read(identifier, "error.json", 4096)).get("locations", [])
     if include_review and row["normalized_sha256"]:
         payload["review"] = json.loads(files.read(identifier, "review.json"))
         payload["decisions"] = json.loads(files.read(identifier, f"decisions-{row['decisions_sha256']}.json"))
@@ -232,6 +242,12 @@ def state(identifier: str, *, include_review: bool = True) -> dict:
                 return payload
             if job.owner_id != owner:
                 raise OfficeMissingError
+            if include_review and row["state"] == "error" and job.status == "failed":
+                name = f"error-{job.id}-{job.attempt}.json"
+                if not files.path(identifier, name).is_file():
+                    name = "error.json"  # Retained diagnostics from earlier releases.
+                if files.path(identifier, name).is_file():
+                    payload["locations"] = json.loads(files.read(identifier, name, 4096)).get("locations", [])
             payload["processing"] = {
                 "operation": "confirm" if row["confirm_job_id"] else "review",
                 "phase": job.phase,
@@ -277,6 +293,14 @@ def edit(identifier: str, revision: int, decisions: list[dict]) -> dict:
     return state(identifier)
 
 
+@contextlib.contextmanager
+def archive_budget() -> Generator[None]:
+    from src.jobs.capacity import native_operation  # noqa: PLC0415
+
+    with native_operation(get_settings(), "generic", "basic", format_group="zip"):
+        yield
+
+
 def artifact(identifier: str, kind: str) -> tuple[bytes, str, str]:
     enabled()
     owner, files, repo = actor(), office_store(), office_repository()
@@ -288,15 +312,10 @@ def artifact(identifier: str, kind: str) -> tuple[bytes, str, str]:
             return files.read(identifier, "source.docx"), "application/octet-stream", f"source.{extension}"
         row = repo.download(identifier, owner, engine=engine_version())
         if kind == "archive":
-            result = files.read(identifier, f"prepared-{row['result_sha256']}.docx")
-            if digest(result) != row["result_sha256"]:
-                raise OfficeConflictError
-            extension = "xlsx" if row["kind"] in {"xlsx", "xlsm"} else "docx"
-            output = io.BytesIO()
-            with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
-                archive.writestr(f"document.{extension}", result)
-                archive.writestr("keys.yaml", files.read(identifier, f"prepared-{row['result_sha256']}.yaml"))
-            return output.getvalue(), "application/zip", "document-and-keys.zip"
+            with archive_budget():
+                # The retention deadline can pass while obtaining admission.
+                row = repo.download(identifier, owner, engine=engine_version())
+                return _archive(identifier, files, row)
         if kind not in {"result", "keys"}:
             raise OfficeMissingError
         suffix = "docx" if kind == "result" else "yaml"
@@ -305,6 +324,18 @@ def artifact(identifier: str, kind: str) -> tuple[bytes, str, str]:
             raise OfficeConflictError
         extension = "xlsx" if kind == "result" and row["kind"] in {"xlsx", "xlsm"} else suffix
         return value, "application/octet-stream", f"{'document' if kind == 'result' else 'keys'}.{extension}"
+
+
+def _archive(identifier: str, files: OfficeStore, row: dict) -> tuple[bytes, str, str]:
+    result = files.read(identifier, f"prepared-{row['result_sha256']}.docx")
+    if digest(result) != row["result_sha256"]:
+        raise OfficeConflictError
+    extension = "xlsx" if row["kind"] in {"xlsx", "xlsm"} else "docx"
+    output = io.BytesIO()
+    with zipfile.ZipFile(output, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr(f"document.{extension}", result)
+        archive.writestr("keys.yaml", files.read(identifier, f"prepared-{row['result_sha256']}.yaml"))
+    return output.getvalue(), "application/zip", "document-and-keys.zip"
 
 
 def delete(identifier: str) -> dict:

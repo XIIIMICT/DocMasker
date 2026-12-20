@@ -112,8 +112,8 @@ def _enqueue(
         if keys_bytes is not None:
             store.write(staged.id, "keys", keys_bytes)
     except Exception:
-        repo.abort_staging(staged.id, "staging_failed")
-        store.delete(staged.id)
+        if repo.abort_staging(staged.id, "staging_failed"):
+            store.delete(staged.id)
         raise
     try:
         repo.publish_staging(
@@ -124,8 +124,8 @@ def _enqueue(
             **({"expires_by": expires_by} if expires_by is not None else {}),
         )
     except Exception:
-        repo.abort_staging(staged.id, "staging_failed")
-        store.delete(staged.id)
+        if repo.abort_staging(staged.id, "staging_failed"):
+            store.delete(staged.id)
         raise
     return accepted(staged.id)
 
@@ -137,6 +137,7 @@ def enqueue(
     keys_bytes: bytes | None = None,
     filename: str = "",
     policy: ProcessingPolicy | None = None,
+    immutable_office_original: Path | None = None,
 ) -> JobAccepted:
     """Enqueue an in-memory (small text / sync-overflow) operation."""
     from .cache import fingerprint_for
@@ -147,12 +148,22 @@ def enqueue(
         keys_bytes=keys_bytes,
         filename=filename,
     )
+    if immutable_office_original is not None and kind != "office_review":
+        msg = "Only an initial Office review may reference an immutable original."
+        raise ValueError(msg)
+
+    def write_input(store: ArtifactStore, job_id: str) -> None:
+        if immutable_office_original is None:
+            store.write(job_id, "input", input_bytes)
+        else:
+            store.write_office_input(job_id, immutable_office_original, input_bytes, key_material.input_hash)
+
     return _enqueue(
         kind,
         fingerprint=key_material,
         keys_bytes=keys_bytes,
         filename=filename,
-        write_input=lambda store, job_id: store.write(job_id, "input", input_bytes),
+        write_input=write_input,
         policy=policy,
     )
 

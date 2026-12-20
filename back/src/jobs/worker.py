@@ -29,7 +29,7 @@ from src.pdf_ocr.limits import MAX_JOB_SECONDS
 from src.private_workspace import cleanup_workspaces
 from src.uploads import cleanup_expired_uploads
 
-from . import dependencies
+from . import capacity, dependencies
 from .cache import CacheArtifactStore
 from .dependencies import artifact_store, job_repository
 from .models import Claim, Job, JobPhase
@@ -186,6 +186,17 @@ class Worker:
         return report
 
     def run_one(self, job_id: str, claim: Claim) -> None:
+        guard = claim.guard
+        if guard is None:
+            self._run_claim(job_id, claim)
+            return
+        try:
+            with guard.activate():
+                self._run_claim(job_id, claim)
+        finally:
+            capacity.release(self._repo, self._settings, guard)
+
+    def _run_claim(self, job_id: str, claim: Claim) -> None:
         """Execute one claimed job end-to-end (runs inside a worker thread)."""
         heartbeat = Heartbeat(self._repo, job_id, claim, self._settings)
         heartbeat.start()
@@ -206,13 +217,7 @@ class Worker:
                 # A verified cache hit still goes through the fenced publish:
                 # no cancelled/stale worker can expose it.
                 self._checkpoint(job_id, claim, heartbeat)
-                self._store.write(job_id, "result", cached)
-                self._repo.succeed(
-                    job_id,
-                    "result",
-                    ttl_seconds=self._settings.jobs_ttl_seconds,
-                    claim=claim,
-                )
+                self._publish(job_id, claim, cached)
                 return
             entries = execute(
                 self._store,
@@ -223,16 +228,7 @@ class Worker:
             )
             self._checkpoint(job_id, claim, heartbeat)
             result = _zip_entries(entries)
-            # Immutable result: publish the artifact, then attach its reference
-            # in a fenced DB transaction. A stale worker never exposes output.
-            self._store.write(job_id, "result", result)
-            self._repo.succeed(
-                job_id,
-                "result",
-                ttl_seconds=self._settings.jobs_ttl_seconds,
-                claim=claim,
-                **deadline,
-            )
+            self._publish(job_id, claim, result, **deadline)
             if job.kind in {"office_review", "office_confirm", "office_batch"}:
                 try:
                     from src.office.service import completed
@@ -245,16 +241,27 @@ class Worker:
             if cache_key:
                 cache.put(cache_key, result)
         except CancelledError, LeaseLostError:
-            LOGGER.info("job %s: cancelled or lease lost, discarding result", job_id)
-            self._repo.acknowledge_cancel(job_id, claim)
-            self._store.delete(job_id)
+            LOGGER.info("discarded result after cancellation or lease loss")
+            if self._repo.acknowledge_cancel(job_id, claim):
+                self._store.delete(job_id)
         except JobExecutionError as error:
             self._fail(job_id, claim, classify(error))
         except Exception:  # noqa: BLE001 - never leak exception text / PII to logs
-            LOGGER.warning("job %s failed (error_code=internal_error)", job_id)
+            LOGGER.warning("job failed (error_code=internal_error)")
             self._fail(job_id, claim, ErrorClass("internal_error", retryable=True))
         finally:
             heartbeat.stop()
+
+    def _publish(self, job_id: str, claim: Claim, result: bytes, *, expires_by: float | None = None) -> None:
+        with self._store.prepare_result(job_id, result) as promote:
+            self._repo.succeed(
+                job_id,
+                "result",
+                ttl_seconds=self._settings.jobs_ttl_seconds,
+                claim=claim,
+                expires_by=expires_by,
+                publish=promote,
+            )
 
     def _fail(self, job_id: str, claim: Claim, error: ErrorClass) -> None:
         attempt = self._repo.get(job_id).attempt
@@ -325,12 +332,19 @@ class Worker:
             len(warmups),
             round((time.perf_counter() - warm_started) * 1000),
         )
-        LOGGER.info("worker %s started (concurrency=%d)", self._worker_id[:8], self._settings.jobs_concurrency)
+        LOGGER.info("worker started (concurrency=%d)", self._settings.jobs_concurrency)
         next_sweep = time.monotonic() + min(self._settings.jobs_ttl_seconds, 60.0)
         while not self._stop.is_set():
             if time.monotonic() >= next_sweep:
                 self._sweep_safe()
                 next_sweep = time.monotonic() + min(self._settings.jobs_ttl_seconds, 60.0)
+            if self._settings.parallel_processing_enabled:
+                with self._futures_lock:
+                    self._futures = {f for f in self._futures if not f.done()}
+                    full = len(self._futures) >= self._settings.jobs_concurrency
+                if full:
+                    self._stop.wait(self._settings.jobs_poll_seconds)
+                    continue
             claimed = self._claim_safe()
             if claimed is None:
                 # Also the backoff after a DB outage: no tight hot loop, and a
@@ -339,7 +353,12 @@ class Worker:
                 self._stop.wait(self._settings.jobs_poll_seconds)
                 continue
             job, claim = claimed
-            future = self._pool.submit(self.run_one, job.id, claim)
+            try:
+                future = self._pool.submit(self.run_one, job.id, claim)
+            except BaseException:
+                if claim.guard is not None:
+                    capacity.release(self._repo, self._settings, claim.guard)
+                raise
             with self._futures_lock:
                 self._futures = {f for f in self._futures if not f.done()}
                 self._futures.add(future)

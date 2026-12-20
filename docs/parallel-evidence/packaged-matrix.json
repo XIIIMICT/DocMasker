@@ -1,0 +1,193 @@
+{
+  "tested_source_manifest_sha256": "8783e2afa1214ce2ad65d7d9657135fa244c45fd79c8851a5d9675db6a6a438e",
+  "tested_images": {
+    "api": "sha256:7cc6bfc97ff440d6003f6c4c554c6e431ba7f6bcacc3f90b8dff0aec080a4949",
+    "pdf": "sha256:f8d7b78cc1be80d9ae89392a766cd8bac50a6b3d207b642107f1980bf57311f6",
+    "office": "sha256:2859b48d8d89f02358128e6b905804aeda73906f2236ac6d39a092a9b38139ee"
+  },
+  "source_mount": "image layers",
+  "fixture_origin": "infra/profile-ci/fixtures.py",
+  "rows": [
+    {
+      "profile": "basic",
+      "kind": "txt",
+      "status": "pass",
+      "ms": 4296,
+      "matches": 2
+    },
+    {
+      "profile": "basic",
+      "kind": "docx",
+      "status": "pass",
+      "ms": 18423,
+      "matches": 2,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "basic",
+      "kind": "xlsx",
+      "status": "pass",
+      "ms": 8309,
+      "matches": 3,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "basic",
+      "kind": "xlsm",
+      "status": "pass",
+      "ms": 11430,
+      "matches": 3,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "basic",
+      "kind": "rtf",
+      "status": "pass",
+      "ms": 8192,
+      "matches": 1,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "basic",
+      "kind": "pdf",
+      "status": "pass",
+      "ms": 14924,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "basic",
+      "kind": "zip",
+      "status": "pass",
+      "ms": 24497,
+      "restoredFiles": 4,
+      "progressEvents": 20,
+      "partialResult": false
+    },
+    {
+      "profile": "enhanced",
+      "kind": "txt",
+      "status": "pass",
+      "ms": 4394,
+      "matches": 2
+    },
+    {
+      "profile": "enhanced",
+      "kind": "docx",
+      "status": "pass",
+      "ms": 6994,
+      "matches": 2,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "enhanced",
+      "kind": "xlsx",
+      "status": "pass",
+      "ms": 7375,
+      "matches": 3,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "enhanced",
+      "kind": "xlsm",
+      "status": "pass",
+      "ms": 6888,
+      "matches": 3,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "enhanced",
+      "kind": "rtf",
+      "status": "pass",
+      "ms": 13769,
+      "matches": 1,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "enhanced",
+      "kind": "pdf",
+      "status": "pass",
+      "ms": 12443,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "enhanced",
+      "kind": "zip",
+      "status": "pass",
+      "ms": 19224,
+      "restoredFiles": 4,
+      "progressEvents": 20,
+      "partialResult": false
+    },
+    {
+      "profile": "strict",
+      "kind": "txt",
+      "status": "fail",
+      "ms": 11619,
+      "reason": "POST /api/office/protected-text-unmask: 503 profile_unavailable"
+    },
+    {
+      "profile": "strict",
+      "kind": "docx",
+      "status": "pass",
+      "ms": 30745,
+      "matches": 2,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "strict",
+      "kind": "xlsx",
+      "status": "pass",
+      "ms": 40923,
+      "matches": 3,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "strict",
+      "kind": "xlsm",
+      "status": "fail",
+      "ms": 37155,
+      "reason": "Unexpected stage failed native_unavailable"
+    },
+    {
+      "profile": "strict",
+      "kind": "rtf",
+      "status": "pass",
+      "ms": 33390,
+      "matches": 1,
+      "otherSessionDenied": true
+    },
+    {
+      "profile": "strict",
+      "kind": "pdf",
+      "status": "fail",
+      "ms": 23161,
+      "reason": "Unexpected stage failed native_unavailable"
+    },
+    {
+      "profile": "strict",
+      "kind": "zip",
+      "status": "fail",
+      "ms": 56693,
+      "reason": "Unexpected stage error native_unavailable"
+    }
+  ],
+  "pdf_pixel_proof": [
+    {
+      "profile": "basic",
+      "pixel_exact_pages": 1,
+      "mask_black": true,
+      "text_layer_absent": true
+    },
+    {
+      "profile": "enhanced",
+      "pixel_exact_pages": 1,
+      "mask_black": true,
+      "text_layer_absent": true
+    }
+  ],
+  "browser_queue_smoke": {
+    "basic": "five-second check expired while pending PDF submission",
+    "enhanced": "second PDF expired unclaimed at its 120.4 s queue deadline",
+    "strict": "browser remained on login before strict queue submission"
+  }
+}

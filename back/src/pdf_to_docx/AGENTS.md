@@ -43,3 +43,8 @@ acceptance belongs there. Limits and response ordering live in docs/API.md.
 
 Keep finite whole-cell heading rules separate from advisory dictionary/split-word
 proposals. Their exact protected-range contract lives in `docs/OCR_TEXT_REVIEW.md`.
+
+Parallel operation retains physical capacity until the local PDF or spelling
+guardian or monitor has reaped its descendants. Preserve both control pipes and
+the filtered native environment.
+See `docs/PARALLEL_PROCESSING.md` for the host boundary.

@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, field_validator, model_validator
+from pydantic import Field, StrictInt, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -45,6 +45,22 @@ class Settings(BaseSettings):
     strict_pdf_socket: str | None = Field(default=None, validation_alias="STRICT_PDF_SOCKET")
     strict_runner_socket: str | None = Field(default=None, validation_alias="STRICT_RUNNER_SOCKET")
     enhanced_pdf_socket: str | None = Field(default=None, validation_alias="ENHANCED_PDF_SOCKET")
+    parallel_processing_enabled: bool = Field(default=False, validation_alias="PARALLEL_PROCESSING")
+    basic_runner_socket_2: str | None = Field(default=None, validation_alias="BASIC_RUNNER_SOCKET_2")
+    parallel_basic_profile_limit: int = Field(default=1, ge=1, le=2, validation_alias="PARALLEL_BASIC_PROFILE_LIMIT")
+    enhanced_runner_socket_2: str | None = Field(default=None, validation_alias="ENHANCED_RUNNER_SOCKET_2")
+    parallel_total_limit: int = Field(default=2, ge=1, le=2, validation_alias="PARALLEL_TOTAL_LIMIT")
+    parallel_shared_limit: int = Field(default=1, ge=1, le=2, validation_alias="PARALLEL_SHARED_LIMIT")
+    parallel_enhanced_lane_limit: int = Field(default=2, ge=1, le=2, validation_alias="PARALLEL_ENHANCED_LANE_LIMIT")
+    parallel_enhanced_profile_limit: int = Field(
+        default=2, ge=1, le=2, validation_alias="PARALLEL_ENHANCED_PROFILE_LIMIT"
+    )
+    parallel_native_limit: int = Field(default=2, ge=1, le=2, validation_alias="PARALLEL_NATIVE_LIMIT")
+    parallel_format_limits: dict[str, StrictInt] = Field(
+        default_factory=dict, validation_alias="PARALLEL_FORMAT_LIMITS"
+    )
+    parallel_cpu_millis: int = Field(default=3500, ge=1, validation_alias="PARALLEL_CPU_MILLIS")
+    parallel_memory_mb: int = Field(default=3072, ge=1, validation_alias="PARALLEL_MEMORY_MB")
     enhanced_runner_socket: str | None = Field(default=None, validation_alias="ENHANCED_RUNNER_SOCKET")
     basic_pdf_socket: str | None = Field(default=None, validation_alias="BASIC_PDF_SOCKET")
     office_runner_socket: str | None = Field(default=None, validation_alias="OFFICE_RUNNER_SOCKET")
@@ -195,7 +211,25 @@ class Settings(BaseSettings):
             for value in (self.office_runner_socket, self.strict_runner_socket, self.strict_pdf_socket)
             if value
         }
-        for value in (self.enhanced_runner_socket, self.enhanced_pdf_socket, self.basic_pdf_socket):
+        if self.parallel_processing_enabled and (self.parallel_memory_mb < 1536 or self.parallel_cpu_millis < 2000):
+            message = "Бюджет параллельной обработки должен вмещать одно задание строгого профиля."
+            raise ValueError(message)
+        if self.parallel_processing_enabled and not (self.enhanced_runner_socket and self.enhanced_runner_socket_2):
+            message = "Параллельная обработка требует двух отдельных обработчиков повышенного профиля."
+            raise ValueError(message)
+        if any(
+            name not in {"docx", "xlsx", "rtf", "xlsm", "txt", "pdf", "generic", "zip"} or not 1 <= limit <= 2
+            for name, limit in self.parallel_format_limits.items()
+        ):
+            message = "Недопустимый лимит формата."
+            raise ValueError(message)
+        for value in (
+            self.enhanced_runner_socket,
+            self.enhanced_pdf_socket,
+            self.basic_pdf_socket,
+            self.enhanced_runner_socket_2,
+            self.basic_runner_socket_2,
+        ):
             if value:
                 path = Path(value)
                 directory = path.parent.resolve()

@@ -1,0 +1,331 @@
+{
+  "runtime_sha256": "45248548c5ad3d2cee8e59ae56dacced1069502027d39be7adcdbf0c6f65cc6c",
+  "scope": "Five quiet full ZIPs, each with three child reviews. DB statement epoch rounded to nearest second, native samples at each aligned second. DB oldest queued age included. Native service and private PID namespace identifies each process. This sampled comparison has up to 0.5 s SQL rounding error.",
+  "observed": [
+    {
+      "repetition": 1,
+      "start_epoch_ms": 1797762797735,
+      "wall_ms": 19730,
+      "ticks": [
+        {
+          "epoch_s": 1797762803,
+          "queued_office_reviews": 1,
+          "running_office_reviews": 2,
+          "oldest_queued_s": 1.1,
+          "children": {
+            "enhanced-1": {
+              "epoch_ms": 1797762803003,
+              "service_init_vm_pid": 69961,
+              "child_namespace_pid": 45
+            },
+            "enhanced-2-1": {
+              "epoch_ms": 1797762803003,
+              "service_init_vm_pid": 68902,
+              "child_namespace_pid": 25
+            }
+          },
+          "queue_by_job_timestamps": [
+            "rtf"
+          ],
+          "executing_by_job_timestamps": [
+            "docx",
+            "xlsx"
+          ]
+        }
+      ],
+      "durable_review_intervals": [
+        {
+          "operation": "office_review",
+          "format": "docx",
+          "created_ms": 1797762799034,
+          "started_ms": 1797762799557,
+          "finished_ms": 1797762804632
+        },
+        {
+          "operation": "office_review",
+          "format": "xlsx",
+          "created_ms": 1797762799174,
+          "started_ms": 1797762802021,
+          "finished_ms": 1797762804634
+        },
+        {
+          "operation": "office_review",
+          "format": "rtf",
+          "created_ms": 1797762801716,
+          "started_ms": 1797762805240,
+          "finished_ms": 1797762808424
+        }
+      ]
+    },
+    {
+      "repetition": 2,
+      "start_epoch_ms": 1797762817485,
+      "wall_ms": 13698,
+      "ticks": [
+        {
+          "epoch_s": 1797762820,
+          "queued_office_reviews": 1,
+          "running_office_reviews": 2,
+          "oldest_queued_s": 1.1,
+          "children": {
+            "enhanced-1": {
+              "epoch_ms": 1797762820004,
+              "service_init_vm_pid": 69961,
+              "child_namespace_pid": 58
+            },
+            "enhanced-2-1": {
+              "epoch_ms": 1797762820005,
+              "service_init_vm_pid": 68902,
+              "child_namespace_pid": 27
+            }
+          },
+          "queue_by_job_timestamps": [
+            "rtf"
+          ],
+          "executing_by_job_timestamps": [
+            "docx",
+            "xlsx"
+          ]
+        }
+      ],
+      "durable_review_intervals": [
+        {
+          "operation": "office_review",
+          "format": "docx",
+          "created_ms": 1797762818488,
+          "started_ms": 1797762818858,
+          "finished_ms": 1797762820766
+        },
+        {
+          "operation": "office_review",
+          "format": "xlsx",
+          "created_ms": 1797762818639,
+          "started_ms": 1797762818864,
+          "finished_ms": 1797762820949
+        },
+        {
+          "operation": "office_review",
+          "format": "rtf",
+          "created_ms": 1797762818704,
+          "started_ms": 1797762821280,
+          "finished_ms": 1797762823305
+        }
+      ]
+    },
+    {
+      "repetition": 3,
+      "start_epoch_ms": 1797762831216,
+      "wall_ms": 13628,
+      "ticks": [
+        {
+          "epoch_s": 1797762833,
+          "queued_office_reviews": 1,
+          "running_office_reviews": 2,
+          "oldest_queued_s": 0.6,
+          "children": {
+            "enhanced-1": {
+              "epoch_ms": 1797762833001,
+              "service_init_vm_pid": 69961,
+              "child_namespace_pid": 71
+            },
+            "enhanced-2-1": {
+              "epoch_ms": 1797762833001,
+              "service_init_vm_pid": 68902,
+              "child_namespace_pid": 29
+            }
+          },
+          "queue_by_job_timestamps": [
+            "rtf"
+          ],
+          "executing_by_job_timestamps": [
+            "docx",
+            "xlsx"
+          ]
+        },
+        {
+          "epoch_s": 1797762834,
+          "queued_office_reviews": 1,
+          "running_office_reviews": 2,
+          "oldest_queued_s": 1.6,
+          "children": {
+            "enhanced-1": {
+              "epoch_ms": 1797762834015,
+              "service_init_vm_pid": 69961,
+              "child_namespace_pid": 71
+            },
+            "enhanced-2-1": {
+              "epoch_ms": 1797762834003,
+              "service_init_vm_pid": 68902,
+              "child_namespace_pid": 29
+            }
+          },
+          "queue_by_job_timestamps": [
+            "rtf"
+          ],
+          "executing_by_job_timestamps": [
+            "docx",
+            "xlsx"
+          ]
+        }
+      ],
+      "durable_review_intervals": [
+        {
+          "operation": "office_review",
+          "format": "docx",
+          "created_ms": 1797762832062,
+          "started_ms": 1797762832276,
+          "finished_ms": 1797762834275
+        },
+        {
+          "operation": "office_review",
+          "format": "xlsx",
+          "created_ms": 1797762832137,
+          "started_ms": 1797762832283,
+          "finished_ms": 1797762834697
+        },
+        {
+          "operation": "office_review",
+          "format": "rtf",
+          "created_ms": 1797762832205,
+          "started_ms": 1797762834697,
+          "finished_ms": 1797762837490
+        }
+      ]
+    },
+    {
+      "repetition": 4,
+      "start_epoch_ms": 1797762844872,
+      "wall_ms": 11345,
+      "ticks": [
+        {
+          "epoch_s": 1797762847,
+          "queued_office_reviews": 1,
+          "running_office_reviews": 2,
+          "oldest_queued_s": 0.3,
+          "children": {
+            "enhanced-1": {
+              "epoch_ms": 1797762847001,
+              "service_init_vm_pid": 69961,
+              "child_namespace_pid": 84
+            },
+            "enhanced-2-1": {
+              "epoch_ms": 1797762847001,
+              "service_init_vm_pid": 68902,
+              "child_namespace_pid": 31
+            }
+          },
+          "queue_by_job_timestamps": [
+            "rtf"
+          ],
+          "executing_by_job_timestamps": [
+            "docx",
+            "xlsx"
+          ]
+        },
+        {
+          "epoch_s": 1797762848,
+          "queued_office_reviews": 1,
+          "running_office_reviews": 2,
+          "oldest_queued_s": 1.3,
+          "children": {
+            "enhanced-1": {
+              "epoch_ms": 1797762848001,
+              "service_init_vm_pid": 69961,
+              "child_namespace_pid": 84
+            },
+            "enhanced-2-1": {
+              "epoch_ms": 1797762848002,
+              "service_init_vm_pid": 68902,
+              "child_namespace_pid": 31
+            }
+          },
+          "queue_by_job_timestamps": [
+            "rtf"
+          ],
+          "executing_by_job_timestamps": [
+            "docx",
+            "xlsx"
+          ]
+        }
+      ],
+      "durable_review_intervals": [
+        {
+          "operation": "office_review",
+          "format": "docx",
+          "created_ms": 1797762846100,
+          "started_ms": 1797762846652,
+          "finished_ms": 1797762848244
+        },
+        {
+          "operation": "office_review",
+          "format": "xlsx",
+          "created_ms": 1797762846378,
+          "started_ms": 1797762846665,
+          "finished_ms": 1797762848464
+        },
+        {
+          "operation": "office_review",
+          "format": "rtf",
+          "created_ms": 1797762846537,
+          "started_ms": 1797762848681,
+          "finished_ms": 1797762850883
+        }
+      ]
+    },
+    {
+      "repetition": 5,
+      "start_epoch_ms": 1797762856242,
+      "wall_ms": 11337,
+      "ticks": [
+        {
+          "epoch_s": 1797762858,
+          "queued_office_reviews": 1,
+          "running_office_reviews": 2,
+          "oldest_queued_s": 0.6,
+          "children": {
+            "enhanced-1": {
+              "epoch_ms": 1797762858000,
+              "service_init_vm_pid": 69961,
+              "child_namespace_pid": 97
+            },
+            "enhanced-2-1": {
+              "epoch_ms": 1797762858001,
+              "service_init_vm_pid": 68902,
+              "child_namespace_pid": 33
+            }
+          },
+          "queue_by_job_timestamps": [
+            "rtf"
+          ],
+          "executing_by_job_timestamps": [
+            "docx",
+            "xlsx"
+          ]
+        }
+      ],
+      "durable_review_intervals": [
+        {
+          "operation": "office_review",
+          "format": "docx",
+          "created_ms": 1797762857148,
+          "started_ms": 1797762857332,
+          "finished_ms": 1797762859010
+        },
+        {
+          "operation": "office_review",
+          "format": "xlsx",
+          "created_ms": 1797762857259,
+          "started_ms": 1797762857339,
+          "finished_ms": 1797762859101
+        },
+        {
+          "operation": "office_review",
+          "format": "rtf",
+          "created_ms": 1797762857280,
+          "started_ms": 1797762859353,
+          "finished_ms": 1797762862068
+        }
+      ]
+    }
+  ]
+}

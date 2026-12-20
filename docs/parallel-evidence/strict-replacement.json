@@ -1,0 +1,22 @@
+{
+  "source": "Docker daemon events for isolated Linux arm64 functional project, including source recreation; start precedes socket readiness",
+  "window_utc": [
+    "2026-12-20T10:13:44+00:00",
+    "2026-12-20T10:25:43+00:00"
+  ],
+  "services": {
+    "strict": {
+      "completed_replacements": 4,
+      "die_to_next_container_start_seconds": [
+        7.929,
+        13.57,
+        7.927,
+        11.5
+      ]
+    },
+    "strict-pdf": {
+      "completed_replacements": 0,
+      "die_to_next_container_start_seconds": []
+    }
+  }
+}

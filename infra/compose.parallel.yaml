@@ -1,0 +1,66 @@
+# Optional rehearsal overlay. Use with the base, Office, enhanced, strict
+# Office and strict PDF overlays. Includes a distinct filesystem per parser.
+x-budget: &budget
+  PARALLEL_PROCESSING: "true"
+  ENHANCED_RUNNER_SOCKET: /office-enhanced/runner.sock
+  ENHANCED_RUNNER_SOCKET_2: /office-enhanced-2/runner.sock
+x-guarded: &guarded
+  NATIVE_CAPACITY_REQUIRED: "1"
+services:
+  back:
+    environment: *budget
+    volumes:
+      - enhanced-work-2:/office-enhanced-2
+  worker:
+    environment: *budget
+  worker-enhanced:
+    environment:
+      <<: *budget
+      JOBS_CONCURRENCY: "2"
+      DATABASE_URL: postgresql+psycopg://docmasker_runtime:${POSTGRES_RUNTIME_PASSWORD:?}@${POSTGRES_HOST_DOCKER:-postgres}:5432/${POSTGRES_DB:?}
+      POSTGRES_PASSWORD: ""
+      POSTGRES_MIGRATOR_PASSWORD: ""
+      MIGRATION_DATABASE_URL: ""
+      MIGRATOR_DATABASE_URL: ""
+    volumes:
+      - enhanced-work-2:/office-enhanced-2
+    depends_on:
+      office-enhanced-2:
+        condition: service_healthy
+  office-runner:
+    environment: *guarded
+  office-enhanced:
+    environment: *guarded
+  pdf-basic:
+    environment: *guarded
+  pdf-enhanced:
+    environment: *guarded
+  office-once:
+    environment: *guarded
+  pdf-once:
+    environment: *guarded
+  office-enhanced-2:
+    profiles: [enhanced]
+    network_mode: none
+    user: "100:101"
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+    pids_limit: 64
+    mem_limit: 1536m
+    # Match the repository runner. A site overlay may mirror its reviewed cap on slot 2.
+    cpus: 1
+    restart: unless-stopped
+    image: kashtanka-office-runner:local
+    environment:
+      <<: *guarded
+      OFFICE_PROFILE: enhanced
+    volumes:
+      - enhanced-work-2:/office-work
+    healthcheck:
+      test: [CMD, /app/.venv/bin/python, -c, "import pathlib; assert pathlib.Path('/office-work/runner.sock').is_socket()"]
+      interval: 5s
+      timeout: 2s
+      retries: 10
+volumes:
+  enhanced-work-2:

@@ -486,3 +486,34 @@ async def test_two_hour_batch_and_child_deadline_worker_cleanup(office_env):
             assert not any(p.exists() for p in paths)
     finally:
         worker._pool.shutdown(wait=True)
+
+
+async def test_retry_without_locations_drops_previous_attempt_diagnostics(office_env, monkeypatch):
+    def fail_with_location(*_args: object, **_kwargs: object) -> None:
+        code = "formula_target"
+        raise OfficeNativeError(code, [{"sheet_index": 1, "cell": "B2"}])
+
+    def fail_without_location(*_args: object, **_kwargs: object) -> None:
+        code = "invalid_document"
+        raise OfficeNativeError(code)
+
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        owner = await session(client, "retry-locations")
+        monkeypatch.setattr(jobs, "run", fail_with_location)
+        created = await client.post(
+            "/api/office/documents",
+            files={"file": ("synthetic.docx", supported_docx())},
+            headers=owner,
+        )
+        assert created.status_code == 202
+        path = "/api/office/documents/" + created.json()["id"]
+        drain(office_env)
+        first = (await client.get(path, headers=owner)).json()
+        assert first["locations"] == [{"sheet_index": 1, "cell": "B2"}]
+        monkeypatch.setattr(jobs, "run", fail_without_location)
+        response = await client.post(path + "/retry", json={"revision": first["revision"]}, headers=owner)
+        assert response.status_code == 202
+        drain(office_env)
+        second = (await client.get(path, headers=owner)).json()
+        assert second["error_code"] == "invalid_document"
+        assert second["locations"] == []

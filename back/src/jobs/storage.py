@@ -7,12 +7,19 @@ Files are keyed by the opaque job id and never leave the private volume:
 paths, and TTL sweeping removes every artifact of expired jobs.
 """
 
+import errno
+import fcntl
+import hashlib
 import os
+import stat
 import tempfile
 import uuid
-from contextlib import suppress
+from collections.abc import Callable, Generator
+from contextlib import contextmanager, suppress
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from src.private_workspace import private_workspace
 
 if TYPE_CHECKING:
     from .models import Job
@@ -61,6 +68,66 @@ class ArtifactStore:
             leftover = Path(tmp)
             if leftover.exists():
                 leftover.unlink()
+
+    @contextmanager
+    def prepare_result(self, job_id: str, data: bytes) -> Generator[Callable[[], None]]:
+        """Stage before the DB transaction. Serialize only final rename and commit."""
+        target = self._path(job_id, "result")
+        with private_workspace(self._root, ".result-stage-") as directory:
+            staged = Path(directory) / "result"
+            with staged.open("wb") as stream:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+            # A lost DB connection can roll a transaction back before its client
+            # notices. Keep publishers ordered on the spool through commit.
+            with (self._root / ".result-publication.lock").open("ab") as lock:
+                fcntl.flock(lock, fcntl.LOCK_EX)
+
+                def promote() -> None:
+                    staged.replace(target)
+
+                yield promote
+
+    def write_office_input(self, job_id: str, original: Path, verified: bytes, digest: str) -> None:
+        """Publish an independent dirent for an already flushed immutable Office original."""
+        target = self._path(job_id, "input")
+        try:
+            os.link(original, target, follow_symlinks=False)
+        except OSError as error:
+            if error.errno not in {errno.EXDEV, errno.ENOENT, errno.EPERM, errno.EACCES, errno.ENOTSUP, errno.ENOSYS}:
+                raise
+            self.write(job_id, "input", verified)
+        else:
+            if not self._matches_office_input(target, len(verified), digest):
+                target.unlink()
+                self.write(job_id, "input", verified)
+
+        # The verified bytes were flushed by OfficeStore or the copy above.
+        # Persist the new name before allowing the DB staging row to be published.
+        directory = os.open(self._root, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+
+    @staticmethod
+    def _matches_office_input(path: Path, size: int, digest: str) -> bool:
+        try:
+            fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | os.O_NOFOLLOW)
+        except OSError as error:
+            if error.errno == errno.ELOOP:
+                return False
+            raise
+        with os.fdopen(fd, "rb") as stream:
+            info = os.fstat(stream.fileno())
+            return (
+                stat.S_ISREG(info.st_mode)
+                and info.st_uid == os.geteuid()
+                and not info.st_mode & 0o077
+                and info.st_size == size
+                and hashlib.file_digest(stream, "sha256").hexdigest() == digest
+            )
 
     def copy_from(self, job_id: str, suffix: str, src: Path) -> None:
         """

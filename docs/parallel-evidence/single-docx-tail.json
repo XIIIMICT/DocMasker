@@ -1,0 +1,277 @@
+{
+  "scope": "Worst of the five independent single-user enhanced DOCX reviews in each variant. Submit is a client round trip and overlaps durable admission. Job queue/execution use PG timestamps; VM iowait is system-wide and does not establish causality. Coarse resource samples count only in-window instants.",
+  "n1": {
+    "repetition": 1,
+    "started_ms": 1797763320008,
+    "wall_ms": 5072,
+    "client_submit_ms": 252,
+    "actionable_review_ms": 5071,
+    "after_submit_until_review_ms": 4819,
+    "pg_jobs": [
+      {
+        "lane": "enhanced",
+        "format": "docx",
+        "kind": "office_review",
+        "n": 1,
+        "queue_s": [
+          0.196,
+          0.196
+        ],
+        "execution_s": [
+          4.397,
+          4.397
+        ],
+        "total_s": [
+          4.593,
+          4.593
+        ]
+      }
+    ],
+    "cgroups": {
+      "basic-1": {
+        "samples": 5,
+        "seconds_covered": 4,
+        "peak_cgroup_mib": 24,
+        "mean_cpu_cores": 0.002,
+        "throttled_s": 0.0,
+        "io_some_stall_s": 0.0,
+        "oom_kills": 0,
+        "sampled_peak_descendant_rss_mib": 0,
+        "sampled_peak_anon_mib": 22,
+        "lifetime_cgroup_peak_mib": 24,
+        "peak_swap_mib": 0,
+        "busy_samples_pct": 0.0
+      },
+      "worker-1": {
+        "samples": 5,
+        "seconds_covered": 4,
+        "peak_cgroup_mib": 191,
+        "mean_cpu_cores": 0.03,
+        "throttled_s": 0.0,
+        "io_some_stall_s": 0.0,
+        "oom_kills": 0,
+        "sampled_peak_descendant_rss_mib": 0,
+        "sampled_peak_anon_mib": 162,
+        "lifetime_cgroup_peak_mib": 192,
+        "peak_swap_mib": 0
+      },
+      "enhanced-pdf-1": {
+        "samples": 5,
+        "seconds_covered": 4,
+        "peak_cgroup_mib": 19,
+        "mean_cpu_cores": 0.004,
+        "throttled_s": 0.0,
+        "io_some_stall_s": 0.0,
+        "oom_kills": 0,
+        "sampled_peak_descendant_rss_mib": 0,
+        "sampled_peak_anon_mib": 18,
+        "lifetime_cgroup_peak_mib": 22,
+        "peak_swap_mib": 0,
+        "busy_samples_pct": 0.0
+      },
+      "enhanced-1": {
+        "samples": 5,
+        "seconds_covered": 4,
+        "peak_cgroup_mib": 66,
+        "mean_cpu_cores": 0.238,
+        "throttled_s": 0.0,
+        "io_some_stall_s": 0.0,
+        "oom_kills": 0,
+        "sampled_peak_descendant_rss_mib": 50,
+        "sampled_peak_anon_mib": 56,
+        "lifetime_cgroup_peak_mib": 229,
+        "peak_swap_mib": 0,
+        "busy_samples_pct": 40.0
+      },
+      "basic-pdf-1": {
+        "samples": 5,
+        "seconds_covered": 4,
+        "peak_cgroup_mib": 19,
+        "mean_cpu_cores": 0.005,
+        "throttled_s": 0.0,
+        "io_some_stall_s": 0.0,
+        "oom_kills": 0,
+        "sampled_peak_descendant_rss_mib": 0,
+        "sampled_peak_anon_mib": 18,
+        "lifetime_cgroup_peak_mib": 22,
+        "peak_swap_mib": 0,
+        "busy_samples_pct": 0.0
+      },
+      "back-1": {
+        "samples": 5,
+        "seconds_covered": 4,
+        "peak_cgroup_mib": 306,
+        "mean_cpu_cores": 0.037,
+        "throttled_s": 0.0,
+        "io_some_stall_s": 0.0,
+        "oom_kills": 0,
+        "sampled_peak_descendant_rss_mib": 0,
+        "sampled_peak_anon_mib": 255,
+        "lifetime_cgroup_peak_mib": 310,
+        "peak_swap_mib": 0,
+        "vm_iowait_pct": 9.03,
+        "vm_min_available_mib": 5439,
+        "vm_min_swap_free_mib": 1023,
+        "vm_swapin_pages": 0,
+        "vm_swapout_pages": 0
+      },
+      "worker-enhanced-1": {
+        "samples": 5,
+        "seconds_covered": 4,
+        "peak_cgroup_mib": 214,
+        "mean_cpu_cores": 0.027,
+        "throttled_s": 0.0,
+        "io_some_stall_s": 0.931,
+        "oom_kills": 0,
+        "sampled_peak_descendant_rss_mib": 0,
+        "sampled_peak_anon_mib": 163,
+        "lifetime_cgroup_peak_mib": 217,
+        "peak_swap_mib": 0
+      }
+    }
+  },
+  "n2": {
+    "repetition": 2,
+    "started_ms": 1797762871496,
+    "wall_ms": 8916,
+    "client_submit_ms": 6740,
+    "actionable_review_ms": 8916,
+    "after_submit_until_review_ms": 2176,
+    "pg_jobs": [
+      {
+        "lane": "enhanced",
+        "format": "docx",
+        "kind": "office_review",
+        "n": 1,
+        "queue_s": [
+          0.427,
+          0.427
+        ],
+        "execution_s": [
+          1.721,
+          1.721
+        ],
+        "total_s": [
+          2.148,
+          2.148
+        ]
+      }
+    ],
+    "cgroups": {
+      "basic-1": {
+        "samples": 9,
+        "seconds_covered": 8,
+        "peak_cgroup_mib": 24,
+        "mean_cpu_cores": 0.002,
+        "throttled_s": 0.0,
+        "io_some_stall_s": 0.0,
+        "oom_kills": 0,
+        "sampled_peak_descendant_rss_mib": 0,
+        "sampled_peak_anon_mib": 22,
+        "lifetime_cgroup_peak_mib": 24,
+        "peak_swap_mib": 0,
+        "busy_samples_pct": 0.0
+      },
+      "worker-1": {
+        "samples": 9,
+        "seconds_covered": 8,
+        "peak_cgroup_mib": 191,
+        "mean_cpu_cores": 0.014,
+        "throttled_s": 0.0,
+        "io_some_stall_s": 0.0,
+        "oom_kills": 0,
+        "sampled_peak_descendant_rss_mib": 0,
+        "sampled_peak_anon_mib": 162,
+        "lifetime_cgroup_peak_mib": 192,
+        "peak_swap_mib": 0
+      },
+      "enhanced-pdf-1": {
+        "samples": 9,
+        "seconds_covered": 8,
+        "peak_cgroup_mib": 19,
+        "mean_cpu_cores": 0.002,
+        "throttled_s": 0.0,
+        "io_some_stall_s": 0.0,
+        "oom_kills": 0,
+        "sampled_peak_descendant_rss_mib": 0,
+        "sampled_peak_anon_mib": 18,
+        "lifetime_cgroup_peak_mib": 25,
+        "peak_swap_mib": 0,
+        "busy_samples_pct": 0.0
+      },
+      "enhanced-1": {
+        "samples": 9,
+        "seconds_covered": 8,
+        "peak_cgroup_mib": 148,
+        "mean_cpu_cores": 0.176,
+        "throttled_s": 0.0,
+        "io_some_stall_s": 0.0,
+        "oom_kills": 0,
+        "sampled_peak_descendant_rss_mib": 150,
+        "sampled_peak_anon_mib": 139,
+        "lifetime_cgroup_peak_mib": 227,
+        "peak_swap_mib": 0,
+        "busy_samples_pct": 22.2
+      },
+      "basic-pdf-1": {
+        "samples": 9,
+        "seconds_covered": 8,
+        "peak_cgroup_mib": 19,
+        "mean_cpu_cores": 0.002,
+        "throttled_s": 0.0,
+        "io_some_stall_s": 0.0,
+        "oom_kills": 0,
+        "sampled_peak_descendant_rss_mib": 0,
+        "sampled_peak_anon_mib": 18,
+        "lifetime_cgroup_peak_mib": 23,
+        "peak_swap_mib": 0,
+        "busy_samples_pct": 0.0
+      },
+      "back-1": {
+        "samples": 9,
+        "seconds_covered": 8,
+        "peak_cgroup_mib": 305,
+        "mean_cpu_cores": 0.013,
+        "throttled_s": 0.0,
+        "io_some_stall_s": 3.7,
+        "oom_kills": 0,
+        "sampled_peak_descendant_rss_mib": 0,
+        "sampled_peak_anon_mib": 255,
+        "lifetime_cgroup_peak_mib": 309,
+        "peak_swap_mib": 0,
+        "vm_iowait_pct": 7.73,
+        "vm_min_available_mib": 5342,
+        "vm_min_swap_free_mib": 1023,
+        "vm_swapin_pages": 0,
+        "vm_swapout_pages": 0
+      },
+      "worker-enhanced-1": {
+        "samples": 9,
+        "seconds_covered": 8,
+        "peak_cgroup_mib": 238,
+        "mean_cpu_cores": 0.014,
+        "throttled_s": 0.0,
+        "io_some_stall_s": 0.0,
+        "oom_kills": 0,
+        "sampled_peak_descendant_rss_mib": 0,
+        "sampled_peak_anon_mib": 185,
+        "lifetime_cgroup_peak_mib": 241,
+        "peak_swap_mib": 0
+      },
+      "enhanced-2-1": {
+        "samples": 9,
+        "seconds_covered": 8,
+        "peak_cgroup_mib": 26,
+        "mean_cpu_cores": 0.003,
+        "throttled_s": 0.0,
+        "io_some_stall_s": 0.0,
+        "oom_kills": 0,
+        "sampled_peak_descendant_rss_mib": 0,
+        "sampled_peak_anon_mib": 22,
+        "lifetime_cgroup_peak_mib": 154,
+        "peak_swap_mib": 0,
+        "busy_samples_pct": 0.0
+      }
+    }
+  }
+}

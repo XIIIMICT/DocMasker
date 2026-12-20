@@ -124,12 +124,22 @@ def execute(
     elif digest(source) != row["source_sha256"]:
         msg = "office_stale"
         raise JobExecutionError(msg)
+    attempt = job_repository().get(identifier).attempt
     progress("detection" if kind == "office_review" else "rewrite", 25)
     try:
         outputs = run(source, request, checkpoint=checkpoint, policy=load(snapshot) if snapshot is not None else None)
     except OfficeNativeError as error:
         if error.locations:
-            files.write(str(row["id"]), "error.json", json.dumps({"locations": error.locations}).encode())
+            document_id = str(row["id"])
+            with files.lock(document_id):
+                current = repository.get(document_id, options["owner_id"])
+                checkpoint()
+                if str(current["operation_token"]) == options["token"]:
+                    files.write(
+                        document_id,
+                        f"error-{identifier}-{attempt}.json",
+                        json.dumps({"locations": error.locations}).encode(),
+                    )
         raise JobExecutionError(str(error), retryable=str(error) == "native_unavailable") from None
     checkpoint()
     if kind == "office_confirm":

@@ -277,3 +277,37 @@ async def test_roles_come_from_server_and_account_revocation_is_immediate(securi
         header = {"X-DocMasker-Auth-Bridge": BRIDGE, "X-DocMasker-Session": sessions[1]["session_id"]}
         assert (await client.get("/api/session", headers=header)).status_code == 401
     engine.dispose()
+
+
+async def test_direct_masking_shares_parallel_admission(security_env, monkeypatch):
+    import asyncio
+    import threading
+
+    from src.masking import router
+
+    settings = security_env.model_copy(update={"parallel_processing_enabled": True, "parallel_total_limit": 1})
+    monkeypatch.setattr(router, "get_settings", lambda: settings)
+    started, finish = threading.Event(), threading.Event()
+    original = router.mask_document
+
+    def controlled(request) -> tuple:
+        if request.text == "first synthetic input":
+            started.set()
+            assert finish.wait(20)
+        return original(request)
+
+    monkeypatch.setattr(router, "mask_document", controlled)
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+        a, b = await session(client, "capacity-a"), await session(client, "capacity-b")
+        first = asyncio.create_task(client.post("/api/mask", json={"text": "first synthetic input"}, headers=a))
+        try:
+            assert await asyncio.to_thread(started.wait, 10)
+            other = await client.post("/api/mask", json={"text": "second synthetic input"}, headers=b)
+            workbook = await client.post("/api/mask-file", files={"file": ("same.xlsx", b"synthetic")}, headers=b)
+        finally:
+            finish.set()
+            assert (await first).status_code == 200
+        assert other.status_code == 429
+        assert other.json()["code"] == "processing_busy"
+        assert workbook.status_code == 429
+        assert workbook.json()["code"] == "processing_busy"

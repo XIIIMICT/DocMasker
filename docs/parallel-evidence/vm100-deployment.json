@@ -1,0 +1,71 @@
+{
+  "host": "VM100 x86_64",
+  "source_archive_sha256": "d95b016f3af1d3745c60ac58a3d49da02337120a5c1d2f1b05a6cb3d9e18bde3",
+  "profiles": [
+    {
+      "profile": "basic",
+      "review_confirm_restore": "pass",
+      "foreign_result": "denied",
+      "exact_original": true,
+      "seconds": 64.894
+    },
+    {
+      "profile": "enhanced",
+      "review_confirm_restore": "pass",
+      "foreign_result": "denied",
+      "exact_original": true,
+      "seconds": 11.419
+    },
+    {
+      "profile": "strict",
+      "review_confirm_restore": "pass",
+      "foreign_result": "denied",
+      "exact_original": true,
+      "seconds": 12.31
+    }
+  ],
+  "parallel": {
+    "three_independent_reviews": true,
+    "both_office_native_active_samples": 16
+  },
+  "memory_kib": {
+    "MemAvailable": 4409784,
+    "SwapTotal": 2097148,
+    "SwapFree": 2097148
+  },
+  "restarts": [
+    {
+      "service": "kashtanka-staging-back-1",
+      "count": 0,
+      "oom": false,
+      "status": "running"
+    },
+    {
+      "service": "kashtanka-staging-worker-1",
+      "count": 0,
+      "oom": false,
+      "status": "running"
+    },
+    {
+      "service": "kashtanka-staging-worker-enhanced-1",
+      "count": 0,
+      "oom": false,
+      "status": "running"
+    },
+    {
+      "service": "kashtanka-staging-office-enhanced-1",
+      "count": 0,
+      "oom": false,
+      "status": "running"
+    },
+    {
+      "service": "kashtanka-staging-office-enhanced-2-1",
+      "count": 0,
+      "oom": false,
+      "status": "running"
+    }
+  ],
+  "readiness": "200",
+  "schema": "0013_processing_reservations",
+  "active_reservations": "0"
+}

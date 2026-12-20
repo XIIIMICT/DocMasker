@@ -150,3 +150,8 @@ failure counts. `jobs/admission.py` serializes queue removal and PDF publication
 per owner on the shared spool; PDF derivatives must revalidate their parent
 inside that boundary. Runtime-role grants are explicit and fail closed for new
 tables; readiness must exercise jobs permissions rather than only `SELECT 1`.
+
+In the opt-in parallel profile, capacity follows the native supervisor through
+caller death. Keep physical guard transport out of the parser and keep local
+PDF helpers on the same spool lock. The Linux supervision and offline recovery
+contract is in `docs/PARALLEL_PROCESSING.md`.
