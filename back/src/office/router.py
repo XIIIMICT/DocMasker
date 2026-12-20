@@ -16,7 +16,7 @@ from src.jobs.repository import JobQueueFullError
 from src.masking.docx_validation import DocxLimits, upload_limits
 from src.masking.executor import run_blocking
 from src.masking.profiles import requested_snapshot
-from src.office import service
+from src.office import batch, service
 from src.office.limits import MAX_DECISION_BODY
 from src.office.recovery import MAX_KEYS, RecoveryError, restore_original
 from src.office.repository import OfficeConflictError, OfficeNotFoundError
@@ -80,6 +80,19 @@ class ConfirmRequest(BaseModel):
     allow_no_matches: bool = False
 
 
+class BatchItem(BaseModel):
+    index: int
+    name: str
+    kind: Literal["docx", "rtf", "xlsx", "xlsm"] | None
+    status: Literal["accepted", "skipped", "error"]
+    id: str | None
+    detail: str | None
+
+
+class BatchAccepted(BaseModel):
+    items: list[BatchItem]
+
+
 def _safe_call[**P, T](function: Callable[P, T], *args: P.args, **kwargs: P.kwargs) -> T:
     try:
         return function(*args, **kwargs)
@@ -140,6 +153,37 @@ async def create_document(
     try:
         source = await run_blocking(read_staged, staged)
         return await run_blocking(_safe_call, service.create, identity.sub, kind, source, selection, file.filename)
+    finally:
+        await run_blocking(cleanup, staged)
+
+
+@router.post("/batches", response_model=BatchAccepted, status_code=202, responses=error_responses(413, 422))
+async def create_batch(
+    file: Annotated[UploadFile, File()],
+    profile_snapshot: Annotated[str, Form()],
+    identity: Annotated[UserIdentity, Depends(require_authenticated_user)],
+) -> dict[str, Any]:
+    if not file.filename or not file.filename.lower().endswith(".zip"):
+        code = "invalid_extension"
+        raise ApiError(code, "Выберите ZIP-архив с документами.", 422)
+    selection = await run_blocking(requested_snapshot, profile_snapshot, "docx")
+    if selection is None:
+        code = "invalid_profile"
+        raise ApiError(code, "Выберите профиль маскировки.", 422)
+    try:
+        configured_limits = upload_limits()
+        staged = await stage_upload(
+            file,
+            limits=DocxLimits(
+                max_upload_bytes=min(batch.MAX_ARCHIVE, configured_limits.max_upload_bytes),
+                max_uncompressed_bytes=batch.MAX_EXPANDED,
+            ),
+        )
+    except UploadTooLargeError as error:
+        code = "upload_too_large"
+        raise ApiError(code, "Размер ZIP превышает допустимый.", 413) from error
+    try:
+        return {"items": await run_blocking(batch.create, identity.sub, staged.path, selection)}
     finally:
         await run_blocking(cleanup, staged)
 

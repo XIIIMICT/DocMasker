@@ -3,6 +3,7 @@
 import { Avatar, Button } from "@heroui/react";
 import { useEffect, useRef, useState } from "react";
 
+import type { ProfileSnapshot } from "@/features/masking-profiles/model";
 import { ProfileScreen } from "@/features/masking-profiles/profile-screen";
 import { ProfileSummary } from "@/features/masking-profiles/profile-summary";
 import { useProfileSetup } from "@/features/masking-profiles/use-profile-setup";
@@ -11,11 +12,13 @@ import { FormatEntry, FormatMenu } from "@/features/masking/format-menu";
 import { JobProgress } from "@/features/masking/job-progress";
 import { TextFileReview } from "@/features/masking/text-file-review";
 import { useMaskerWorkflow } from "@/features/masking/use-masker-workflow";
-import { officeFeatures, type OfficeKind } from "@/features/office/api";
+import { officeFeatures, uploadOfficeBatch, type OfficeKind } from "@/features/office/api";
+import { BatchReport } from "@/features/office/batch-report";
 import { OfficeReview } from "@/features/office/office-review";
 import { useOfficeReview } from "@/features/office/use-office-review";
 import { ProfileModal } from "@/features/profile/profile-modal";
 import { QueueDashboard } from "@/features/queue/queue-dashboard";
+import type { BatchAccepted } from "@/shared/api/generated/openapi";
 import { useApplyProfileTheme } from "@/shared/hooks/use-apply-profile-theme";
 import type { ThemePreference } from "@/shared/theme-preference";
 import { Brand } from "@/shared/ui/brand";
@@ -38,6 +41,10 @@ export function MaskerPage({
     const office = useOfficeReview();
     const [queueOpen, setQueueOpen] = useState(false);
     const [switchToOffice, setSwitchToOffice] = useState(false);
+    const [batchBusy, setBatchBusy] = useState(false);
+    const [batchError, setBatchError] = useState("");
+    const [batchResult, setBatchResult] = useState<BatchAccepted | null>(null);
+    const batchRequest = useRef<AbortController | null>(null);
     const [features, setFeatures] = useState<Record<OfficeKind, boolean> | null>(null);
     useEffect(() => {
         const controller = new AbortController();
@@ -51,6 +58,12 @@ export function MaskerPage({
             ? w.previewFile
             : undefined
         : w.selectedFile;
+    const batchFile = w.format === "batch" ? w.previewFile : undefined;
+    useEffect(() => {
+        setBatchError("");
+        setBatchResult(null);
+        return () => batchRequest.current?.abort();
+    }, [batchFile]);
     const officeFormat =
         w.preview?.extension === "xlsx" || w.preview?.extension === "xlsm" ? "xlsx" : "docx";
     const officeSupported = w.preview?.extension !== "rtf" || features?.rtf === true;
@@ -65,7 +78,7 @@ export function MaskerPage({
         !!w.textReview && !!w.reviewDraft && w.inMaskMode && w.format === "office" && !w.preview;
     const profiles = useProfileSetup(
         officeFile ? officeFormat : "text",
-        w.inMaskMode && w.format === "office",
+        w.inMaskMode && (w.format === "office" || w.format === "batch"),
         w.resumedProfile,
     );
     useEffect(() => {
@@ -85,6 +98,31 @@ export function MaskerPage({
         }
         return opened;
     }
+
+    async function startBatch(existing?: ProfileSnapshot) {
+        if (!batchFile || !profiles.choice || batchBusy) return;
+        const controller = new AbortController();
+        batchRequest.current = controller;
+        setBatchBusy(true);
+        setBatchError("");
+        setBatchResult(null);
+        try {
+            const snapshot = existing ?? (await profiles.resolveSnapshot());
+            controller.signal.throwIfAborted();
+            const report = await uploadOfficeBatch(batchFile, snapshot, controller.signal);
+            if (!controller.signal.aborted) setBatchResult(report);
+        } catch (cause) {
+            if (!controller.signal.aborted)
+                setBatchError(
+                    cause instanceof Error ? cause.message : "Не удалось загрузить пакет.",
+                );
+        } finally {
+            if (batchRequest.current === controller) {
+                batchRequest.current = null;
+                setBatchBusy(false);
+            }
+        }
+    }
     function startOffice() {
         if (!officeFile || !profiles.choice || office.busy || !officeSupported) return;
         void profiles
@@ -103,7 +141,7 @@ export function MaskerPage({
                 catalogue={profiles.catalogue}
                 choice={profiles.choice}
                 error={profiles.error}
-                busy={w.busy || office.busy}
+                busy={w.busy || office.busy || batchBusy}
                 onConfigure={profiles.configure}
             />
         ) : null;
@@ -158,7 +196,7 @@ export function MaskerPage({
                     <FormatMenu
                         value={w.format}
                         onChange={w.selectFormat}
-                        disabled={w.busy || office.busy}
+                        disabled={w.busy || office.busy || batchBusy}
                     />
                 ) : null}
                 <div className="app-header__end">
@@ -209,6 +247,7 @@ export function MaskerPage({
                         initialChoice={profiles.choice}
                         fileName={
                             officeFile?.name ??
+                            batchFile?.name ??
                             (w.textBaseName !== null
                                 ? w.textBaseName + ".txt"
                                 : w.maskEnabled
@@ -216,13 +255,15 @@ export function MaskerPage({
                                   : "Выбор для следующего документа")
                         }
                         configureOnly={
-                            (!w.maskEnabled && !officeFile) || (!!officeFile && !officeSupported)
+                            (!w.maskEnabled && !officeFile && !batchFile) ||
+                            (!!officeFile && !officeSupported)
                         }
                         hasReview={!!office.document || (w.stats !== null && w.maskEnabled)}
                         onBack={profiles.close}
                         onAnalyze={async (choice) => {
                             profiles.apply(choice);
-                            if (officeFile) {
+                            if (batchFile) await startBatch(choice.snapshot);
+                            else if (officeFile) {
                                 if (officeSupported)
                                     await office.start(officeFile, choice.snapshot);
                             } else if (w.maskEnabled)
@@ -243,14 +284,29 @@ export function MaskerPage({
                     <FormatEntry
                         format={w.format}
                         preview={w.preview}
-                        error={w.formatError ?? office.error}
+                        error={w.formatError ?? (w.format === "batch" ? batchError : office.error)}
                         drag={w.drag}
                         choose={w.chooseFiles}
                         remove={w.clearPreview}
                         profileAction={profileAction}
-                        onAnalyze={startOffice}
-                        available={!!officeFile && !!profiles.choice && officeSupported}
-                        busy={w.busy || office.busy}
+                        onAnalyze={w.format === "batch" ? () => void startBatch() : startOffice}
+                        available={
+                            w.format === "batch"
+                                ? !!batchFile &&
+                                  !!profiles.choice &&
+                                  !batchResult?.items.some((item) => item.status === "accepted")
+                                : !!officeFile && !!profiles.choice && officeSupported
+                        }
+                        busy={w.busy || office.busy || batchBusy}
+                        batchReport={
+                            batchResult ? (
+                                <BatchReport
+                                    report={batchResult}
+                                    onQueue={() => setQueueOpen(true)}
+                                    onOpen={openQueuedOffice}
+                                />
+                            ) : null
+                        }
                         analyzeRef={officeAnalyzeRef}
                         back={() => {
                             if (w.format === "office") w.clearPreview();

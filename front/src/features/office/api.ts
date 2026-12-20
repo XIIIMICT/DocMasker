@@ -1,5 +1,6 @@
 import type { ProfileSnapshot } from "@/features/masking-profiles/model";
 import { readErrorDetail } from "@/features/masking/mask-requests";
+import type { BatchAccepted } from "@/shared/api/generated/openapi";
 
 export type OfficeKind = "docx" | "rtf" | "xlsx" | "xlsm";
 export type Block = {
@@ -62,6 +63,15 @@ export async function uploadOffice(file: File, profile: ProfileSnapshot, signal:
     return (await (
         await checked(await fetch("/api/office/documents", { method: "POST", body, signal }))
     ).json()) as OfficeDocument;
+}
+
+export async function uploadOfficeBatch(file: File, profile: ProfileSnapshot, signal: AbortSignal) {
+    const body = new FormData();
+    body.append("file", file, file.name);
+    body.append("profile_snapshot", JSON.stringify(profile));
+    return (await (
+        await checked(await fetch("/api/office/batches", { method: "POST", body, signal }))
+    ).json()) as BatchAccepted;
 }
 export async function getOffice(id: string, signal?: AbortSignal) {
     return (await (

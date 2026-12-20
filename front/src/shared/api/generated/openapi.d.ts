@@ -35,6 +35,36 @@ export interface ApiErrorResponse {
     request_id: string;
 }
 
+/** BatchAccepted */
+export interface BatchAccepted {
+    /** Items */
+    items: BatchItem[];
+}
+
+/** BatchItem */
+export interface BatchItem {
+    /** Detail */
+    detail: string | null;
+    /** Id */
+    id: string | null;
+    /** Index */
+    index: number;
+    /** Kind */
+    kind: "docx" | "rtf" | "xlsx" | "xlsm" | null;
+    /** Name */
+    name: string;
+    /** Status */
+    status: "accepted" | "skipped" | "error";
+}
+
+/** Body_create_batch_api_office_batches_post */
+export interface BodyCreateBatchApiOfficeBatchesPost {
+    /** File */
+    file: File | Blob;
+    /** Profile Snapshot */
+    profile_snapshot: string;
+}
+
 /** Body_create_document_api_office_documents_post */
 export interface BodyCreateDocumentApiOfficeDocumentsPost {
     /** File */

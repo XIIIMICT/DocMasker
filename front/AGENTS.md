@@ -132,8 +132,10 @@ TypeScript indexing"). Durable coding rules:
 4. `.txt` is input text, read client-side and never posted to `/api/mask-file`.
    DOCX, XLSX and XLSM use the owner-scoped Office review; RTF is offered only
    while its isolated converter reports ready. Route the picker and drag events
-   through `document-formats.ts` and `use-file-input.ts`. PDF and ZIP currently
-   retain only local name and size. Do not send them to the Office endpoint.
+   through `document-formats.ts` and `use-file-input.ts`. ZIP intake submits
+   supported files as individual Office reviews, with the selected categories
+   applied to each. PDF currently retains only local name and size; do not send
+   it to the Office endpoint.
    Read a recovery document and YAML atomically, in either order. Invalidate
    outstanding reads on new input. Uploaded TXT opens in-page review and
    requires confirmation before either download. Pasted input can skip review.

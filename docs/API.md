@@ -322,9 +322,23 @@ must be reopened and confirmed from its review instead.
 separate `keys` file. The result bytes must match the pair exactly; the
 response is the original DOCX, RTF, XLSX or XLSM bytes. Saving the result in
 another program can break the binding. The masked result of an XLSM is an
-XLSX without macros; the recovered original can contain macros. PDF and ZIP
-execution remain outside this Office endpoint. The format-specific admission
+XLSX without macros; the recovered original can contain macros. PDF execution
+remains outside this Office endpoint. The format-specific admission
 rules and limitations are in `docs/DOCX_SUPPORT.md` and `docs/XLSX_SUPPORT.md`.
+
+`POST /api/office/batches` accepts a ZIP and a DOCX `profile_snapshot`. Before
+submitting any review it validates all archive paths, duplicate names,
+compression methods, declared and actual sizes, CRCs and supported file
+signatures. The bounds are 20 entries, 20 MiB compressed, 100 MiB expanded,
+25 MiB per file and 8 MiB per RTF; a lower configured upload limit also applies
+to the ZIP. Nested ZIPs and encrypted members are
+rejected. Unsupported files are reported as skipped. Each supported DOCX,
+RTF, XLSX or XLSM becomes a separate owner-scoped Office review in the queue;
+Excel receives a newly validated snapshot of the same selected categories.
+The 202 response reports acceptance or a safe error for each entry, including
+when queue admission or RTF availability fails for an individual file. The
+current implementation downloads and recovers these reviews separately; a
+combined package and all-or-nothing batch recovery remain future work.
 
 ## Personal queue (`/api/queue`)
 

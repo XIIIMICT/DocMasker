@@ -95,7 +95,7 @@ function PdfDestinations() {
     );
 }
 
-/** Only name and size are retained for formats with no verified server handler. */
+/** Format-specific entry points share the current workspace layout. */
 export function FormatEntry({
     format,
     preview,
@@ -105,6 +105,7 @@ export function FormatEntry({
     remove,
     back,
     profileAction,
+    batchReport,
     onAnalyze,
     analyzeRef,
     available = false,
@@ -118,6 +119,7 @@ export function FormatEntry({
     remove: () => void;
     back: () => void;
     profileAction?: ReactNode;
+    batchReport?: ReactNode;
     onAnalyze?: () => void;
     analyzeRef?: RefObject<HTMLButtonElement | null>;
     available?: boolean;
@@ -151,10 +153,18 @@ export function FormatEntry({
                             {!available ? " Обработка этого формата сейчас недоступна." : ""}
                         </p>
                     </>
+                ) : batch ? (
+                    <>
+                        {profileAction}
+                        <p className="format-entry__note" role="status">
+                            Архив будет проверен, а каждый поддерживаемый файл появится отдельным
+                            заданием в очереди. Неподдерживаемые файлы будут пропущены.
+                        </p>
+                    </>
                 ) : (
                     <p className="format-entry__note" role="status">
-                        {batch ? "Пакетная обработка ZIP" : "Обработка " + name} пока недоступна.
-                        Можно проверить имя и размер файла. Содержимое останется на устройстве.
+                        Обработка {name} пока недоступна. Можно проверить имя и размер файла.
+                        Содержимое останется на устройстве.
                     </p>
                 )}
                 <UploadDropzone
@@ -185,13 +195,13 @@ export function FormatEntry({
                     </p>
                 ) : null}
                 <div className="format-entry__actions">
-                    {office && onAnalyze ? (
+                    {(office || (batch && preview)) && onAnalyze ? (
                         <Button
                             ref={analyzeRef}
                             isDisabled={busy || !available}
                             onPress={onAnalyze}
                         >
-                            Начать анализ
+                            {batch ? "Начать обработку" : "Начать анализ"}
                         </Button>
                     ) : null}
                     <Button variant="tertiary" onPress={back}>
@@ -204,6 +214,7 @@ export function FormatEntry({
                         </Button>
                     ) : null}
                 </div>
+                {batch ? batchReport : null}
             </section>
         </div>
     );

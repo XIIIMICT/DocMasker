@@ -322,6 +322,10 @@ nodes in a separate sandboxed, script-free frame with the same network-blocking
 policy. The original review and recovery keys are not sent to the printer.
 Closing or changing the review aborts outstanding preparation.
 
+ZIP intake may submit several Office files using the same category selection.
+Each accepted file becomes a separate review with its own result and recovery
+key. ZIP validation limits and per-file outcomes are in `docs/API.md`.
+
 Detached staging was chosen after reading the installed `docx-preview@0.4.1`
 (`front/node_modules/docx-preview/dist/docx-preview.js`): `renderAsync`
 (lines 3998–4009) only calls `parseAsync` + `renderDocument`, clears the

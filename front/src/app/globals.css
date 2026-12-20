@@ -116,6 +116,29 @@
    the class swap. A stylesheet transition on `html` would be dead code. */
 
 /* ─── DocMasker workspace ───────────────────────── */
+.batch-report {
+    margin-top: 1.5rem;
+}
+.batch-report h2 {
+    font-weight: 700;
+}
+.batch-report p {
+    color: var(--muted);
+    margin: 0.4rem 0;
+}
+.batch-report ul {
+    display: grid;
+    gap: 0.5rem;
+    margin-bottom: 1rem;
+}
+.batch-report li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.75rem;
+    overflow-wrap: anywhere;
+}
+
 .app-shell {
     display: flex;
     width: 100%;
