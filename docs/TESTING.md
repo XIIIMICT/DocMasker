@@ -247,7 +247,9 @@ docker run --rm -v "$PWD:/repo" -w /repo rhysd/actionlint:1.7.12 -color
 ```
 
 The seed guard unit tests are offline and need no Docker:
-`uv run --directory back pytest -q tests/test_seed_guard.py`. Negative
+`uv run --directory back pytest -q tests/test_seed_guard.py`. The local
+Keycloak test-user seeder is covered by `tests/test_seed_local_user.py`,
+including repeated runs and refusal to change an unmarked account. Negative
 end-to-end proofs must run on a disposable stand: without `ALLOW_SEED` the
 recipe exits 2 before the preflight, a build or any container; without
 `ALLOW_SEED_RESET` (or `SEED_BACKUP_VERIFIED`) `seed-docker-reset` exits 2

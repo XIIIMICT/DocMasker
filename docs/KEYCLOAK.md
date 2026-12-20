@@ -86,13 +86,14 @@ without taking over the local realm or database.
    `AUTH_KEYCLOAK_TOKEN_ISSUER` to the matching loopback address. Keep the
    internal issuer on `http://keycloak:8080/realms/docmasker` for the Compose
    front container.
-2. Start PostgreSQL with `just db-stand`, then start Keycloak with
-   `just auth-stand`. Keycloak 26.6 imports realm `docmasker` and client
+2. Start PostgreSQL with `just db-stand`, then run `just seed`.
+   The seed applies the application schema, starts the local Keycloak and
+   creates the local test login described below. `just auth-stand` can also
+   start Keycloak separately. Keycloak 26.6 imports realm `docmasker` and client
    `DocMasker` from `infra/keycloak/import/docmasker-realm.json`. The client
    secret placeholder is replaced inside the container from the environment;
    the secret is not stored in the realm file.
-3. Run `just migrate` to apply the DocMasker schema, then `just dev`. Open the
-   exact `AUTH_APP_ORIGIN` in a browser.
+3. Run `just dev`. Open the exact `AUTH_APP_ORIGIN` in a browser.
 
 The realm has two synthetic users for browser tests:
 
@@ -101,8 +102,16 @@ The realm has two synthetic users for browser tests:
 | `docmasker-e2e-one` | `DocMasker-e2e-1!` | `user` |
 | `docmasker-e2e-two` | `DocMasker-e2e-2!` | `user` |
 
-These accounts exist only in the local/CI realm import. Production must use
-real Keycloak users and must never import the local test realm.
+In addition, `just seed` creates a local test user with both the username
+and password set to the root `SUPPORT_MAIL` value. The account receives the
+`user` role. Each subsequent `just seed` resets its password to that value.
+An existing account that was not created by this seeder is left unchanged.
+The script talks only to the loopback port of the local Keycloak stand and
+does not print the login or password. Docker seed recipes continue to seed
+only the database.
+
+These accounts are for local testing. Production must use real Keycloak users
+and must never import the local test realm.
 
 ## External Keycloak client
 

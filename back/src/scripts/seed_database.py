@@ -7,6 +7,7 @@ from pathlib import Path
 from alembic import command
 from alembic.config import Config
 from sqlalchemy import create_engine, inspect, text
+from sqlalchemy.engine import make_url
 
 from src.config import get_settings
 from src.scripts.schema_contract import missing_schema_contract, report_schema_contract
@@ -25,6 +26,14 @@ def _alembic_config(database_url: str) -> Config:
     return cfg
 
 
+def _with_connect_timeout(database_url: str, timeout: float) -> str:
+    """Bound each connection attempt, including the Alembic engine."""
+    url = make_url(database_url)
+    if "connect_timeout" not in url.query:
+        url = url.update_query_dict({"connect_timeout": str(max(1, int(timeout)))})
+    return url.render_as_string(hide_password=False)
+
+
 def main() -> None:
     """
     Apply Alembic migrations using the host-side POSTGRES_* settings.
@@ -39,7 +48,8 @@ def main() -> None:
     args = parser.parse_args()
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    url = get_settings().sqlalchemy_database_url
+    settings = get_settings()
+    url = _with_connect_timeout(settings.sqlalchemy_database_url, settings.db_connect_timeout_seconds)
     engine = create_engine(url, isolation_level="AUTOCOMMIT")
     with engine.connect() as connection:
         schema = inspect(connection).get_schema_names()
@@ -58,7 +68,7 @@ def main() -> None:
     if not report_schema_contract(missing):
         msg = "Database schema is missing required DocMasker tables, columns or indexes."
         raise SystemExit(msg)
-    LOGGER.info("PostgreSQL seeded: required schema contract present at %s", url.split("@")[-1])
+    LOGGER.info("PostgreSQL seeded: required schema contract present.")
 
 
 if __name__ == "__main__":

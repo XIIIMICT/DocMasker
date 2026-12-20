@@ -30,6 +30,8 @@ just dev                      # or: just prod
 `POSTGRES_HOST_DOCKER` (the compose service name) for `back`/`worker`, following
 ReportCollector — there is no need to rewrite `.env` between host and container
 runs. `POSTGRES_PASSWORD` is read from the same components in both places.
+The local seed also creates the test login from `SUPPORT_MAIL`. See
+`docs/KEYCLOAK.md` for its scope and repeated-run behavior.
 
 - `just dev` starts `back-dev`, `dm-worker-dev`, `dm-front-dev` with
   `develop.watch` hot-reload; `just prod` starts `dm-back`, `dm-worker`,

@@ -11,6 +11,10 @@ only. Area detail lives in:
 - `docs/ARCHITECTURE.md`, `docs/API.md`, `docs/OPERATIONS.md`,
   `docs/TESTING.md`, `docs/adr/` — durable specifications.
 
+The host-only `src/scripts/seed_local_user.py` seeds a local Keycloak test user
+from `SUPPORT_MAIL`. It must never modify an unmarked existing account or
+print credentials. Docker database seed recipes do not invoke it.
+
 ## Stack & commands
 
 FastAPI on Granian, Python **3.15** (**uv**); natasha + phonenumbers + regex,

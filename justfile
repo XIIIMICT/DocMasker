@@ -57,11 +57,11 @@ monitoring-stand:
 drift-check:
     python ../infra/check-drift.py
 
-# Создать/проверить схему PostgreSQL (Alembic) и засидить минимальные данные.
-# --host нужен при запуске с хоста, когда DATABASE_URL указывает на сервис
-# compose `postgres`; внутри контейнера хост подставляется compose.
+# Подготовить PostgreSQL и тестового пользователя локального Keycloak.
 seed:
     uv run --directory back -m src.scripts.seed_database
+    docker compose up -d --wait keycloak
+    uv run --directory back -m src.scripts.seed_local_user
 
 # Legacy host-side migration for developers (uv installs backend deps on the
 # host; the working tree may differ from the deployed image). For deployments

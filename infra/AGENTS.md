@@ -16,7 +16,8 @@ is the entry point; durable detail lives in `docs/ARCHITECTURE.md`,
   compose service names on the private networks; seed/migrate from the host
   reach PostgreSQL via loopback `${POSTGRES_PORT:-15433}`.
 - `just dev` / `just prod` therefore require a running stand:
-  `just db-stand` then `just seed` (applies Alembic to head, currently
+  `just db-stand` then `just seed` (starts local Keycloak, seeds the
+  `SUPPORT_MAIL` test login and applies Alembic to head, currently
   `3248fa2b6afd`, and verifies the owner/workflow/profile schema contract) before starting the
   app. `just migrate` applies migrations without seeding (legacy host path);
   `just revision "msg"` creates an Alembic revision. Deployment migrations use

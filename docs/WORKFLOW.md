@@ -11,8 +11,10 @@ this file in the same change (see "Documentation discipline").
 3. Start the data stand once, in the ReportCollector pattern:
    `just db-stand` (PostgreSQL + Valkey from `infra/compose.db.yaml`), then
    `just seed` (applies Alembic to head — currently `3248fa2b6afd` —
-   and checks the job schema; idempotent). Start local Keycloak with
-   `just auth-stand` after setting auth values in `.env`. `just migrate` applies migrations
+   and checks the job schema; idempotent). It also starts local Keycloak
+   and seeds the test login from `SUPPORT_MAIL`, as described in
+   `docs/KEYCLOAK.md`. `just auth-stand` starts Keycloak separately.
+   `just migrate` applies migrations
    without seeding and is the **legacy host path** for developers. Required
    before any app stack or integration tests — the app does **not** start its
    own DB. Deployments migrate from the pinned prod image instead:
