@@ -60,6 +60,8 @@ export function OfficeReview({
     onCancel: () => Promise<void>;
 }) {
     const heading = useRef<HTMLHeadingElement>(null);
+    const printHost = useRef<HTMLDivElement>(null);
+    const printController = useRef<AbortController | null>(null);
     const [query, setQuery] = useState("");
     const [selectedKey, setSelectedKey] = useState("");
     const [selection, setSelection] = useState<{ start: number; end: number } | null>(null);
@@ -67,6 +69,7 @@ export function OfficeReview({
     const [noMatches, setNoMatches] = useState(false);
     const [confirmDelete, setConfirmDelete] = useState(false);
     const [downloadError, setDownloadError] = useState("");
+    const [printing, setPrinting] = useState(false);
     const review = document.review;
     const blocks = review?.blocks ?? [];
     const proposals = review?.proposals ?? [];
@@ -99,6 +102,10 @@ export function OfficeReview({
     useEffect(() => {
         heading.current?.focus();
     }, []);
+    useEffect(
+        () => () => printController.current?.abort(),
+        [document.id, document.revision, document.state],
+    );
     function moveTo(item: Proposal) {
         setSelectedKey(blockKey(item));
         setSelection(null);
@@ -146,6 +153,31 @@ export function OfficeReview({
             );
         } catch (cause) {
             setDownloadError(cause instanceof Error ? cause.message : "Не удалось скачать файл.");
+        }
+    }
+
+    async function print() {
+        if (!printHost.current || printing) return;
+        printController.current?.abort();
+        const controller = new AbortController();
+        printController.current = controller;
+        setPrinting(true);
+        setDownloadError("");
+        try {
+            const { printOfficeResult } = await import("./print-result");
+            await printOfficeResult(
+                document.id,
+                document.kind === "xlsx" || document.kind === "xlsm",
+                printHost.current,
+                controller.signal,
+            );
+        } catch (cause) {
+            if (!controller.signal.aborted)
+                setDownloadError(
+                    cause instanceof Error ? cause.message : "Не удалось подготовить печать.",
+                );
+        } finally {
+            if (printController.current === controller) setPrinting(false);
         }
     }
 
@@ -454,7 +486,20 @@ export function OfficeReview({
                                     >
                                         Скачать ключи
                                     </Button>
+                                    <Button
+                                        variant="secondary"
+                                        isDisabled={working || printing}
+                                        onPress={() => void print()}
+                                    >
+                                        {printing ? "Подготавливаем печать…" : "Распечатать"}
+                                    </Button>
                                 </div>
+                                {document.kind === "xlsx" || document.kind === "xlsm" ? (
+                                    <p className="office-review__hint">
+                                        Печать Excel содержит видимые значения ячеек; оформление
+                                        может отличаться от оригинала.
+                                    </p>
+                                ) : null}
                             </>
                         ) : (
                             <Button
@@ -471,6 +516,7 @@ export function OfficeReview({
             ) : !working ? (
                 <p>Анализ ещё не готов.</p>
             ) : null}
+            <div ref={printHost} className="office-review__print-host" aria-hidden="true" />
         </section>
     );
 }

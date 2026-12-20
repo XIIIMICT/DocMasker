@@ -293,6 +293,10 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   The queue exposes only the server's status and progress and uses the
   authorized result, cancellation and deletion endpoints. Bulk cleanup reports
   its pending background work instead of claiming files are already gone.
+- `features/office/print-result.ts` fetches the current confirmed artifact and
+  prints inside a script-free sandbox with network requests blocked. Excel
+  printing reconstructs visible saved values as text; it never evaluates
+  formulas or renders the original workbook or recovery keys.
 
 ## Authentication
 

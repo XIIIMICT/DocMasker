@@ -135,3 +135,11 @@
         overflow: visible;
     }
 }
+.office-review__print-host {
+    position: fixed;
+    top: 0;
+    left: -10000px;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+}

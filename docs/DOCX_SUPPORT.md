@@ -316,6 +316,12 @@ timers behind. The lazy dynamic import, 120 ms highlight debounce,
 `surfaceRef` scroll contract, preview-only idempotent marks, existing Russian
 error message and "no re-render on highlight-only changes" are unchanged.
 
+Printing a confirmed Office review fetches the currently authorized result,
+renders it in a detached host with alt chunks disabled and opens the sanitized
+nodes in a separate sandboxed, script-free frame with the same network-blocking
+policy. The original review and recovery keys are not sent to the printer.
+Closing or changing the review aborts outstanding preparation.
+
 Detached staging was chosen after reading the installed `docx-preview@0.4.1`
 (`front/node_modules/docx-preview/dist/docx-preview.js`): `renderAsync`
 (lines 3998–4009) only calls `parseAsync` + `renderDocument`, clears the

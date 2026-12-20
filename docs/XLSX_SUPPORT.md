@@ -13,6 +13,12 @@ upload, including its original file type, properties and any VBA project.
 **A recovered XLSM can contain macros.** Open it only if the original source
 is trusted. The service never opens Excel, evaluates formulas or runs VBA.
 
+The confirmed result can be printed from the review. The browser builds tables
+from saved visible cell values, skips hidden sheets, rows and columns, and
+splits wide sheets into column bands. It does not reproduce spreadsheet
+formatting or calculate formulas. The print frame is sandboxed and cannot make
+network requests; recovery keys and the original workbook are not printed.
+
 ## Import
 
 The worker checks the actual OOXML workbook content type against the requested
