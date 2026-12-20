@@ -15,6 +15,7 @@ import { officeFeatures, type OfficeKind } from "@/features/office/api";
 import { OfficeReview } from "@/features/office/office-review";
 import { useOfficeReview } from "@/features/office/use-office-review";
 import { ProfileModal } from "@/features/profile/profile-modal";
+import { QueueDashboard } from "@/features/queue/queue-dashboard";
 import { useApplyProfileTheme } from "@/shared/hooks/use-apply-profile-theme";
 import type { ThemePreference } from "@/shared/theme-preference";
 import { Brand } from "@/shared/ui/brand";
@@ -35,6 +36,8 @@ export function MaskerPage({
 }) {
     const w = useMaskerWorkflow();
     const office = useOfficeReview();
+    const [queueOpen, setQueueOpen] = useState(false);
+    const [switchToOffice, setSwitchToOffice] = useState(false);
     const [features, setFeatures] = useState<Record<OfficeKind, boolean> | null>(null);
     useEffect(() => {
         const controller = new AbortController();
@@ -65,6 +68,23 @@ export function MaskerPage({
         w.inMaskMode && w.format === "office",
         w.resumedProfile,
     );
+    useEffect(() => {
+        if (!switchToOffice || !w.inMaskMode || w.busy) return;
+        if (w.format !== "office") w.selectFormat("office");
+        setSwitchToOffice(false);
+    }, [switchToOffice, w.inMaskMode, w.format, w.busy]);
+
+    async function openQueuedOffice(id: string) {
+        if (w.busy || office.busy) return false;
+        const opened = await office.openById(id);
+        if (opened) {
+            profiles.close();
+            if (!w.inMaskMode) w.onModeChange("mask");
+            setSwitchToOffice(true);
+            setQueueOpen(false);
+        }
+        return opened;
+    }
     function startOffice() {
         if (!officeFile || !profiles.choice || office.busy || !officeSupported) return;
         void profiles
@@ -134,7 +154,7 @@ export function MaskerPage({
                         w.onModeChange(mode);
                     }}
                 />
-                {w.inMaskMode && !reviewing && !profiles.open && !inOfficeReview ? (
+                {w.inMaskMode && !queueOpen && !reviewing && !profiles.open && !inOfficeReview ? (
                     <FormatMenu
                         value={w.format}
                         onChange={w.selectFormat}
@@ -142,6 +162,9 @@ export function MaskerPage({
                     />
                 ) : null}
                 <div className="app-header__end">
+                    <Button variant="ghost" onPress={() => setQueueOpen((open) => !open)}>
+                        Очередь
+                    </Button>
                     <Button
                         className="profile-pill"
                         variant="ghost"
@@ -169,8 +192,18 @@ export function MaskerPage({
             />
 
             <main className="masker-body">
-                {w.jobProgress ? <JobProgress status={w.jobProgress} /> : null}
-                {profiles.open && profiles.catalogue && profiles.choice ? (
+                {!queueOpen && w.jobProgress ? <JobProgress status={w.jobProgress} /> : null}
+                {queueOpen ? (
+                    <QueueDashboard
+                        onBack={() => setQueueOpen(false)}
+                        onOpenOffice={openQueuedOffice}
+                        onDeleteOffice={office.forget}
+                        onClearOffice={() => {
+                            if (office.document) office.forget(office.document.id);
+                        }}
+                        workspaceBusy={w.busy || office.busy}
+                    />
+                ) : profiles.open && profiles.catalogue && profiles.choice ? (
                     <ProfileScreen
                         catalogue={profiles.catalogue}
                         initialChoice={profiles.choice}

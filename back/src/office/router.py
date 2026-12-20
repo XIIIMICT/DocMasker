@@ -139,7 +139,7 @@ async def create_document(
         raise ApiError(msg, "Размер файла превышает допустимый.", status.HTTP_413_CONTENT_TOO_LARGE) from error
     try:
         source = await run_blocking(read_staged, staged)
-        return await run_blocking(_safe_call, service.create, identity.sub, kind, source, selection)
+        return await run_blocking(_safe_call, service.create, identity.sub, kind, source, selection, file.filename)
     finally:
         await run_blocking(cleanup, staged)
 
@@ -177,6 +177,26 @@ async def confirm_document(
         allow_no_matches=body.allow_no_matches,
     )
     return await run_blocking(_safe_call, service.state, identity.sub, identifier)
+
+
+def _retry_review(owner: str, identifier: str) -> dict[str, Any]:
+    row = service.reconcile(owner, identifier)
+    if row["state"] != "error" or row["normalized_sha256"]:
+        raise OfficeConflictError
+    service.launch(owner, identifier, row["revision"], "review")
+    return service.state(owner, identifier)
+
+
+@router.post(
+    "/documents/{identifier}/retry",
+    response_model=ReviewState,
+    status_code=202,
+    responses=error_responses(404, 409, 422, 429),
+)
+async def retry_document(
+    identifier: str, identity: Annotated[UserIdentity, Depends(require_authenticated_user)]
+) -> dict[str, Any]:
+    return await run_blocking(_safe_call, _retry_review, identity.sub, identifier)
 
 
 @router.delete("/documents/{identifier}", status_code=204, responses=error_responses(404, 422))

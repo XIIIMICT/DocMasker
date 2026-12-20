@@ -32,3 +32,6 @@ belong in `docs/DOCX_SUPPORT.md`, `docs/ARCHITECTURE.md`, `docs/API.md` and
   cancels active jobs and removes their private artifacts before purging rows.
 - A derived write must not recreate a deleted review directory. Keep cleanup
   retryable when a worker still owns a job or an artifact cannot be removed.
+- A sanitized display name may be stored in the private `name.txt` artifact
+  and returned only to the authenticated owner. It must not enter SQL or logs.
+  New reviews do not implicitly delete previous sessions.

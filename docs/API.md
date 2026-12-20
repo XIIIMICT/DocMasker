@@ -314,7 +314,9 @@ unsupported content prevent publication. Zero proposals require explicit
 and `/artifacts/keys` serve only the current confirmed revision.
 `DELETE /api/office/documents/{id}` revokes the review and requests
 cancellation. Internal Office job results are not exposed by the generic job
-result endpoint.
+result endpoint. `POST /api/office/documents/{id}/retry` restarts a failed
+analysis only while the original is still available; a failed confirmation
+must be reopened and confirmed from its review instead.
 
 `POST /api/office/recover` accepts the result as multipart `file` and its
 separate `keys` file. The result bytes must match the pair exactly; the
@@ -323,6 +325,34 @@ another program can break the binding. The masked result of an XLSM is an
 XLSX without macros; the recovered original can contain macros. PDF and ZIP
 execution remain outside this Office endpoint. The format-specific admission
 rules and limitations are in `docs/DOCX_SUPPORT.md` and `docs/XLSX_SUPPORT.md`.
+
+## Personal queue (`/api/queue`)
+
+`GET /api/queue` returns this authenticated owner's Office reviews and generic
+jobs in descending creation/id order. `category` accepts `all`, `active`,
+`review`, `done`, `error` or `cancelled`; `limit` is 1–50 (default 20) and
+`cursor` continues the current ordering. Counts cover all categories, not only
+the current page. Each request reconciles up to 50 finished Office operations
+independently of the current filter, so a larger backlog may take several
+refreshes to settle. Entries contain safe status, progress, deadline and a sanitized
+display name read from private artifacts; the name is never stored in SQL or
+logs. Missing names fall back to a format label. Internal Office jobs and their
+archives do not appear as generic entries.
+
+`DELETE /api/queue/jobs/{id}` revokes an owned terminal generic result and
+returns 202; worker cleanup removes its files. Active generic jobs use the
+existing cancellation endpoint. Office entries use the Office delete endpoint.
+The queue and artifacts use the same authentication and no-store policy as the
+rest of the API.
+
+`DELETE /api/queue` revokes the owner's current database snapshot across all
+pages, marks running jobs for cancellation and returns `{deleted, pending,
+failed}`. Revocation is immediate; `pending` counts entries awaiting background
+artifact cleanup, and `deleted` is zero until that cleanup happens. Work
+inserted after the snapshot is not affected. The worker collects terminal
+jobs and deleted Office reviews in bounded batches. If a concurrent update
+prevents the snapshot from being revoked, the transaction rolls back and the
+endpoint returns `queue_changed` (409).
 
 ## `POST /api/mask`
 

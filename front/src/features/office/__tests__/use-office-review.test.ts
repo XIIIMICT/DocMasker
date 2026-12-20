@@ -75,7 +75,7 @@ describe("useOfficeReview", () => {
         expect(globalThis.fetch).toHaveBeenCalledTimes(1);
     });
 
-    it("starts a review, remembers its id and cleans up a previous one", async () => {
+    it("starts a review and retains the previous one in the queue", async () => {
         window.sessionStorage.setItem("docmasker.officeReview", PREVIOUS);
         const calls: string[] = [];
         globalThis.fetch = mock(async (url: RequestInfo | URL, init?: RequestInit) => {
@@ -92,7 +92,6 @@ describe("useOfficeReview", () => {
         expect(calls).toEqual([
             `GET /api/office/documents/${PREVIOUS}`,
             `POST /api/office/documents`,
-            `DELETE /api/office/documents/${PREVIOUS}`,
         ]);
     });
 

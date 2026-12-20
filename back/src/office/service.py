@@ -80,6 +80,12 @@ _MESSAGES = {
 }
 
 
+def error_detail(code: str | None) -> str | None:
+    if not code:
+        return None
+    return _MESSAGES.get(code, "Не удалось обработать документ.")
+
+
 def _document_format(kind: str) -> Literal["docx", "xlsx"]:
     return "xlsx" if kind in {"xlsx", "xlsm"} else "docx"
 
@@ -101,7 +107,14 @@ def _read_archive(data: bytes, expected: set[str]) -> dict[str, bytes]:
         raise OfficeConflictError from error
 
 
-def create(owner: str, kind: str, source: bytes, selection: ProfileSnapshot) -> dict[str, Any]:
+def display_name(value: str | None) -> str:
+    name = (value or "").replace("\\", "/").rsplit("/", 1)[-1]
+    return "".join(character for character in name if character.isprintable()).strip()[:200]
+
+
+def create(
+    owner: str, kind: str, source: bytes, selection: ProfileSnapshot, filename: str | None = None
+) -> dict[str, Any]:
     if (
         kind not in {"docx", "xlsx", "xlsm", "rtf"}
         or not source
@@ -129,6 +142,9 @@ def create(owner: str, kind: str, source: bytes, selection: ProfileSnapshot) -> 
     identifier = str(row["id"])
     try:
         files.write(identifier, f"original.{kind}", source)
+        name = display_name(filename)
+        if name:
+            files.write(identifier, "name.txt", name.encode("utf-8"))
         launch(owner, identifier, 1, "review")
     except Exception:
         with suppress(OfficeNotFoundError):
@@ -272,9 +288,7 @@ def state(owner: str, identifier: str) -> dict[str, Any]:
         "revision": row["revision"],
         "expires_at": row["expires_at"].isoformat() if isinstance(row["expires_at"], datetime) else None,
         "error_code": row["error_code"],
-        "error_detail": _MESSAGES.get(row["error_code"], "Не удалось обработать документ.")
-        if row["error_code"]
-        else None,
+        "error_detail": error_detail(row["error_code"]),
         "review": None,
         "decisions": [],
         "processing": None,

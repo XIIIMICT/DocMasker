@@ -285,6 +285,15 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
   result, never from mutable browser preferences. Category presets do not
   control the security tier, account settings or demasking.
 
+## Personal queue
+
+- `features/queue/` displays the authenticated owner's paginated Office
+  sessions and generic jobs. Reopening an Office session selects masking mode
+  and preserves other sessions; starting another review must not delete them.
+  The queue exposes only the server's status and progress and uses the
+  authorized result, cancellation and deletion endpoints. Bulk cleanup reports
+  its pending background work instead of claiming files are already gone.
+
 ## Authentication
 
 `app/page.tsx` verifies the signed session and redirects unauthenticated

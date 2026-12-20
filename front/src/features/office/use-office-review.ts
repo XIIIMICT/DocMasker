@@ -113,12 +113,10 @@ export function useOfficeReview() {
                 void deleteOffice(value.id).catch(() => {});
                 return;
             }
-            const previous = currentId.current;
             currentId.current = value.id;
             remember(value.id);
             setDocument(value);
             setVisible(true);
-            if (previous && previous !== value.id) void deleteOffice(previous).catch(() => {});
         } catch (cause) {
             if (!controller.signal.aborted)
                 setError(cause instanceof Error ? cause.message : "Не удалось загрузить документ.");
@@ -126,6 +124,41 @@ export function useOfficeReview() {
             if (upload.current === controller) upload.current = null;
             setBusy(false);
         }
+    }
+
+    async function openById(id: string) {
+        if (busy || !UUID.test(id)) return false;
+        mutation.current += 1;
+        const previous = currentId.current;
+        currentId.current = id;
+        setBusy(true);
+        setError("");
+        setPollError("");
+        try {
+            const value = await getOffice(id);
+            if (currentId.current !== id) return false;
+            setDocument(value);
+            setVisible(true);
+            remember(id);
+            return true;
+        } catch (cause) {
+            if (currentId.current === id) currentId.current = previous;
+            setError(cause instanceof Error ? cause.message : "Не удалось открыть документ.");
+            return false;
+        } finally {
+            setBusy(false);
+        }
+    }
+
+    function forget(id: string) {
+        if (currentId.current !== id) return;
+        mutation.current += 1;
+        currentId.current = null;
+        setDocument(null);
+        setVisible(false);
+        setError("");
+        setPollError("");
+        remember(null);
     }
 
     async function save(decisions: Decision[]) {
@@ -192,6 +225,8 @@ export function useOfficeReview() {
         save,
         confirm,
         cancel,
+        openById,
+        forget,
         open: () => setVisible(true),
         close: () => setVisible(false),
     };

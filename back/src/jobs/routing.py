@@ -12,11 +12,12 @@ from pathlib import Path
 from typing import IO, TYPE_CHECKING
 
 from src.config import Settings, get_settings
+from src.errors import ApiError
 
 from .dependencies import artifact_store, job_repository, should_use_job
 from .models import JobKind
 from .readiness import check_artifact_storage
-from .repository import IllegalTransitionError
+from .repository import IllegalTransitionError, JobNotFoundError
 from .schemas import JobAccepted
 
 if TYPE_CHECKING:
@@ -32,6 +33,17 @@ def _touch_or_raise(repo: JobRepository, job_id: str) -> None:
     if not repo.touch_staging(job_id):
         msg = "staging lease lost during upload"
         raise IllegalTransitionError(msg)
+
+
+def _raise_if_cleared(repo: JobRepository, job_id: str, error: Exception) -> None:
+    if not isinstance(error, IllegalTransitionError):
+        return
+    try:
+        cleared = repo.get(job_id).error_code == "queue_cleared"
+    except JobNotFoundError:
+        return
+    if cleared:
+        raise ApiError("queue_cleared", "Задание отменено при очистке очереди.", 409) from error
 
 
 def job_urls(job_id: str) -> tuple[str, str]:
@@ -107,9 +119,10 @@ def _enqueue(
         store.write(staged.id, "kind", kind.encode("ascii"))
         if keys_bytes is not None:
             store.write(staged.id, "keys", keys_bytes)
-    except Exception:
+    except Exception as error:
         repo.abort_staging(staged.id, "staging_failed")
         store.delete(staged.id)
+        _raise_if_cleared(repo, staged.id, error)
         raise
     try:
         repo.publish_staging(
@@ -118,9 +131,10 @@ def _enqueue(
             keys_artifact="keys" if keys_bytes is not None else None,
             ttl_seconds=settings.jobs_ttl_seconds,
         )
-    except Exception:
+    except Exception as error:
         repo.abort_staging(staged.id, "staging_failed")
         store.delete(staged.id)
+        _raise_if_cleared(repo, staged.id, error)
         raise
     return accepted(staged.id)
 

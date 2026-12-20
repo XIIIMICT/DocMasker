@@ -1,0 +1,121 @@
+.personal-queue {
+    width: min(100%, 74rem);
+    height: 100%;
+    margin: 0 auto;
+    overflow-y: auto;
+    padding: 1.5rem;
+}
+.personal-queue__top,
+.personal-queue__item,
+.personal-queue__actions,
+.personal-queue__pages {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+}
+.personal-queue__top h1 {
+    font-size: 1.5rem;
+    font-weight: 700;
+}
+.personal-queue__top p,
+.personal-queue__item-main span,
+.personal-queue__item-main small {
+    color: var(--muted);
+}
+.personal-queue__counters {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 0.75rem;
+    margin: 1.5rem 0 1rem;
+}
+.personal-queue__counters button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.25rem;
+    padding: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--surface);
+}
+.personal-queue__counters strong {
+    font-size: 1.5rem;
+}
+.personal-queue__filters {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem;
+    margin-bottom: 1rem;
+}
+.personal-queue__list {
+    display: grid;
+    gap: 0.75rem;
+}
+.personal-queue__item {
+    padding: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--surface);
+}
+.personal-queue__item-main {
+    display: grid;
+    gap: 0.25rem;
+    min-width: 0;
+}
+.personal-queue__item-main span,
+.personal-queue__item-main small {
+    font-size: 0.875rem;
+}
+.personal-queue__item-main .personal-queue__error,
+.personal-queue__error {
+    color: var(--danger);
+}
+.personal-queue__progress {
+    display: flex;
+    align-items: center;
+    gap: 0.5rem;
+}
+.personal-queue__progress progress {
+    width: min(16rem, 45vw);
+    accent-color: var(--accent);
+}
+.personal-queue__actions {
+    flex-wrap: wrap;
+    justify-content: flex-end;
+    gap: 0.25rem;
+}
+.personal-queue__download {
+    color: var(--accent);
+    font-weight: 600;
+    padding: 0.5rem;
+}
+.personal-queue__pages {
+    justify-content: center;
+    margin: 1rem 0;
+}
+.personal-queue__empty {
+    padding: 2rem;
+    text-align: center;
+    color: var(--muted);
+}
+.personal-queue__notice {
+    padding: 0.75rem 0;
+    color: var(--muted);
+}
+@media (max-width: 48rem) {
+    .personal-queue {
+        padding: 1rem;
+    }
+    .personal-queue__counters {
+        grid-template-columns: repeat(2, 1fr);
+    }
+    .personal-queue__item,
+    .personal-queue__top {
+        align-items: flex-start;
+        flex-direction: column;
+    }
+    .personal-queue__actions {
+        justify-content: flex-start;
+    }
+}

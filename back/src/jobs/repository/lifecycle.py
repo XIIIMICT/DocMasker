@@ -146,11 +146,14 @@ class LifecycleMixin(RepositoryBase):
         cutoff = datetime.fromtimestamp(now, UTC)
         with self._session() as session:
             rows = session.execute(
-                select(jobs).where(
+                select(jobs)
+                .where(
                     jobs.c.status.in_(("succeeded", "failed", "cancelled", "expired")),
                     jobs.c.result_expires_at.is_not(None),
                     jobs.c.result_expires_at <= cutoff,
                 )
+                .order_by(jobs.c.result_expires_at, jobs.c.id)
+                .limit(100)
             ).all()
         return [_row_to_job(row) for row in rows]
 

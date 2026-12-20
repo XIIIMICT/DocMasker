@@ -15,7 +15,11 @@ async function forward(request: Request, { params }: OfficeContext) {
     const recover = method === "POST" && root === "recover" && path.length === 1;
     const validId = root === "documents" && !!id && idPattern.test(id);
     const document = validId && path.length === 2 && ["GET", "PATCH", "DELETE"].includes(method);
-    const confirm = validId && path.length === 3 && action === "confirm" && method === "POST";
+    const confirm =
+        validId &&
+        path.length === 3 &&
+        ["confirm", "retry"].includes(action ?? "") &&
+        method === "POST";
     const download =
         validId &&
         path.length === 4 &&
@@ -24,7 +28,8 @@ async function forward(request: Request, { params }: OfficeContext) {
         method === "GET";
     if (!(features || create || recover || document || confirm || download))
         return proxyError(404, "office_not_found", "Документ не найден.");
-    const hasBody = create || recover || confirm || (document && method === "PATCH");
+    const hasBody =
+        create || recover || (confirm && action === "confirm") || (document && method === "PATCH");
     const contentType = request.headers.get("Content-Type");
     const init = {
         method,

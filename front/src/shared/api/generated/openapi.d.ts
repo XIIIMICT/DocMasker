@@ -114,6 +114,16 @@ export interface BodyUnmaskFileEndpointApiUnmaskFilePost {
     keys: string;
 }
 
+/** ClearResult */
+export interface ClearResult {
+    /** Deleted */
+    deleted: number;
+    /** Failed */
+    failed: number;
+    /** Pending */
+    pending: number;
+}
+
 /** ConfirmRequest */
 export interface ConfirmRequest {
     /**
@@ -358,6 +368,49 @@ export interface ProfileSnapshot {
      * @pattern ^[a-f0-9]{64}$
      */
     snapshot_id: string;
+}
+
+/** QueueItem */
+export interface QueueItem {
+    /** Category */
+    category: string;
+    /**
+     * Created At
+     * @format date-time
+     */
+    created_at: string;
+    /** Error Detail */
+    error_detail: string | null;
+    /** Expires At */
+    expires_at: string | null;
+    /** Has Result */
+    has_result: boolean;
+    /** Id */
+    id: string;
+    /** Kind */
+    kind: string;
+    /** Name */
+    name: string | null;
+    /** Phase */
+    phase: string | null;
+    /** Progress */
+    progress: number;
+    /** Retryable */
+    retryable: boolean;
+    /** State */
+    state: string;
+    /** Type */
+    type: "office" | "job";
+}
+
+/** QueuePage */
+export interface QueuePage {
+    /** Counts */
+    counts: Record<string, number>;
+    /** Items */
+    items: QueueItem[];
+    /** Next Cursor */
+    next_cursor: string | null;
 }
 
 /**
