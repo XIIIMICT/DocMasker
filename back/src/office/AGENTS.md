@@ -25,6 +25,10 @@ belong in `docs/DOCX_SUPPORT.md`, `docs/ARCHITECTURE.md`, `docs/API.md` and
   under the private jobs volume. Keep original bytes and analysis out of SQL;
   do not introduce host paths, filenames, or arbitrary artifact names into the
   repository API.
-- The repository and storage are foundations only until a router and executor
-  are connected. Do not expose a review action as successful before that path
-  can produce and verify its analysis artifact.
+- `router.py`, `service.py` and `jobs.py` connect the private ledger to the
+  worker. A review becomes ready only after its analysis and source binding
+  are checked. An unattached reservation times out without invalidating a job
+  that was attached concurrently. Worker maintenance revokes expired reviews,
+  cancels active jobs and removes their private artifacts before purging rows.
+- A derived write must not recreate a deleted review directory. Keep cleanup
+  retryable when a worker still owns a job or an artifact cannot be removed.

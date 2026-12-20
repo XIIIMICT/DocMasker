@@ -53,6 +53,9 @@ no runtime behaviour lives there.
 
 - Active jobs never expire. The TTL clock starts when the job reaches a terminal state (`succeed` / terminal `fail` set `result_expires_at = now + jobs_ttl_seconds`); `expired_jobs` sweeps only terminal rows past that deadline and `remove_expired` deletes rows after their artifacts are gone. GC never touches active rows.
 - Queued jobs past their queue deadline transition to `expired` with `error_code = queue_timeout`. Failed/cancelled rows get a bounded retention before sweep.
+- The worker also sweeps revoked and expired Office reviews. It cancels their
+  owner-matched internal jobs, waits for running jobs to become terminal, then
+  removes their job and review artifacts before purging the ledger row.
 
 ## Artifacts & cache ownership
 

@@ -4,8 +4,10 @@ DocMasker masks `.docx` at the **OPC package level**. `back/src/masking/ooxml/`
 builds a namespace-aware inventory from `[Content_Types].xml` and relationship
 files (QName/URI, never hardcoded prefixes), parses selected XML parts with
 `defusedxml.lxml` (no DTD, no external entities, no network) and rewrites
-text-node slices. Only modified ZIP entries are re-serialized; **all other
-entries are copied byte-for-byte**. `python-docx` is no longer used for masking.
+text-node slices. The direct mask and unmask transforms re-serialize only
+modified ZIP entries and copy all others byte-for-byte. The Office review
+workflow below sanitizes the package before publication. `python-docx` is used
+for synthetic tests.
 
 The implementation is split into three modules with a one-way dependency graph:
 `ooxml/inventory.py` owns the namespace URI constants, disposition registry,
@@ -16,6 +18,54 @@ inventory imports neither containers nor the transform, containers imports
 neither the inventory nor the transform, and `package.py` re-exports every name
 previously defined there — existing imports from `ooxml/package.py` (including
 monkeypatched globals such as `_read_part` and `_transform_part`) keep working.
+
+## Office review and confirmation
+
+The reviewed DOCX workflow uses `back/src/office/docx.py` and the existing OPC
+inventory. `masking/ooxml/review.py` builds an ordered list of paragraphs for
+the main story, tables, headers, footers, footnotes and endnotes. Blank
+paragraphs contribute to the paragraph ordinal. Each source location combines
+the part name, container index and exact source slice. Offsets count Unicode
+code points. A run tab contributes one tab character, a line break contributes
+one newline and paragraph tab stops contribute no text. Selections stay within
+one container and must follow complete grapheme boundaries, including combining
+characters and joined emoji. Run boundaries and formatting survive a
+replacement spanning adjacent runs.
+
+The Office adapter checks the package type, root Word relationship, content
+types and document body before analysis. Its admission rules differ from the
+direct transform because a reviewer must be able to inspect each proposed
+replacement.
+
+| Content | Reviewed Word copy |
+|---|---|
+| Unbound, well-formed Custom XML store | Removed with its relationships and overrides for native Word input. A binding, a live reference or an unrecognized store blocks analysis. Converted RTF receives no such cleanup. |
+| Thumbnail, core and application properties | Thumbnail removed from the review copy. Properties cleared on confirmation. |
+| Tracked changes and comments | Review uses visible insertions. Confirmation accepts insertions, discards deletions and removes revision history, authors, comment parts, anchors and relationship references. |
+| Live Word fields | Only complete PAGE and NUMPAGES fields with a decimal cache inside one header or footer paragraph are accepted when pagination is enabled. Unknown or incomplete fields block review. |
+| External relationships, unsupported relationship types, linked or embedded objects, images, drawings, macros, unsupported XML, unverifiable text | Blocked before review. No image OCR is performed on this path. |
+| Monetary amounts | Opt-in. Explicit currency and simple unmerged table headings can identify amounts. Numeric subranges preserve the surrounding currency text. Ambiguous merged and nested table headings cannot infer amounts. |
+
+The editor supplies one boolean decision per detected location. The worker
+rebuilds the proposals and checks each supplied locator against the immutable
+normalized source. Additional manual ranges require an enabled category and
+an exact text match. Duplicate IDs, missing decisions, overlapping accepted
+ranges, invalid locators and literal marker collisions block confirmation.
+With no detected proposals the user must explicitly confirm that outcome.
+Analysis stops if more than 10,000 proposals are needed or the accumulated
+JSON size of blocks and proposals exceeds 40 MiB. The worker checks the size
+of the entire serialized artifact again.
+
+Confirmation compares every resulting paragraph with the expected slices.
+It checks XML text, decoded attribute values and ZIP entry names for accepted
+values and original core authors. An identical value left in another occurrence,
+even a rejected one, blocks publication. For money, it checks each exact
+replacement by location and searches for the complete accepted amount, so
+isolated kopek digits cannot collide with unrelated layout constants. The
+result uses a fresh ZIP envelope. The worker binds the source, selection,
+engine, converter, revision and decisions and verifies the result hash before
+publication. The portable recovery pair restores the original file bytes,
+including material excluded from the masked copy.
 
 ## Bounded inventory and single-pass transform
 
@@ -252,7 +302,11 @@ is a product decision rather than part of this safety change.
 ## Frontend preview isolation
 
 `front/src/shared/ui/docx-viewer.tsx` renders every Blob generation into its
-own **detached** `document.createElement("div")` staging host. Only a still
+own **detached** `document.createElement("div")` staging host. It disables
+`docx-preview` HTML alt chunks, removes active elements, event handlers and
+external resource links, and places the result into a sandboxed iframe with
+scripts disabled. Its Content Security Policy restricts document resources to
+local blob/data images and fonts. The outer surface owns scrolling. Only a still
 current generation moves those nodes (via `replaceChildren(...nodes)`) into
 the visible `.docx-viewer__surface`; an already-started `renderAsync` that
 finishes after a blob switch can only write into its own obsolete host and is
@@ -391,6 +445,10 @@ publishes no bundle), `use-job-lifecycle.test.ts` (unmount aborts local
 polling without a server `DELETE`) and the existing unpack/failure tests.
 
 ## Tests
+
+`back/tests/test_office_docx.py` exercises strict Office admission, normalized
+source identity, category selection, table amounts, multi-run and manual edits,
+metadata cleanup, residue checks, review budgets and exact pair recovery.
 
 `back/tests/test_ooxml.py` builds synthetic OPC fixtures by hand: default
 namespace and custom-prefix variants, PII beyond byte 65,536, footnotes,

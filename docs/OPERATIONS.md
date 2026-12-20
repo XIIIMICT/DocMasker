@@ -20,8 +20,7 @@ From the repository root, in this order:
 cp .env.example .env          # once; root is the single source of settings
 just deps                     # uv sync (back) + bun install (front)
 just db-stand                 # docker compose up -d --wait postgres valkey
-just seed                     # Alembic to 3248fa2b6afd + verify the schema contract
-just auth-stand               # local Keycloak (after setting auth values in .env)
+just seed                     # apply migrations and prepare the local Keycloak test user
 just dev                      # or: just prod
 ```
 
@@ -33,7 +32,8 @@ runs. `POSTGRES_PASSWORD` is read from the same components in both places.
 The local seed also creates the test login from `SUPPORT_MAIL`. See
 `docs/KEYCLOAK.md` for its scope and repeated-run behavior.
 
-- `just dev` starts `back-dev`, `dm-worker-dev`, `dm-front-dev` with
+- `just dev` starts `back-dev`, `dm-worker-dev`, `dm-front-dev` and the
+  isolated `office-runner` with
   `develop.watch` hot-reload; `just prod` starts `dm-back`, `dm-worker`,
   `dm-front`. Sync a running dev stack by restarting with `just dev`
   (compose `--watch`), never `docker cp`.
@@ -64,8 +64,9 @@ The local seed also creates the test login from `SUPPORT_MAIL`. See
   adds nullable `jobs.owner_sub` and owner/queue/expiry indexes;
   `0005_document_workflows` adds processing lanes and owner-scoped Office
   review/batch metadata with cleanup indexes. `3248fa2b6afd`
-  adds the persisted user theme preference. Head is
-  `3248fa2b6afd`;
+  adds the persisted user theme preference. `0006_office_reservation` records
+  when a review operation starts so an interrupted enqueue can be recovered.
+  Head is `0006_office_reservation`;
   run to `head` only. Existing jobs stay ownerless and are never assigned to the
   first user; drain them before migration or let their retention expire.
   Ownerless jobs are not readable through the authenticated API. The schema
@@ -107,7 +108,7 @@ Maintenance sequence (announce the window; stop writers before DDL):
 just migrate-docker-current          # read-only: revision before
 docker compose --profile prod stop worker back   # skip if the stack is not up yet
 just migrate-docker                  # one-off `alembic upgrade head`
-just migrate-docker-current          # expect 3248fa2b6afd (head)
+just migrate-docker-current          # expect 0006_office_reservation (head)
 docker compose --profile prod up -d --no-build back worker front
 ```
 
@@ -175,7 +176,7 @@ DSN). The §2.2 preflight still follows it for all three recipes: an explicit
 # from the repository root; shell opt-ins, never .env
 just seed-docker-current       # read-only baseline: current revision + schema contract
 just seed-docker               # additive/idempotent seed, no --reset
-just seed-docker-current       # expect 3248fa2b6afd + all schema items PRESENT
+just seed-docker-current       # expect 0006_office_reservation + all schema items PRESENT
 ```
 
 `seed-docker` runs exactly:
@@ -201,7 +202,7 @@ docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
   run --rm --no-deps -T -e DATABASE_URL back python -m src.scripts.check_schema_contract
 ```
 
-A revision of `3248fa2b6afd` **and** the complete schema contract
+A revision of `0006_office_reservation` **and** the complete schema contract
 are both required by the read-only check. `alembic_version` alone can lie,
 and `upgrade head` is a no-op when it already reports head but a column is
 missing. No row is deleted or assigned an owner by these recipes.
@@ -210,7 +211,7 @@ missing. No row is deleted or assigned an owner by these recipes.
 only when missing, runs `alembic upgrade head` (a no-op at head) and verifies
 the required schema is present. A re-run at head logs success and changes no rows; a canary row
 survives it (verified on a disposable stand, `docs/TESTING.md`). A database at
-`0001` is advanced through `3248fa2b6afd`; a database already at
+`0001` is advanced through `0006_office_reservation`; a database already at
 head is left as-is.
 
 **Destructive path — separate recipe.** `seed-docker-reset` is the **only**
@@ -340,6 +341,12 @@ history.
   Failed/cancelled rows have bounded retention
   (`test_jobs_store.py::test_active_jobs_are_never_swept`,
   `::test_result_ttl_starts_on_completion`).
+- **Office review cleanup:** the worker revokes expired reviews before
+  cancelling their owner-matched internal jobs. It retains files while a job
+  is running or cancelling, then removes job and review artifacts and the
+  revoked ledger row. Failed cleanup is retried on a later pass. A reservation
+  with no attached job is marked failed on the next read after twice
+  `STAGING_LEASE_SECONDS` or 120 seconds, whichever is longer.
 - **Cancellation:** `DELETE /api/jobs/{id}` makes a queued job terminal
   immediately; for a running job it sets `cancelling` and the worker
   acknowledges at cooperative checkpoints. A cancelled job publishes neither

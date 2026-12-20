@@ -293,11 +293,20 @@ export function UnmaskResultPane({
                     rows={12}
                 />
             ) : restoredFile ? (
-                <DocxViewer
-                    blob={restoredFile.blob}
-                    surfaceRef={restoredDocRef}
-                    highlight={restoredValues}
-                />
+                restoredFile.name.toLowerCase().endsWith(".docx") ? (
+                    <DocxViewer
+                        blob={restoredFile.blob}
+                        surfaceRef={restoredDocRef}
+                        highlight={restoredValues}
+                    />
+                ) : (
+                    <p>
+                        Оригинал готов к скачиванию.
+                        {restoredFile.name.toLowerCase().endsWith(".xlsm")
+                            ? " Восстановленный файл может содержать макросы."
+                            : ""}
+                    </p>
+                )
             ) : inFileMode ? (
                 <DocPreviewShell
                     title="Ожидание"

@@ -97,3 +97,25 @@ def test_owner_delete_revokes_token_before_cleanup() -> None:
         repository.get(identifier, OWNER)
     with pytest.raises(OfficeNotFoundError):
         repository.soft_delete(identifier, OTHER_OWNER)
+
+
+def test_stale_reservation_fails_only_when_no_job_was_attached() -> None:
+    repository = _repository()
+    first = str(repository.create(OWNER, "docx", SOURCE_HASH)["id"])
+    first_token = str(repository.reserve(first, OWNER, 1, "review")["operation_token"])
+    second = str(repository.create(OWNER, "docx", SOURCE_HASH)["id"])
+    second_token = str(repository.reserve(second, OWNER, 1, "review")["operation_token"])
+    job = job_repository().create("office_review", max_active=16, ttl_seconds=3600, owner_sub=OWNER)
+    assert repository.attach_job(second, OWNER, second_token, job.id, "review")
+    with job_repository().engine.begin() as connection:
+        connection.execute(
+            text(
+                "UPDATE office_reviews SET operation_started_at=now() - interval '1 hour' WHERE id IN (:first, :second)"
+            ),
+            {"first": uuid.UUID(first), "second": uuid.UUID(second)},
+        )
+
+    assert repository.expire_unattached(first, OWNER, first_token)
+    assert repository.get(first, OWNER)["error_code"] == "queue_unavailable"
+    assert not repository.expire_unattached(second, OWNER, second_token)
+    assert repository.get(second, OWNER)["state"] == "queued"

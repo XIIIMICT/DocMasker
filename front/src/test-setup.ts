@@ -12,6 +12,14 @@ Object.defineProperties(globalThis, {
     navigator: { configurable: true, value: domWindow.navigator, writable: true },
     HTMLElement: { configurable: true, value: domWindow.HTMLElement, writable: true },
     HTMLInputElement: { configurable: true, value: domWindow.HTMLInputElement, writable: true },
+    HTMLButtonElement: { configurable: true, value: domWindow.HTMLButtonElement, writable: true },
+    HTMLAnchorElement: { configurable: true, value: domWindow.HTMLAnchorElement, writable: true },
+    HTMLTextAreaElement: {
+        configurable: true,
+        value: domWindow.HTMLTextAreaElement,
+        writable: true,
+    },
+    HTMLSelectElement: { configurable: true, value: domWindow.HTMLSelectElement, writable: true },
     customElements: { configurable: true, value: domWindow.customElements, writable: true },
     getComputedStyle: {
         configurable: true,

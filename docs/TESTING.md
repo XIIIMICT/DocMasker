@@ -73,19 +73,19 @@ or axe dependency). See `front/AGENTS.md` for stack/command details.
 
 ### Browser smoke (Playwright, project `smoke`, needs the app and local Keycloak)
 
-The current `--list` run has **74 tests in eleven specs**, with 8 in
+The current `--list` run has **79 tests in twelve specs**, with 8 in
 `auth.spec.ts` (Keycloak login and return, signed session, browser origin, job ownership, profile-only logout and theme settings),
 16 in `smoke.spec.ts` (page/mode/layout and text mask+unmask), 4 in
 `smoke-file.spec.ts` (DOCX masking, placeholder highlighting, unused keys,
-stats parity), 3 in `smoke-job.spec.ts` (job submission, progress, reload and cancellation,
+review revisions), 3 in `smoke-job.spec.ts` (job submission, progress, reload and cancellation,
 result manifest), 4 in `smoke-intake.spec.ts` (format routing, paired uploads, mobile layout),
 3 in `smoke-review.spec.ts` (TXT round-trip, mode switch, keyboard cancellation, manual masking),
-4 in `smoke-profiles.spec.ts` (preset results, custom TXT selection, Word handoff and worker reload), 20 in `smoke-a11y.spec.ts` (6 support-link/motion/focus,
+4 in `smoke-profiles.spec.ts` (preset results, custom TXT selection, Word handoff and worker reload), 5 in `smoke-office.spec.ts` (preview isolation, DOCX and XLSM recovery, XLSX review), 20 in `smoke-a11y.spec.ts` (6 support-link/motion/focus,
 11 axe scans, 3 keyboard/perceivability), 10 hover, 1 rerender, 1 health:
 `front/e2e/health.spec.ts`, `front/e2e/auth.spec.ts`, `front/e2e/smoke.spec.ts`,
 `front/e2e/smoke-file.spec.ts`, `front/e2e/smoke-job.spec.ts`,
 `front/e2e/smoke-intake.spec.ts`, `front/e2e/smoke-review.spec.ts`,
-`front/e2e/smoke-profiles.spec.ts`,
+`front/e2e/smoke-profiles.spec.ts`, `front/e2e/smoke-office.spec.ts`,
 `front/e2e/smoke-a11y.spec.ts`, `front/e2e/rerender-smoke.spec.ts`,
 `front/e2e/hover-smoke.spec.ts`. The split moved whole `test(...)` blocks with
 no assertion changes; shared constants (`MASK_DATA`, `DEMASK_DATA`, both DOCX
@@ -98,9 +98,9 @@ helper used only by the a11y spec (`focusByKeyboard`) stays local to it.
 `*-probe*` and `probe/` files are excluded. CI's `production` job first runs
 `bunx --no-install playwright test --project=smoke --list` and passes the
 listing to `bun e2e/check-smoke-discovery.mjs smoke-tests.txt`. That guard
-requires all eleven exact spec basenames, at least 8 tests in the auth spec,
+requires all twelve exact spec basenames, at least 8 tests in the auth spec,
 16 in the main spec, 4 in the file spec, 3 in the job spec, 4 in intake, 3 in review,
-4 in masking profiles, 20 in the a11y spec and 74 in the
+4 in masking profiles, 5 in Office, 20 in the a11y spec and 79 in the
 project — the per-spec floors preserve the old 43-test main-suite coverage
 (16+4+3+20) individually and require the eight authentication checks, so a broken
 `testMatch` or a rename cannot silently drop a suite (`.github/workflows/ci.yaml`, mirrored by
@@ -115,7 +115,7 @@ bun e2e/check-smoke-discovery.mjs smoke-tests.txt
 Historical negative proofs (recorded before the split, in **copies** of the
 listing — no committed spec was touched) renamed or removed the
 `smoke.spec.ts` entries and the guard exited 1. The current guard checks all
-eleven basenames plus the 8/16/4/3/4/3/4/20 per-spec floors and the 74-test floor,
+twelve basenames plus the 8/16/4/3/4/3/4/5/20 per-spec floors and the 79-test floor,
 so the same rename/removal drill still fails. Before Playwright starts, its
 `globalSetup` performs a real Keycloak login and writes a synthetic session to
 the ignored `front/.auth/smoke.json`. The auth spec signs in a second user,
@@ -160,7 +160,7 @@ current state"; contracts: `docs/FRONTEND-AUDIT.md`.
 | Previous-schema / live-data migration | **Drilled (disposable schema)** / **OPEN on target** | `test_migration_ownership.py::test_upgrade_preserves_existing_ownerless_job` creates a pre-ownership queued row at `0002_staging_recovery`, upgrades through head, then verifies its state survives and `owner_sub` remains NULL; no production DB is contacted |
 | Docker seed without `ALLOW_SEED` | **Covered** | `test_seed_guard.py` proves exit 2 for a missing/wrong opt-in for **any** target before preflight/build/container; no password or DSN is printed. Negative end-to-end proof on a disposable stand: `just seed-docker` stops at the guard with no preflight/compose output |
 | Destructive seed without `ALLOW_SEED_RESET` / backup ack | **Covered** | `test_seed_guard.py` covers both directions (reset requires `ALLOW_SEED`, `ALLOW_SEED_RESET` and `SEED_BACKUP_VERIFIED`); the safe recipe never passes `--reset` |
-| Additive seed idempotency + head/schema gate | **Drilled (local)** / **Covered (nightly)** | Two `just seed-docker` runs on a disposable scratch schema leave a canary row intact; `just seed-docker-current` asserts head `3248fa2b6afd` and the owner/workflow/profile schema contract; migration tests cover users, owner-scoped jobs, processing lanes, reviews, batches and persisted user theme. Nightly `seed_smoke` repeats with a throwaway schema and `DROP SCHEMA ... CASCADE`; no production DB is contacted |
+| Additive seed idempotency + head/schema gate | **Drilled (local)** / **Covered (nightly)** | Two `just seed-docker` runs on a disposable scratch schema leave a canary row intact; `just seed-docker-current` asserts head `0006_office_reservation` and the owner/workflow/profile schema contract; migration tests cover users, owner-scoped jobs, processing lanes, reviews, batches and persisted user theme. Nightly `seed_smoke` repeats with a throwaway schema and `DROP SCHEMA ... CASCADE`; no production DB is contacted |
 | Two workers claim without duplicate live ownership; `SKIP LOCKED` | **Covered** | `test_jobs_store.py::test_concurrent_claims_never_share_a_lease`, `::test_claim_is_exclusive_and_bounded`, `::test_staging_is_not_claimable` |
 | Heartbeat survives a blocking operation beyond the lease | **Covered** | `test_jobs_worker.py::test_heartbeat_keeps_a_long_operation_owned` (sleeps >2 lease intervals), `::test_lease_loss_stops_execution` |
 | Stale fencing token cannot heartbeat / fail / cancel / succeed / publish | **Covered** | `test_jobs_worker.py::test_stale_token_cannot_publish_a_result`; `test_jobs_store.py::test_heartbeat_fails_without_ownership` |

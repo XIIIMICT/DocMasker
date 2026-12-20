@@ -59,7 +59,7 @@ export function MaskInputPane({
             {!inFileMode && !activeJob ? (
                 <UploadDropzone
                     label="Перетащите документ сюда"
-                    description="Для маскировки — Word (.docx) или TXT. Для просмотра имени и размера — RTF, Excel, PDF или ZIP."
+                    description="Word, Excel или TXT. Доступность RTF показывается после выбора. PDF и ZIP пока недоступны."
                     buttonLabel={textName != null ? "Выбрать другой файл" : "Выбрать файл"}
                     onChoose={onFileActionPress}
                     dragging={dragging}
@@ -207,7 +207,7 @@ export function DemaskInputPane({
                 {!activeJob ? (
                     <UploadDropzone
                         label="Перетащите документ и ключи сюда"
-                        description="DOCX или TXT вместе с YAML. Можно выбрать оба файла сразу."
+                        description="DOCX, XLSX или TXT вместе с YAML. Можно выбрать оба файла сразу."
                         buttonLabel="Выбрать документ и ключи"
                         dragging={dragging}
                         disabled={busy}
@@ -217,7 +217,11 @@ export function DemaskInputPane({
                 ) : null}
                 <Tabs.Panel id="data" className="pane-tabs__panel">
                     {inFileMode && selectedFile ? (
-                        <DocxViewer blob={selectedFile} surfaceRef={sourceDocRef} />
+                        selectedFile.name.toLowerCase().endsWith(".docx") ? (
+                            <DocxViewer blob={selectedFile} surfaceRef={sourceDocRef} />
+                        ) : (
+                            <p className="editor-pane__file">Выбран файл {selectedFile.name}</p>
+                        )
                     ) : (
                         <TextArea
                             ref={inputTextRef}

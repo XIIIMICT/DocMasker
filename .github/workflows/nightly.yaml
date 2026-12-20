@@ -393,7 +393,7 @@ jobs:
           current=$(docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
             run --rm --no-deps -T -e DATABASE_URL back alembic current)
           echo "$current"
-          echo "$current" | grep -q '3248fa2b6afd'
+          echo "$current" | grep -q '0006_office_reservation'
           docker compose -f compose.yaml -f infra/compose.migrate.yaml --profile prod \
             run --rm --no-deps -T -e DATABASE_URL back python -m src.scripts.check_schema_contract
       - name: Drop throwaway schema
@@ -471,7 +471,7 @@ jobs:
           # the normal recipe output (both streams) for the assertions.
           current=$(just seed-docker-current 2>&1)
           echo "$current"
-          echo "$current" | grep -q '3248fa2b6afd'
+          echo "$current" | grep -q '0006_office_reservation'
           echo "$current" | grep -q 'column:jobs.staging_until: PRESENT'
           echo "$current" | grep -q 'table:office_reviews: PRESENT'
       - name: Drop throwaway schema

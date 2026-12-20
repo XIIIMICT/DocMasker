@@ -388,14 +388,14 @@ test.describe("axe WCAG 2/2.1 A/AA scans", () => {
         await expect(
             page.getByText("Файл замаскируется после нажатия «Замаскировать»"),
         ).toBeVisible();
-        await page.waitForFunction(
-            () => document.querySelectorAll(".docx-viewer__surface p").length > 0,
-        );
+        await expect(
+            page.frameLocator(".docx-viewer__surface iframe").locator("p").first(),
+        ).toBeVisible();
         await expectNoWcagViolations(page, "DOCX / preview + status");
     });
 
     test("axe: ошибка обработки DOCX", async ({ page }) => {
-        await page.route("**/api/mask-file", async (route) => {
+        await page.route("**/api/office/documents", async (route) => {
             await route.fulfill({
                 status: 422,
                 contentType: "application/json",
@@ -409,7 +409,9 @@ test.describe("axe WCAG 2/2.1 A/AA scans", () => {
         await page.goto("/");
         await page.setInputFiles(DATA_FILE_INPUT, SAMPLE_DOCX);
         await page.getByRole("button", { name: "Замаскировать" }).click();
-        await expect(page.getByRole("textbox", { name: "Ошибка" })).toHaveValue(/Ошибка:/);
+        await expect(
+            page.getByRole("alert").filter({ hasText: "Файл не прошёл проверку." }),
+        ).toBeVisible();
         await expectNoWcagViolations(page, "DOCX / error");
     });
 

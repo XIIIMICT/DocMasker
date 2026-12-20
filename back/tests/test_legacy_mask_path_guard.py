@@ -24,6 +24,8 @@ class _StubMasker(RuleBasedMasker):
         checkpoint: Callable[[], None] | None = None,
         prefilter: bool = False,
         include_amounts: bool = False,
+        amount_context: str = "",
+        amount_table_context: str = "",
     ) -> list[Entity]:
         return []
 

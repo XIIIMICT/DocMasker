@@ -282,6 +282,48 @@ incompatible snapshot yields 422. Omitting it retains legacy detection.
 The ID contributes to the owner- and input-specific cache and deduplication
 key. Workers validate the stored selection again before reading a cached result.
 
+## Office review and original recovery
+
+All Office endpoints require the authenticated identity and the normal Origin
+check for writes. `GET /api/office/features` reports readiness for each of
+`docx`, `xlsx`, `xlsm` and `rtf`. RTF is available only when the isolated
+converter passes its readiness probe.
+
+`POST /api/office/documents` accepts one multipart `file` and a JSON-encoded
+`profile_snapshot`. It returns 202 with an opaque document id, revision and
+state. The snapshot format must be `docx` for DOCX/RTF or `xlsx` for
+XLSX/XLSM. `GET /api/office/documents/{id}` reports processing progress and,
+when ready, the review fragments and proposals for that owner. The review JSON
+contains document content and has the usual `no-store` headers. A different
+owner receives 404. RTF inputs are limited to 8 MiB; the configured upload
+limit also applies when it is lower.
+
+`PATCH /api/office/documents/{id}` takes the current `revision` and a bounded
+`decisions` array. Every accepted or rejected proposal has an `id` and
+boolean `accepted`; manual ranges also carry their exact source coordinates,
+category and text. The request stream is capped at 4 MiB plus 8 KiB of JSON
+envelope before parsing, independently of `Content-Length`. The serialized
+decisions have a 4 MiB limit. A successful edit increments the revision and revokes an
+earlier result. Stale revisions return 409.
+
+`POST /api/office/documents/{id}/confirm` accepts `revision` and the optional
+boolean `allow_no_matches`. It returns 202 while the worker verifies the
+decisions and creates the result. Unresolved or overlapping decisions and
+unsupported content prevent publication. Zero proposals require explicit
+`allow_no_matches=true`. `GET /api/office/documents/{id}/artifacts/result`
+and `/artifacts/keys` serve only the current confirmed revision.
+`DELETE /api/office/documents/{id}` revokes the review and requests
+cancellation. Internal Office job results are not exposed by the generic job
+result endpoint.
+
+`POST /api/office/recover` accepts the result as multipart `file` and its
+separate `keys` file. The result bytes must match the pair exactly; the
+response is the original DOCX, RTF, XLSX or XLSM bytes. Saving the result in
+another program can break the binding. The masked result of an XLSM is an
+XLSX without macros; the recovered original can contain macros. PDF and ZIP
+execution remain outside this Office endpoint. The format-specific admission
+rules and limitations are in `docs/DOCX_SUPPORT.md` and `docs/XLSX_SUPPORT.md`.
+
 ## `POST /api/mask`
 
 The `MaskRequest` body requires `text` and accepts a `text` snapshot. The

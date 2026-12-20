@@ -27,17 +27,18 @@ container. **Exact versions are in `bun.lock`**, not in `package.json` ranges.
 `bun run format` can rewrite line breaks in untouched files — check `git status`
 and `git diff` afterwards. The current unit inventory and the Playwright `smoke`
 discovery guard live in `docs/TESTING.md` §1. The `smoke`
-project currently lists 74 tests in eleven spec files including `health`, `auth` (8 —
+project currently lists 79 tests in twelve spec files including `health`, `auth` (8 —
 Keycloak login/return, session and origin checks, two-user job isolation,
 profile-only theme and logout controls), `smoke` (16 —
 page/mode/layout and text mask+unmask), `smoke-file` (4 — DOCX masking,
-placeholders, unused keys, stats parity), `smoke-job` (3 — job submission,
-cancel, result manifest), `smoke-intake` (4) and `smoke-review` (3), `smoke-profiles` (4), `smoke-a11y` (20 — support motion/focus, axe scans,
+placeholders, unused keys, review revisions), `smoke-job` (3 — job submission,
+cancel, result manifest), `smoke-intake` (4), `smoke-review` (3), `smoke-profiles` (4),
+`smoke-office` (5 — isolation and Office recovery), `smoke-a11y` (20 — support motion/focus, axe scans,
 keyboard), `rerender-smoke` and `hover-smoke`; it needs a prepared stack and
 probe files are excluded. CI pipes `playwright test --project=smoke --list`
-into `bun e2e/check-smoke-discovery.mjs`, which requires all eleven exact
+into `bun e2e/check-smoke-discovery.mjs`, which requires all twelve exact
 basenames, ≥8 in the auth spec, ≥16 in the main spec, ≥4 in the file spec,
-≥3 jobs, ≥4 intake, ≥3 review, ≥4 masking profiles, ≥20 a11y and ≥74 overall — the per-spec floors keep the split's
+≥3 jobs, ≥4 intake, ≥3 review, ≥4 masking profiles, ≥5 Office, ≥20 a11y and ≥79 overall — the per-spec floors keep the split's
 coverage individually guarded. `playwright.config.ts` `testMatch` covers every
 `smoke-*` name. The listing needs no running stack:
 
@@ -112,9 +113,11 @@ TypeScript indexing"). Durable coding rules:
    `renderAsync` server-side. Highlights are applied to rendered DOM **after**
    render, preview-only, idempotent, and guarded by `generationRef` against a
    stale file switch. Each generation renders into its own **detached** staging
-   host; only the current generation moves those nodes into the visible
-   surface, so an already-started `renderAsync` can never overwrite a newer
-   Blob. Obsolete hosts are cleared on switch/unmount/success/failure.
+   host; only the current generation moves sanitized nodes into the
+   script-free sandboxed preview frame. A stale `renderAsync` can never
+   overwrite a newer Blob. The frame CSP blocks external requests and scripts;
+   `renderAltChunks` stays disabled. Obsolete hosts are cleared on
+   switch/unmount/success/failure.
    Downloaded documents are never altered. Preview needles are literal and
    **longest-match-first at the earliest position** (keys order never decides
    an overlap); matching may span neighbouring text nodes of one paragraph but
@@ -126,10 +129,11 @@ TypeScript indexing"). Durable coding rules:
    screens (`<64rem`) stack them; only `.editor-pane__label--mask-input` drops
    its desktop `min-height`. Keep `overflow-y: auto` but hide the scrollbar;
    the page itself must not scroll.
-4. `.txt` is input text, read client-side and never posted to `/api/mask-file`;
-   only `.docx` goes to the file endpoint. Route the picker and drag events
-   through `document-formats.ts` and `use-file-input.ts`. Unavailable formats
-   retain only local name and size. Do not send them to the DOCX endpoint.
+4. `.txt` is input text, read client-side and never posted to `/api/mask-file`.
+   DOCX, XLSX and XLSM use the owner-scoped Office review; RTF is offered only
+   while its isolated converter reports ready. Route the picker and drag events
+   through `document-formats.ts` and `use-file-input.ts`. PDF and ZIP currently
+   retain only local name and size. Do not send them to the Office endpoint.
    Read a recovery document and YAML atomically, in either order. Invalidate
    outstanding reads on new input. Uploaded TXT opens in-page review and
    requires confirmation before either download. Pasted input can skip review.

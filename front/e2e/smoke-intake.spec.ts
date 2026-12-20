@@ -67,6 +67,16 @@ test("форматы переключаются с клавиатуры и со�
 test("общий выбор различает документы, пакеты и сканы, возврат сохраняет черновик", async ({
     page,
 }) => {
+    await page.route("**/api/office/features", (route) =>
+        route.fulfill({
+            json: {
+                docx: true,
+                xlsx: true,
+                xlsm: true,
+                rtf: false,
+            },
+        }),
+    );
     await page.goto("/");
     const field = page.getByRole("textbox", { name: MASK_DATA });
     await field.fill("Черновик");
@@ -78,7 +88,11 @@ test("общий выбор различает документы, пакеты 
         await expect(page.getByRole("list", { name: "Выбранные файлы" })).toContainText(
             "sample." + ext,
         );
-        await expect(page.getByRole("status")).toContainText("недоступна");
+        if (ext === "xlsx" || ext === "xlsm") {
+            await expect(page.getByRole("button", { name: "Начать анализ" })).toBeEnabled();
+        } else {
+            await expect(page.locator(".format-entry__note")).toContainText("недоступна");
+        }
         await expect(page.getByRole("button", { name: "Замаскировать" })).toHaveCount(0);
         await page.getByRole("button", { name: "К документам и тексту" }).click();
         await expect(field).toHaveValue("Черновик");

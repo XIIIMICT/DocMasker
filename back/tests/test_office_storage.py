@@ -38,3 +38,14 @@ def test_office_storage_deletes_only_the_target_document(tmp_path) -> None:
     with pytest.raises(OfficeNotFoundError):
         store.read(first, "original.xlsx", limit=1024)
     assert store.read(second, "original.xlsx", limit=1024) == b"second"
+
+
+def test_late_derived_write_does_not_recreate_deleted_directory(tmp_path) -> None:
+    store = OfficeStore(tmp_path)
+    identifier = str(uuid.uuid4())
+    store.write(identifier, "original.docx", b"original")
+    store.delete(identifier)
+
+    with pytest.raises(OfficeNotFoundError):
+        store.write(identifier, f"analysis-{'1' * 64}.json", b"derived")
+    assert not store.directory(identifier).exists()

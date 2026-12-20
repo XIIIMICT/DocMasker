@@ -11,7 +11,7 @@ by maintainer decision (2026-11-28); automated axe scans and manual
 keyboard/focus review are the agreed coverage. Do not claim a screen-reader
 audit. The 11 axe scans and
 the keyboard/focus outcomes below are the landed evidence; they live in the
-`smoke` spec, whose current inventory is **74 tests / 11 specs**, including
+`smoke` project, whose current inventory is **79 tests / 12 specs**, including
 eight Keycloak, ownership and account checks, seven format and text review scenarios and four masking-profile checks. The new checks include axe scans of the category editor, PDF selection and text review, keyboard navigation of formats and Escape with focus return from review. The recorded **55/55** browser run predates those
 authentication tests and is not evidence for the current inventory. No screen
 reader was performed — see §4.

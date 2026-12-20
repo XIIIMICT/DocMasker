@@ -10,7 +10,7 @@ export const ACCEPT_BY_FORMAT = {
     batch: ".zip",
     pdf: ".pdf",
 } as const;
-export const RECOVERY_ACCEPT = ".docx,.txt,.yaml,.yml";
+export const RECOVERY_ACCEPT = ".docx,.xlsx,.txt,.yaml,.yml";
 
 export function pendingFormat(extension: PendingExtension): DocumentFormat {
     return extension === "zip" ? "batch" : extension === "pdf" ? "pdf" : "office";
@@ -59,18 +59,18 @@ export function selectDocuments(
     if (!recovery && format !== "office" && (!extension || pendingFormat(extension) !== format))
         return { error: format === "pdf" ? "Выберите один файл PDF." : "Выберите один ZIP-архив." };
     if (files.some((file) => !file.size)) return { error: "Файл пуст. Выберите другой файл." };
-    const limit = extension === "zip" ? 20 : 25;
+    const limit = extension === "zip" ? 20 : extension === "rtf" && !recovery ? 8 : 25;
     if (document && document.size > limit * 1024 ** 2)
         return { error: "Размер документа превышает " + limit + " МиБ." };
-    if (key && key.size > 4_000_000)
-        return { error: "Файл ключей слишком большой. Допустимо до 1 000 000 символов." };
+    if (key && key.size > 40 * 1024 ** 2)
+        return { error: "Файл ключей слишком большой. Допустимо до 40 МиБ." };
     if (document && extension && !recovery) {
         return { pending: { extension, name: document.name, size: document.size } };
     }
-    if (document && (extension || !fileKind(document)))
+    if (document && !(recovery && extension === "xlsx") && (extension || !fileKind(document)))
         return {
             error: recovery
-                ? "Выберите DOCX или TXT и ключи в формате YAML."
+                ? "Выберите DOCX, XLSX или TXT и ключи в формате YAML."
                 : "Выберите DOCX, RTF, XLSX, XLSM, TXT, PDF или ZIP.",
         };
     return { data: document, keys: key };

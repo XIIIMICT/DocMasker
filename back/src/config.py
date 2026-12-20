@@ -46,6 +46,7 @@ class Settings(BaseSettings):
     auth_secret: str = Field(default="", validation_alias="AUTH_SECRET")
     auth_identity_ttl_seconds: int = Field(default=60, validation_alias="AUTH_IDENTITY_TTL_SECONDS")
     #: Private artifact spool (shared volume, single-host boundary).
+    office_runner_socket: str = Field(default="", validation_alias="OFFICE_RUNNER_SOCKET")
     jobs_dir: str = Field(default="/app/jobs", validation_alias="JOBS_DIR")
     #: Free-space floor for job admission and worker startup. Default 1 GiB;
     #: operators on smaller volumes may lower it explicitly.

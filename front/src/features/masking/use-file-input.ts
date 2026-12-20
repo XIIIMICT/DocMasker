@@ -45,9 +45,11 @@ export function useFileInput({
 }: FileInputDeps) {
     const [maskFormat, setMaskFormat] = useState<DocumentFormat>("office");
     const [previews, setPreviews] = useState<Partial<Record<DocumentFormat, PendingDocument>>>({});
+    const [pendingFiles, setPendingFiles] = useState<Partial<Record<DocumentFormat, File>>>({});
     const [formatError, setFormatError] = useState<string | null>(null);
     const format = inMaskMode ? maskFormat : "office";
     const preview = inMaskMode ? previews[format] : undefined;
+    const previewFile = preview ? pendingFiles[format] : undefined;
     const generation = useRef({ mask: 0, unmask: 0 });
     const mode = inMaskMode ? "mask" : "unmask";
     const cancelRead = () => ++generation.current[mode];
@@ -72,6 +74,7 @@ export function useFileInput({
         cancelRead();
         setFormatError(null);
         setPreviews((current) => ({ ...current, [format]: undefined }));
+        setPendingFiles((current) => ({ ...current, [format]: undefined }));
     }
 
     async function applyFiles(files: File[], keysOnly = false) {
@@ -87,6 +90,7 @@ export function useFileInput({
             const next = pendingFormat(selection.pending.extension);
             selectFormat(next);
             setPreviews((current) => ({ ...current, [next]: selection.pending }));
+            setPendingFiles((current) => ({ ...current, [next]: files[0] }));
             return;
         }
         const { data, keys } = selection;
@@ -235,6 +239,7 @@ export function useFileInput({
         format,
         selectFormat,
         preview,
+        previewFile,
         clearPreview,
         formatError,
         chooseFiles,

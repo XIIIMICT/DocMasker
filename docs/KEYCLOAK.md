@@ -134,6 +134,8 @@ embedded in the repository.
   OIDC client's registered callback URI.
 - The app records no ID/access tokens, claim values, passwords, documents or
   keys in logs or metrics. Keep logs and `.env` access-controlled.
+- Next development request logging skips the callback URL because its query
+  contains a short-lived authorization code and state.
 - Auth routes are rate-limited in each front process. Configure the trusted
   proxy count only when forwarding headers are overwritten/appended by the
   known proxy chain; never trust a client-supplied forwarding header directly.

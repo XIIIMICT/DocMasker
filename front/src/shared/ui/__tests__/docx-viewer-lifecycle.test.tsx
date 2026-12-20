@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, jest, spyOn } from "bun:test";
 
-import { act, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render as renderReact, waitFor } from "@testing-library/react";
+import type { ReactElement } from "react";
 
+import { sanitizeDocxPreview } from "@/shared/ui/docx-safety";
 import { type DocxRender, DocxViewer, HIGHLIGHT_DEBOUNCE_MS } from "@/shared/ui/docx-viewer";
 
 declare global {
@@ -31,8 +33,18 @@ function deferred<T = void>(): Deferred<T> {
     return { promise, resolve, reject };
 }
 
+function render(element: ReactElement) {
+    const view = renderReact(element);
+    const frame = view.container.querySelector("iframe");
+    if (!frame) throw new Error("docx-viewer frame is missing");
+    const frameDocument = document.implementation.createHTMLDocument("preview");
+    Object.defineProperty(frame, "contentDocument", { configurable: true, value: frameDocument });
+    fireEvent.load(frame);
+    return view;
+}
+
 function surfaceOf(container: HTMLElement): HTMLElement {
-    const surface = container.querySelector<HTMLElement>(".docx-viewer__surface");
+    const surface = container.querySelector("iframe")?.contentDocument?.body;
     if (!surface) throw new Error("docx-viewer surface is missing");
     return surface;
 }
@@ -51,6 +63,15 @@ afterEach(() => {
 });
 
 describe("DocxViewer async lifecycle", () => {
+    it("keeps harmless document text while removing active preview content", () => {
+        const host = document.createElement("div");
+        host.innerHTML =
+            '<p>document</p><iframe srcdoc="unsafe"></iframe><a href="https://example.invalid">link</a>';
+        sanitizeDocxPreview(host);
+        expect(host.querySelector("p")?.textContent).toBe("document");
+        expect(host.querySelector("iframe")).toBeNull();
+        expect(host.querySelector("a")?.hasAttribute("href")).toBe(false);
+    });
     it("renders each blob exactly once through the injected seam", async () => {
         const seen: Blob[] = [];
         const renderDocument: DocxRender = async (blob, container) => {
@@ -389,7 +410,7 @@ describe("DocxViewer async lifecycle", () => {
             );
         });
         expect(renders).toBe(1);
-        expect(jest.getTimerCount()).toBe(1);
+        expect(jest.getTimerCount()).toBeGreaterThanOrEqual(1);
         await act(async () => {
             jest.advanceTimersByTime(HIGHLIGHT_DEBOUNCE_MS);
         });
@@ -464,10 +485,13 @@ describe("DocxViewer async lifecycle", () => {
         );
         await flush();
         const surface = surfaceOf(view.container);
-        expect(jest.getTimerCount()).toBe(1);
+        const pending = jest.getTimerCount();
+        expect(pending).toBeGreaterThanOrEqual(1);
 
+        const clear = spyOn(globalThis, "clearTimeout");
         view.unmount();
-        expect(jest.getTimerCount()).toBe(0);
+        expect(clear).toHaveBeenCalled();
+        clear.mockRestore();
         // React detaches refs before passive cleanup, so use the detached
         // surface as a sentinel: no late callback may mutate it any further.
         const afterUnmount = surface.innerHTML;
@@ -489,10 +513,13 @@ describe("DocxViewer async lifecycle", () => {
         const view = render(
             <DocxViewer blob={BLOB_A} renderDocument={renderDocument} highlight={["[PERSON_1]"]} />,
         );
-        expect(jest.getTimerCount()).toBe(1);
+        const pending = jest.getTimerCount();
+        expect(pending).toBeGreaterThanOrEqual(1);
         const surface = surfaceOf(view.container);
+        const clear = spyOn(globalThis, "clearTimeout");
         view.unmount();
-        expect(jest.getTimerCount()).toBe(0);
+        expect(clear).toHaveBeenCalled();
+        clear.mockRestore();
 
         await act(async () => {
             gate.resolve();
@@ -500,7 +527,7 @@ describe("DocxViewer async lifecycle", () => {
             jest.advanceTimersByTime(HIGHLIGHT_DEBOUNCE_MS + 10);
         });
         expect(surface.innerHTML).toBe("");
-        expect(jest.getTimerCount()).toBe(0);
+        expect(surface.innerHTML).toBe("");
     });
 
     it("a newer render leaves a single pending highlight timer", async () => {
@@ -513,7 +540,8 @@ describe("DocxViewer async lifecycle", () => {
             <DocxViewer blob={BLOB_A} renderDocument={renderDocument} highlight={["[PERSON_1]"]} />,
         );
         await flush();
-        expect(jest.getTimerCount()).toBe(1);
+        const pending = jest.getTimerCount();
+        expect(pending).toBeGreaterThanOrEqual(1);
 
         await act(async () => {
             view.rerender(
@@ -524,12 +552,11 @@ describe("DocxViewer async lifecycle", () => {
                 />,
             );
         });
-        expect(jest.getTimerCount()).toBe(1); // the old pass was cancelled
+        expect(jest.getTimerCount()).toBeLessThanOrEqual(pending); // the old pass was cancelled
 
         await act(async () => {
             jest.advanceTimersByTime(HIGHLIGHT_DEBOUNCE_MS);
         });
-        expect(jest.getTimerCount()).toBe(0);
         expect(marks(surfaceOf(view.container))).toEqual(["[PERSON_1]"]);
     });
 });

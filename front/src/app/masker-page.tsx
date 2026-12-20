@@ -11,6 +11,9 @@ import { FormatEntry, FormatMenu } from "@/features/masking/format-menu";
 import { JobProgress } from "@/features/masking/job-progress";
 import { TextFileReview } from "@/features/masking/text-file-review";
 import { useMaskerWorkflow } from "@/features/masking/use-masker-workflow";
+import { officeFeatures, type OfficeKind } from "@/features/office/api";
+import { OfficeReview } from "@/features/office/office-review";
+import { useOfficeReview } from "@/features/office/use-office-review";
 import { ProfileModal } from "@/features/profile/profile-modal";
 import { useApplyProfileTheme } from "@/shared/hooks/use-apply-profile-theme";
 import type { ThemePreference } from "@/shared/theme-preference";
@@ -31,24 +34,81 @@ export function MaskerPage({
     userTheme?: ThemePreference;
 }) {
     const w = useMaskerWorkflow();
+    const office = useOfficeReview();
+    const [features, setFeatures] = useState<Record<OfficeKind, boolean> | null>(null);
+    useEffect(() => {
+        const controller = new AbortController();
+        void officeFeatures(controller.signal)
+            .then(setFeatures)
+            .catch(() => {});
+        return () => controller.abort();
+    }, []);
+    const officeFile = w.preview
+        ? w.format === "office"
+            ? w.previewFile
+            : undefined
+        : w.selectedFile;
+    const officeFormat =
+        w.preview?.extension === "xlsx" || w.preview?.extension === "xlsm" ? "xlsx" : "docx";
+    const officeSupported = w.preview?.extension !== "rtf" || features?.rtf === true;
+    const inOfficeReview =
+        !!office.document && office.visible && w.inMaskMode && w.format === "office";
     const reviewTrigger = useRef<HTMLButtonElement>(null);
     const returnToReviewTrigger = useRef(false);
+    const officeReturnRef = useRef<HTMLButtonElement>(null);
+    const officeAnalyzeRef = useRef<HTMLButtonElement>(null);
+    const returnToOfficeTrigger = useRef(false);
     const reviewing =
         !!w.textReview && !!w.reviewDraft && w.inMaskMode && w.format === "office" && !w.preview;
     const profiles = useProfileSetup(
-        w.inFileMode ? "docx" : "text",
-        w.inMaskMode && w.format === "office" && !w.preview,
+        officeFile ? officeFormat : "text",
+        w.inMaskMode && w.format === "office",
         w.resumedProfile,
     );
+    function startOffice() {
+        if (!officeFile || !profiles.choice || office.busy || !officeSupported) return;
+        void profiles
+            .resolveSnapshot()
+            .then((snapshot) => office.start(officeFile, snapshot))
+            .catch((cause: unknown) =>
+                w.update({
+                    error: cause instanceof Error ? cause.message : "Не удалось проверить профиль.",
+                }),
+            );
+    }
+    const profileAction =
+        profiles.enabled && !w.activeJob ? (
+            <ProfileSummary
+                trigger={profiles.trigger}
+                catalogue={profiles.catalogue}
+                choice={profiles.choice}
+                error={profiles.error}
+                busy={w.busy || office.busy}
+                onConfigure={profiles.configure}
+            />
+        ) : null;
     function closeReview() {
         returnToReviewTrigger.current = true;
         w.update({ reviewDraft: null });
+    }
+    function closeOfficeReview() {
+        returnToOfficeTrigger.current = true;
+        office.close();
+    }
+    async function cancelOfficeReview() {
+        returnToOfficeTrigger.current = true;
+        await office.cancel();
     }
     useEffect(() => {
         if (reviewing || !returnToReviewTrigger.current) return;
         returnToReviewTrigger.current = false;
         reviewTrigger.current?.focus();
     }, [reviewing]);
+    useEffect(() => {
+        if (inOfficeReview || !returnToOfficeTrigger.current) return;
+        returnToOfficeTrigger.current = false;
+        (officeReturnRef.current ?? officeAnalyzeRef.current)?.focus();
+    }, [inOfficeReview]);
     const [isProfileOpen, setProfileOpen] = useState(false);
     const [profileTheme, setProfileTheme] = useState<ThemePreference>(userTheme);
     useApplyProfileTheme(profileTheme);
@@ -74,8 +134,12 @@ export function MaskerPage({
                         w.onModeChange(mode);
                     }}
                 />
-                {w.inMaskMode && !reviewing && !profiles.open ? (
-                    <FormatMenu value={w.format} onChange={w.selectFormat} disabled={w.busy} />
+                {w.inMaskMode && !reviewing && !profiles.open && !inOfficeReview ? (
+                    <FormatMenu
+                        value={w.format}
+                        onChange={w.selectFormat}
+                        disabled={w.busy || office.busy}
+                    />
                 ) : null}
                 <div className="app-header__end">
                     <Button
@@ -106,38 +170,58 @@ export function MaskerPage({
 
             <main className="masker-body">
                 {w.jobProgress ? <JobProgress status={w.jobProgress} /> : null}
-                {w.format !== "office" || w.preview ? (
-                    <FormatEntry
-                        format={w.format}
-                        preview={w.preview}
-                        error={w.formatError}
-                        drag={w.drag}
-                        choose={w.chooseFiles}
-                        remove={w.clearPreview}
-                        back={() => {
-                            if (w.format === "office") w.clearPreview();
-                            else w.selectFormat("office");
-                        }}
-                    />
-                ) : profiles.open && profiles.catalogue && profiles.choice ? (
+                {profiles.open && profiles.catalogue && profiles.choice ? (
                     <ProfileScreen
                         catalogue={profiles.catalogue}
                         initialChoice={profiles.choice}
                         fileName={
-                            w.selectedFile?.name ??
+                            officeFile?.name ??
                             (w.textBaseName !== null
                                 ? w.textBaseName + ".txt"
                                 : w.maskEnabled
                                   ? "Введённый текст"
                                   : "Выбор для следующего документа")
                         }
-                        configureOnly={!w.maskEnabled}
-                        hasReview={w.stats !== null && w.maskEnabled}
+                        configureOnly={
+                            (!w.maskEnabled && !officeFile) || (!!officeFile && !officeSupported)
+                        }
+                        hasReview={!!office.document || (w.stats !== null && w.maskEnabled)}
                         onBack={profiles.close}
                         onAnalyze={async (choice) => {
                             profiles.apply(choice);
-                            if (w.maskEnabled)
+                            if (officeFile) {
+                                if (officeSupported)
+                                    await office.start(officeFile, choice.snapshot);
+                            } else if (w.maskEnabled)
                                 await w.handleProfileMask(async () => choice.snapshot);
+                        }}
+                    />
+                ) : inOfficeReview && office.document ? (
+                    <OfficeReview
+                        document={office.document}
+                        busy={office.busy}
+                        error={office.error}
+                        onSave={office.save}
+                        onConfirm={office.confirm}
+                        onClose={closeOfficeReview}
+                        onCancel={cancelOfficeReview}
+                    />
+                ) : w.format !== "office" || w.preview ? (
+                    <FormatEntry
+                        format={w.format}
+                        preview={w.preview}
+                        error={w.formatError ?? office.error}
+                        drag={w.drag}
+                        choose={w.chooseFiles}
+                        remove={w.clearPreview}
+                        profileAction={profileAction}
+                        onAnalyze={startOffice}
+                        available={!!officeFile && !!profiles.choice && officeSupported}
+                        busy={w.busy || office.busy}
+                        analyzeRef={officeAnalyzeRef}
+                        back={() => {
+                            if (w.format === "office") w.clearPreview();
+                            else w.selectFormat("office");
                         }}
                     />
                 ) : reviewing && w.reviewDraft ? (
@@ -156,16 +240,30 @@ export function MaskerPage({
                                 textName={w.textBaseName}
                                 textFile={w.textFile}
                                 profileAction={
-                                    profiles.enabled && !w.activeJob ? (
-                                        <ProfileSummary
-                                            trigger={profiles.trigger}
-                                            catalogue={profiles.catalogue}
-                                            choice={profiles.choice}
-                                            error={profiles.error}
-                                            busy={w.busy}
-                                            onConfigure={profiles.configure}
-                                        />
-                                    ) : null
+                                    <>
+                                        {profileAction}
+                                        {w.selectedFile ? (
+                                            <p className="office-review__hint">
+                                                При обработке будут удалены комментарии и история
+                                                изменений.
+                                            </p>
+                                        ) : null}
+                                        {office.document ? (
+                                            <Button
+                                                ref={officeReturnRef}
+                                                size="sm"
+                                                variant="tertiary"
+                                                onPress={office.open}
+                                            >
+                                                Вернуться к проверке документа
+                                            </Button>
+                                        ) : null}
+                                        {office.error ? (
+                                            <p role="alert" className="office-review__error">
+                                                {office.error}
+                                            </p>
+                                        ) : null}
+                                    </>
                                 }
                                 reviewAction={
                                     w.textReview ? (
@@ -186,16 +284,19 @@ export function MaskerPage({
                                 sourceDocRef={w.sourceDocRef}
                                 selectedFile={w.selectedFile}
                                 inFileMode={w.inFileMode}
-                                busy={w.busy}
+                                busy={w.busy || office.busy}
                                 maskEnabled={
-                                    w.maskEnabled && (!profiles.enabled || !!profiles.choice)
+                                    w.maskEnabled &&
+                                    !office.busy &&
+                                    (!profiles.enabled || !!profiles.choice)
                                 }
                                 activeJob={w.activeJob !== null}
                                 drag={w.drag}
                                 onTextChange={w.onTextChange}
                                 onFileActionPress={w.onMaskFileActionPress}
                                 onMask={() => {
-                                    if (!profiles.enabled) void w.handleMask();
+                                    if (officeFile) startOffice();
+                                    else if (!profiles.enabled) void w.handleMask();
                                     else if (profiles.choice)
                                         void w.handleProfileMask(profiles.resolveSnapshot);
                                 }}

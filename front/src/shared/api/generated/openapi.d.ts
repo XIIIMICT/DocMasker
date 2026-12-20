@@ -35,6 +35,14 @@ export interface ApiErrorResponse {
     request_id: string;
 }
 
+/** Body_create_document_api_office_documents_post */
+export interface BodyCreateDocumentApiOfficeDocumentsPost {
+    /** File */
+    file: File | Blob;
+    /** Profile Snapshot */
+    profile_snapshot: string;
+}
+
 /** Body_mask_file_endpoint_api_mask_file_post */
 export interface BodyMaskFileEndpointApiMaskFilePost {
     /**
@@ -47,6 +55,14 @@ export interface BodyMaskFileEndpointApiMaskFilePost {
      * JSON category snapshot validated for DOCX
      */
     profile_snapshot?: string | null;
+}
+
+/** Body_recover_api_office_recover_post */
+export interface BodyRecoverApiOfficeRecoverPost {
+    /** File */
+    file: File | Blob;
+    /** Keys */
+    keys: File | Blob;
 }
 
 /** Body_submit_job_api_jobs_post */
@@ -96,6 +112,34 @@ export interface BodyUnmaskFileEndpointApiUnmaskFilePost {
      * Demasking keys as YAML
      */
     keys: string;
+}
+
+/** ConfirmRequest */
+export interface ConfirmRequest {
+    /**
+     * Allow No Matches
+     * @default false
+     */
+    allow_no_matches?: boolean;
+    /**
+     * Revision
+     * @min 1
+     */
+    revision: number;
+}
+
+/** DecisionRequest */
+export interface DecisionRequest {
+    /**
+     * Decisions
+     * @maxItems 10000
+     */
+    decisions: Record<string, any>[];
+    /**
+     * Revision
+     * @min 1
+     */
+    revision: number;
 }
 
 /**
@@ -328,6 +372,32 @@ export interface ReadyResponse {
     labels: number;
     /** Status */
     status: "ready";
+}
+
+/** ReviewState */
+export interface ReviewState {
+    /** Decisions */
+    decisions: Record<string, any>[];
+    /** Error Code */
+    error_code: string | null;
+    /** Error Detail */
+    error_detail: string | null;
+    /** Expires At */
+    expires_at: string | null;
+    /** Id */
+    id: string;
+    /** Kind */
+    kind: "docx" | "rtf" | "xlsx" | "xlsm";
+    /** Processing */
+    processing: Record<string, any> | null;
+    /** Profile Snapshot */
+    profile_snapshot: Record<string, any>;
+    /** Review */
+    review: Record<string, any> | null;
+    /** Revision */
+    revision: number;
+    /** State */
+    state: string;
 }
 
 /**

@@ -100,6 +100,7 @@ RETRYABLE_CODES = frozenset(
         "artifact_io",
         "worker_lost",
         "internal_error",
+        "native_unavailable",
     }
 )
 NON_RETRYABLE_CODES = frozenset(
@@ -210,7 +211,7 @@ class Worker(WorkerMaintenanceMixin):
                 outcome="ok",
             )
             selection = _job_selection(current)
-            cache_key = current.cache_key
+            cache_key = current.cache_key if current.kind not in {"office_review", "office_confirm"} else None
             result_path = _temp_result_path(self._store.root)
             from_cache = bool(cache_key and cache.get_to_path(cache_key, result_path))
             if from_cache:

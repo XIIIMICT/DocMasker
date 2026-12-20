@@ -118,6 +118,13 @@ def execute(
 
     progress("validation", 10)
 
+    if kind in {"office_review", "office_confirm"}:
+        from src.office.jobs import execute as execute_office
+
+        return {
+            name: value for name, value in execute_office(store, job_id, progress=progress, checkpoint=check).items()
+        }
+
     if kind == "mask_text":
         text = safe_read("input").decode("utf-8")
         request = MaskRequest(text=text, profile_snapshot=selection)

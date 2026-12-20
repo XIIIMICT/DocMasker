@@ -14,7 +14,7 @@ from src.office.repository import OfficeNotFoundError, OfficeRepository
 
 _NAME = re.compile(
     r"(?:original\.(?:docx|xlsx|xlsm|rtf|pdf)|normalized\.(?:docx|xlsx|pdf)|"
-    r"analysis-[a-f0-9]{64}\.json|decisions-[a-f0-9]{64}\.json|"
+    r"analysis-[a-f0-9]{64}\.json|decisions-[a-f0-9]{64}\.json|normalized-[a-f0-9]{64}\.(?:docx|xlsx)|"
     r"result-[a-f0-9]{64}\.(?:docx|xlsx|pdf)|keys-[a-f0-9]{64}\.yaml)\Z"
 )
 
@@ -50,10 +50,16 @@ class OfficeStore:
     def write(self, identifier: str, name: str, data: bytes) -> None:
         """Atomically publish bytes under a server-selected name."""
         target = self.path(identifier, name)
-        target.parent.mkdir(mode=0o700, exist_ok=True)
+        # Only the initial upload may create a document directory. A late
+        # reconciliation after deletion must never recreate private artifacts.
+        if name.startswith("original."):
+            target.parent.mkdir(mode=0o700, exist_ok=True)
         if target.parent.is_symlink():
             raise OfficeNotFoundError
-        descriptor, temporary = tempfile.mkstemp(prefix=".write-", dir=target.parent)
+        try:
+            descriptor, temporary = tempfile.mkstemp(prefix=".write-", dir=target.parent)
+        except FileNotFoundError:
+            raise OfficeNotFoundError from None
         try:
             with os.fdopen(descriptor, "wb") as stream:
                 stream.write(data)

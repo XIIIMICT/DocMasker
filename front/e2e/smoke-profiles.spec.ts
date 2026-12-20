@@ -1,4 +1,7 @@
+import { readFile } from "node:fs/promises";
+
 import { expect, test, type Page } from "@playwright/test";
+import JSZip from "jszip";
 
 import { MASK_DATA, SAMPLE_DOCX } from "./_helpers";
 import { expectNoWcagViolations } from "./helpers/a11y";
@@ -88,6 +91,7 @@ test("свой профиль сохраняется без документа, 
 });
 
 test("при переходе с текста на DOCX выбор сохраняется и проверяется для Word", async ({ page }) => {
+    test.setTimeout(120_000);
     await page.goto("/");
     await button(page, configure).click();
     await button(page, "Снять выбор").click();
@@ -99,10 +103,22 @@ test("при переходе с текста на DOCX выбор сохран�
     await page.setInputFiles(DATA_FILE_INPUT, SAMPLE_DOCX);
     await expect(button(page, "Удалить файл")).toBeVisible();
     await button(page, "Замаскировать").click();
-    const masked = page.locator(".docx-viewer__surface").nth(1);
-    await expect(masked).toContainText("[PHONE_1]", { timeout: 30_000 });
-    await expect(masked).not.toContainText("[PERSON_1]");
-    await expect(masked.locator("mark.docx-marker")).toHaveCount(1);
+    const review = page.getByRole("region", { name: "Проверка документа" });
+    const accept = review.getByRole("button", { name: "Принять показанные" });
+    await expect(accept).toBeEnabled({ timeout: 60_000 });
+    await expect(review).toContainText("Номера телефонов");
+    await expect(review).not.toContainText("Физлица");
+    await accept.click();
+    const confirm = review.getByRole("button", { name: "Подтвердить и подготовить документ" });
+    await expect(confirm).toBeEnabled();
+    await confirm.click();
+    const download = review.getByRole("button", { name: "Скачать документ" });
+    await expect(download).toBeVisible({ timeout: 60_000 });
+    const [file] = await Promise.all([page.waitForEvent("download"), download.click()]);
+    const archive = await JSZip.loadAsync(await readFile(await file.path()));
+    const xml = await archive.file("word/document.xml")?.async("string");
+    expect(xml).toContain("[PHONE_1]");
+    expect(xml).not.toContain("[PERSON_1]");
 });
 
 test("фоновый TXT после перезагрузки восстанавливает состав профиля из результата", async ({

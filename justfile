@@ -8,15 +8,15 @@ export NODE_OPTIONS := "--use-system-ca"
 
 # Запуск prod-стека: бэкенд, воркер заданий и фронтенд
 prod:
-    docker compose --profile prod up -d back worker front
+    docker compose --profile prod up -d back worker front office-runner
 
 # То же самое, но с пересборкой
 prod-build:
-    docker compose --profile prod up --build -d back worker front
+    docker compose --profile prod up --build -d back worker front office-runner
 
 # dev-стек (всегда с пересборкой, compose --watch): + воркер заданий
 dev:
-    docker compose --profile dev up --build --watch back-dev worker-dev front-dev
+    docker compose --profile dev up --build --watch back-dev worker-dev front-dev office-runner
 
 # Поднять отдельный стенд данных (PostgreSQL + Valkey) — как в ReportCollector.
 # Приложение НЕ поднимает их само: just dev / just prod работают с уже

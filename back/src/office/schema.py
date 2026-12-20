@@ -22,6 +22,7 @@ office_reviews = sa.Table(
     sa.Column("engine_version", sa.Text()),
     sa.Column("converter_version", sa.Text()),
     sa.Column("operation_token", sa.Uuid()),
+    sa.Column("operation_started_at", sa.DateTime(timezone=True)),
     sa.Column("review_job_id", sa.Uuid()),
     sa.Column("confirm_job_id", sa.Uuid()),
     sa.Column("confirmed_revision", sa.Integer()),

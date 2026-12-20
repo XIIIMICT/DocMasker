@@ -349,6 +349,8 @@ class RuleBasedMasker:
         allowed: frozenset[str] | None = None,
         *,
         include_amounts: bool = False,
+        amount_context: str = "",
+        amount_table_context: str = "",
     ) -> list[Entity]:
         """Run the detector registry once over one window (local offsets)."""
         raw: list[Entity] = []
@@ -356,8 +358,9 @@ class RuleBasedMasker:
             if allowed is not None and detector_id not in allowed:
                 continue
             raw.extend(DETECTORS[detector_id].run(self, text))
-        if include_amounts and (allowed is None or "amount" in allowed):
-            raw.extend(DETECTORS["amount"].run(self, text))
+        # Spelled-out amounts need no digits, including in otherwise empty table cells.
+        if include_amounts:
+            raw.extend(self._find_amounts(text, table_header=amount_context, table_context=amount_table_context))
         return raw
 
     def _detect_long(
@@ -366,6 +369,8 @@ class RuleBasedMasker:
         checkpoint: Callable[[], None] | None,
         *,
         include_amounts: bool = False,
+        amount_context: str = "",
+        amount_table_context: str = "",
     ) -> list[Entity]:
         """
         Windowed detection for large text (Phase 7 §9.1).
@@ -385,8 +390,20 @@ class RuleBasedMasker:
         ):
             if checkpoint is not None:
                 checkpoint()
-            for entity in self._detect_window(window, include_amounts=include_amounts):
-                raw.append(replace(entity, start=entity.start + offset, end=entity.end + offset))
+            for entity in self._detect_window(
+                window,
+                include_amounts=include_amounts,
+                amount_context=amount_context,
+                amount_table_context=amount_table_context,
+            ):
+                raw.append(
+                    replace(
+                        entity,
+                        start=entity.start + offset,
+                        end=entity.end + offset,
+                        mask_ranges=tuple((start + offset, end + offset) for start, end in entity.mask_ranges),
+                    )
+                )
         unique = dedupe_boundary_spans(raw, lambda e: (e.label, e.start, e.end, e.text))
         return _merge_spans(unique)
 
@@ -397,6 +414,8 @@ class RuleBasedMasker:
         checkpoint: Callable[[], None] | None = None,
         prefilter: bool = False,
         include_amounts: bool = False,
+        amount_context: str = "",
+        amount_table_context: str = "",
     ) -> list[Entity]:
         """
         Non-overlapping entities, with never_mask suppression and force-mask.
@@ -408,13 +427,57 @@ class RuleBasedMasker:
         """
         include_amounts = include_amounts or self.include_selected_amounts
         if len(text) > get_settings().detection_min_chars:
-            merged = self._detect_long(text, checkpoint, include_amounts=include_amounts)
+            merged = self._detect_long(
+                text,
+                checkpoint,
+                include_amounts=include_amounts,
+                amount_context=amount_context,
+                amount_table_context=amount_table_context,
+            )
         else:
             allowed = _cheap_prefilter(text) if prefilter else None
-            merged = _merge_spans(self._detect_window(text, allowed, include_amounts=include_amounts))
+            merged = _merge_spans(
+                self._detect_window(
+                    text,
+                    allowed,
+                    include_amounts=include_amounts,
+                    amount_context=amount_context,
+                    amount_table_context=amount_table_context,
+                )
+            )
         kept = [entity for entity in merged if not _suppressed(entity, self._never_patterns)]
         # always_mask runs over the FULL text, never a window / prefiltered
         # subset: a configured value must never be suppressed by this shortcut.
+        return _merge_spans([*kept, *self._find_always_masked(text)])
+
+    def detect_field(self, text: str, label: str, *, value_start: int = 0) -> list[Entity] | None:
+        """Use the declared type for a full name or a whole identifier field."""
+        raw_value = text[value_start:]
+        value = raw_value.strip()
+        if not value or label not in self.labels:
+            return None
+        if label == PERSON:
+            if not any(character.isalpha() for character in value):
+                return None
+            match = Entity(PERSON, value, 0, len(value))
+        else:
+            if len(value) > 64:
+                return None
+            # The INN provider expects a signature. Use it only for matching.
+            prefix = "ИНН: " if label == "bank_details" else ""
+            match = next(
+                (
+                    candidate
+                    for candidate in DETECTORS[label].run(self, prefix + value)
+                    if candidate.start == len(prefix) and candidate.end == len(prefix) + len(value)
+                ),
+                None,
+            )
+            if match is None:
+                return None
+        start = value_start + len(raw_value) - len(raw_value.lstrip())
+        entity = replace(match, start=start, end=start + len(value))
+        kept = [] if _suppressed(entity, self._never_patterns) else [entity]
         return _merge_spans([*kept, *self._find_always_masked(text)])
 
     def mask(self, text: str, entities: list[Entity] | None = None) -> str:

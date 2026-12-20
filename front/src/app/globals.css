@@ -611,6 +611,13 @@
     background: var(--surface-secondary);
 }
 
+.docx-viewer__frame {
+    display: block;
+    width: 100%;
+    min-height: 1px;
+    border: 0;
+}
+
 .docx-viewer__error {
     color: var(--danger);
     font-size: 0.85rem;

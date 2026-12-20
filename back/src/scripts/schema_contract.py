@@ -16,6 +16,7 @@ REQUIRED_COLUMNS = {
         "source_sha256",
         "decisions_sha256",
         "operation_token",
+        "operation_started_at",
         "expires_at",
     },
     "office_batches": {"id", "owner_sub", "expires_at", "deleted_at"},

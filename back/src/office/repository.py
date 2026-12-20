@@ -7,7 +7,7 @@ import uuid
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from sqlalchemy import exists, func, insert, select, update
+from sqlalchemy import delete, exists, func, insert, or_, select, update
 from sqlalchemy.engine import Engine
 from sqlalchemy.sql.elements import ColumnElement
 
@@ -24,6 +24,32 @@ _ERROR_CODES = frozenset(
         "processing_failed",
         "queue_unavailable",
         "review_failed",
+        "unsupported_document",
+        "unsupported_workbook",
+        "format_mismatch",
+        "unreviewable_content",
+        "pending_decisions",
+        "invalid_decisions",
+        "no_matches_confirmation_required",
+        "overlapping_masks",
+        "marker_collision",
+        "formula_target",
+        "unsupported_formula",
+        "accepted_value_remains",
+        "native_unavailable",
+        "unsupported_content",
+        "unsupported_word_field",
+        "external_relationship",
+        "docx_custom_xml",
+        "invalid_package",
+        "invalid_configuration",
+        "dependency_unavailable",
+        "artifact_io",
+        "unsupported_rtf",
+        "conversion_failed",
+        "conversion_mismatch",
+        "rtf_active_content",
+        "file_too_large",
     }
 )
 
@@ -42,6 +68,7 @@ class OfficeRepository:
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
         self._ttl_seconds = get_settings().jobs_ttl_seconds
+        self._reservation_timeout = max(get_settings().staging_lease_seconds * 2, 120.0)
 
     @staticmethod
     def identity(identifier: str) -> uuid.UUID:
@@ -146,7 +173,7 @@ class OfficeRepository:
             if row is None:
                 raise OfficeNotFoundError
             if row["revision"] != revision or row["state"] not in (
-                {"found", "error", "cancelled"} if operation == "review" else {"ready"}
+                {"found", "error", "cancelled"} if operation == "review" else {"ready", "error"}
             ):
                 raise OfficeConflictError
             if operation == "confirm" and not all(
@@ -155,6 +182,7 @@ class OfficeRepository:
                 raise OfficeConflictError
             values: dict[str, Any] = {
                 "operation_token": uuid.uuid4(),
+                "operation_started_at": func.clock_timestamp(),
                 "state": "queued",
                 "error_code": None,
                 "result_sha256": None,
@@ -254,6 +282,7 @@ class OfficeRepository:
                     engine_version=engine_version,
                     converter_version=converter_version,
                     operation_token=None,
+                    operation_started_at=None,
                 )
             )
             return result.rowcount == 1
@@ -272,7 +301,10 @@ class OfficeRepository:
                 raise OfficeNotFoundError
             if (
                 row["revision"] != revision
-                or row["state"] not in {"ready", "confirmed"}
+                or (
+                    row["state"] not in {"ready", "confirmed", "error"}
+                    and not (row["state"] in {"queued", "processing", "read"} and row["confirm_job_id"])
+                )
                 or not row["normalized_sha256"]
             ):
                 raise OfficeConflictError
@@ -287,6 +319,7 @@ class OfficeRepository:
                         confirmed_revision=None,
                         result_sha256=None,
                         operation_token=None,
+                        operation_started_at=None,
                         confirm_job_id=None,
                     )
                     .returning(office_reviews)
@@ -339,6 +372,7 @@ class OfficeRepository:
                     confirmed_revision=revision,
                     result_sha256=result_sha256,
                     operation_token=None,
+                    operation_started_at=None,
                 )
             )
             return result.rowcount == 1
@@ -356,7 +390,29 @@ class OfficeRepository:
                     office_reviews.c.operation_token == token_uuid,
                     office_reviews.c.state.in_(("queued", "processing", "read")),
                 )
-                .values(state="error", error_code=error_code, operation_token=None)
+                .values(state="error", error_code=error_code, operation_token=None, operation_started_at=None)
+            )
+            return result.rowcount == 1
+
+    def expire_unattached(self, identifier: str, owner_sub: str, token: str) -> bool:
+        """Fail a stale reservation only if its job is still unattached."""
+        token_uuid = self.identity(token)
+        with self._engine.begin() as connection:
+            now = connection.execute(select(func.clock_timestamp())).scalar_one()
+            cutoff = now - timedelta(seconds=self._reservation_timeout)
+            result = connection.execute(
+                update(office_reviews)
+                .where(
+                    *self._where(identifier, owner_sub),
+                    office_reviews.c.operation_token == token_uuid,
+                    office_reviews.c.state == "queued",
+                    office_reviews.c.operation_started_at <= cutoff,
+                    or_(
+                        (office_reviews.c.normalized_sha256.is_(None)) & (office_reviews.c.review_job_id.is_(None)),
+                        (office_reviews.c.normalized_sha256.is_not(None)) & (office_reviews.c.confirm_job_id.is_(None)),
+                    ),
+                )
+                .values(state="error", error_code="queue_unavailable", operation_token=None, operation_started_at=None)
             )
             return result.rowcount == 1
 
@@ -401,7 +457,12 @@ class OfficeRepository:
             connection.execute(
                 update(office_reviews)
                 .where(office_reviews.c.id == row["id"])
-                .values(state="cancelled", operation_token=None, deleted_at=func.clock_timestamp())
+                .values(
+                    state="cancelled",
+                    operation_token=None,
+                    operation_started_at=None,
+                    deleted_at=func.clock_timestamp(),
+                )
             )
             return str(row["operation_token"]) if row["operation_token"] else None
 
@@ -434,7 +495,51 @@ class OfficeRepository:
                     office_reviews.c.expires_at <= as_of,
                     office_reviews.c.deleted_at.is_(None),
                 )
-                .values(state="cancelled", operation_token=None, deleted_at=func.clock_timestamp())
+                .values(
+                    state="cancelled",
+                    operation_token=None,
+                    operation_started_at=None,
+                    deleted_at=func.clock_timestamp(),
+                )
                 .returning(office_reviews.c.id)
             )
             return [str(row.id) for row in rows]
+
+    def cleanup_candidates(self, *, limit: int = 100) -> list[dict[str, Any]]:
+        """Revoke a bounded page of expired or explicitly deleted reviews."""
+        if not 1 <= limit <= 500:
+            msg = "Invalid page size"
+            raise ValueError(msg)
+        with self._engine.begin() as connection:
+            now = connection.execute(select(func.clock_timestamp())).scalar_one()
+            rows = (
+                connection.execute(
+                    select(office_reviews)
+                    .where(or_(office_reviews.c.deleted_at.is_not(None), office_reviews.c.expires_at <= now))
+                    .order_by(office_reviews.c.expires_at, office_reviews.c.id)
+                    .limit(limit)
+                    .with_for_update(skip_locked=True)
+                )
+                .mappings()
+                .all()
+            )
+            identifiers = [row["id"] for row in rows if row["deleted_at"] is None]
+            if identifiers:
+                connection.execute(
+                    update(office_reviews)
+                    .where(office_reviews.c.id.in_(identifiers), office_reviews.c.expires_at <= now)
+                    .values(state="cancelled", operation_token=None, operation_started_at=None, deleted_at=now)
+                )
+            return [dict(row) for row in rows]
+
+    def purge_deleted(self, identifier: str, owner_sub: str) -> bool:
+        """Remove a revoked ledger row after its artifacts are gone."""
+        with self._engine.begin() as connection:
+            result = connection.execute(
+                delete(office_reviews).where(
+                    office_reviews.c.id == self.identity(identifier),
+                    office_reviews.c.owner_sub == owner_sub,
+                    office_reviews.c.deleted_at.is_not(None),
+                )
+            )
+            return result.rowcount == 1

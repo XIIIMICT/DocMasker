@@ -136,6 +136,9 @@ def test_exposition_exposes_the_exact_contract() -> None:
 
 def test_bounded_label_helpers_collapse_unknown_values() -> None:
     assert safe_kind("../secrets") == "unmatched"
+    assert safe_kind("office_review") == "office_review"
+    assert safe_kind("office_confirm") == "office_confirm"
+    assert safe_error_code("conversion_mismatch") == "conversion_mismatch"
     assert safe_error_code("password=secret") == "internal_error"
     assert safe_error_code("artifact_io") == "artifact_io"
     assert safe_route(None) == "unmatched"

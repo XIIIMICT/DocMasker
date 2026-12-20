@@ -2,7 +2,7 @@
 
 import { Button, ToggleButton, ToggleButtonGroup } from "@heroui/react";
 import { Archive, Page, PageEdit, ScanQrCode, Table2Columns, Xmark } from "iconoir-react";
-import { useState } from "react";
+import { useState, type ReactNode, type RefObject } from "react";
 
 import type { DragHandlers } from "@/shared/ui/pane-types";
 import { UploadDropzone } from "@/shared/ui/upload-dropzone";
@@ -104,6 +104,11 @@ export function FormatEntry({
     choose,
     remove,
     back,
+    profileAction,
+    onAnalyze,
+    analyzeRef,
+    available = false,
+    busy = false,
 }: {
     format: DocumentFormat;
     preview: PendingDocument | undefined;
@@ -112,8 +117,14 @@ export function FormatEntry({
     choose: () => void;
     remove: () => void;
     back: () => void;
+    profileAction?: ReactNode;
+    onAnalyze?: () => void;
+    analyzeRef?: RefObject<HTMLButtonElement | null>;
+    available?: boolean;
+    busy?: boolean;
 }) {
     const { dragging, ...events } = drag;
+    const office = format === "office" && !!preview;
     const pdf = format === "pdf";
     const batch = format === "batch";
     const name = pdf ? "PDF" : batch ? "ZIP" : preview?.extension.toUpperCase();
@@ -127,10 +138,25 @@ export function FormatEntry({
                     {title}
                 </h1>
                 {pdf ? <PdfDestinations /> : null}
-                <p className="format-entry__note" role="status">
-                    {batch ? "Пакетная обработка ZIP" : "Обработка " + name} пока недоступна. Можно
-                    проверить имя и размер файла. Содержимое останется на устройстве.
-                </p>
+                {office ? (
+                    <>
+                        {profileAction}
+                        <p className="format-entry__note" role="status">
+                            {preview.extension === "rtf"
+                                ? "Растровые изображения будут удалены. Результат сохранится как DOCX."
+                                : "Названия листов не проверяются. Формулы пересчитываются в Excel."}
+                            {preview.extension === "xlsm"
+                                ? " Макросы будут удалены из результата, но сохранятся в восстановленном оригинале."
+                                : ""}
+                            {!available ? " Обработка этого формата сейчас недоступна." : ""}
+                        </p>
+                    </>
+                ) : (
+                    <p className="format-entry__note" role="status">
+                        {batch ? "Пакетная обработка ZIP" : "Обработка " + name} пока недоступна.
+                        Можно проверить имя и размер файла. Содержимое останется на устройстве.
+                    </p>
+                )}
                 <UploadDropzone
                     label={
                         pdf
@@ -144,7 +170,9 @@ export function FormatEntry({
                             ? "Один PDF · до 25 МиБ"
                             : batch
                               ? "Один ZIP с документами Office · до 20 МиБ"
-                              : "Для маскировки выберите DOCX или TXT"
+                              : preview?.extension === "rtf"
+                                ? "Один RTF · до 8 МиБ"
+                                : "Один документ Office · до 25 МиБ"
                     }
                     buttonLabel={preview ? "Выбрать другой файл" : "Выбрать " + name}
                     dragging={dragging}
@@ -157,6 +185,15 @@ export function FormatEntry({
                     </p>
                 ) : null}
                 <div className="format-entry__actions">
+                    {office && onAnalyze ? (
+                        <Button
+                            ref={analyzeRef}
+                            isDisabled={busy || !available}
+                            onPress={onAnalyze}
+                        >
+                            Начать анализ
+                        </Button>
+                    ) : null}
                     <Button variant="tertiary" onPress={back}>
                         К документам и тексту
                     </Button>

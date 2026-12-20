@@ -123,7 +123,7 @@ describe("useFileInput — file selection", () => {
         expect(hook.result.current.drafts.state.input).toBe("draft");
         act(() => hook.result.current.drafts.onModeChange("unmask"));
         await act(async () => hook.result.current.file.onFileSelected(changeEvent([file])));
-        expect(hook.result.current.drafts.state.error).toContain("DOCX или TXT");
+        expect(hook.result.current.drafts.state.error).toContain("DOCX, XLSX или TXT");
         expect(hook.result.current.drafts.state.selectedFile).toBeNull();
         expect(read).not.toHaveBeenCalled();
     });
@@ -134,6 +134,10 @@ describe("useFileInput — file selection", () => {
         Object.defineProperty(huge, "size", { value: 20 * 1024 ** 2 + 1 });
         await act(async () => hook.result.current.file.onFileSelected(changeEvent([huge])));
         expect(hook.result.current.drafts.state.error).toContain("20 МиБ");
+        const largeRtf = new File(["x"], "large.rtf");
+        Object.defineProperty(largeRtf, "size", { value: 8 * 1024 ** 2 + 1 });
+        await act(async () => hook.result.current.file.onFileSelected(changeEvent([largeRtf])));
+        expect(hook.result.current.drafts.state.error).toContain("8 МиБ");
         await act(async () =>
             hook.result.current.file.onFileSelected(changeEvent([new File([], "empty.txt")])),
         );

@@ -27,6 +27,7 @@ import { fileKind } from "@/features/masking/types";
 import { useFileInput } from "@/features/masking/use-file-input";
 import { useJobLifecycle } from "@/features/masking/use-job-lifecycle";
 import { useModeDrafts } from "@/features/masking/use-mode-drafts";
+import { isOfficeCapsule, recoverOffice } from "@/features/office/api";
 import { validateKeysYaml } from "@/shared/api/mask";
 import { countPlaceholdersInDocx } from "@/shared/api/placeholder-count";
 import { useSyncedScroll } from "@/shared/hooks/use-synced-scroll";
@@ -84,6 +85,7 @@ export function useMaskerWorkflow() {
         format,
         selectFormat,
         preview,
+        previewFile,
         clearPreview,
         formatError,
         chooseFiles,
@@ -149,8 +151,18 @@ export function useMaskerWorkflow() {
     // Demasking needs both an input (text or DOCX) and valid keys. The keys are
     // parsed once per edit and the same result feeds validation, the tooltip
     // counts and (through mask.ts) the preview highlights.
-    const parsedDemaskKeys = useMemo(() => parseKeys(demaskKeys), [demaskKeys]);
-    const keysError = demaskKeys.trim().length > 0 ? validateKeysYaml(parsedDemaskKeys) : null;
+    const portablePair = useMemo(() => isOfficeCapsule(demaskKeys), [demaskKeys]);
+    const parsedDemaskKeys = useMemo(
+        () => parseKeys(portablePair ? "" : demaskKeys),
+        [demaskKeys, portablePair],
+    );
+    const keysError = portablePair
+        ? selectedFile
+            ? null
+            : "Для восстановления пары выберите документ."
+        : demaskKeys.trim().length > 0
+          ? validateKeysYaml(parsedDemaskKeys)
+          : null;
     const keysInvalid = keysError !== null;
     const hasDemaskKeys = demaskKeys.trim().length > 0 && !keysInvalid;
     const unmaskEnabled = canDemask({
@@ -358,11 +370,20 @@ export function useMaskerWorkflow() {
             if (keysError !== null) update({ error: keysError });
             return;
         }
+        const dataFile = selectedFile;
+        if (inFileMode && !dataFile) return;
         cancelRead();
         update({ error: null, busy: true });
         try {
-            if (inFileMode) {
-                const response = await postUnmaskFile(selectedFile!, demaskKeys);
+            if (inFileMode && dataFile && portablePair) {
+                const restoredOffice = await recoverOffice(dataFile, demaskKeys);
+                update({
+                    restoredFile: restoredOffice,
+                    restoredFileStale: false,
+                    demaskUnused: null,
+                });
+            } else if (inFileMode && dataFile) {
+                const response = await postUnmaskFile(dataFile, demaskKeys);
                 if (!response.ok) {
                     throw new Error(await readErrorDetail(response));
                 }
@@ -437,6 +458,7 @@ export function useMaskerWorkflow() {
         format,
         selectFormat,
         preview,
+        previewFile,
         clearPreview,
         formatError,
         chooseFiles,
