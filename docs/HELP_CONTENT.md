@@ -128,3 +128,33 @@ Use a dated `verifiedAt` list item in `security.ru.json`
 when a newly verified control merits emphasis. Remove stale emphasis during
 the next content review. The date records verification of that control, not the
 date when the help page was built.
+
+## Version 0.6.5
+
+The 2026-12-21 operator entry records the deployed VM100 parallel Office work,
+immutable original reuse, one-shot strict preparation and publication fixes.
+It explicitly limits concurrent native jobs to two and PDF to one.
+The frontend package version matches this entry. Backend acceptance evidence
+remains in PARALLEL_FOLLOWUP.ru.md and BASIC_PARALLEL_VM100.ru.md.
+
+On 2026-12-21, the matching frontend was built on VM100 as
+kashtanka-front:0.6.5. Authenticated HTML and its served JavaScript contain the
+0.6.5 operator record. Temporary login and proxied health returned 200.
+The previous frontend image and Compose snapshot remain in
+/opt/kashtanka-staging/releases/frontend-065 for rollback.
+
+## Processing location in operator copy
+
+On 2026-12-21, login and security help describe processing and database storage
+on VM100 in Russia. Older French-pilot references were made location-neutral
+without reattributing historical tests to VM100. Localization cites 152-FZ
+Article 18(5). Keep legal claims limited to the territorial database condition.
+The public reverse-tunnel ingress still traverses an overseas gateway, verified
+via the active host service, so complete 152-FZ compliance is not asserted.
+Reference https://www.consultant.ru/document/cons_doc_LAW_61801/cbf4e15b7c330f9372e876cdf2bc928bad7950ef/
+
+The matching VM100 frontend image is kashtanka-front:0.6.5-rf. Verified the
+rendered login location, authenticated served security text and removal of old
+French-location copy. Login and proxied health returned 200. Eighteen help/auth
+tests, typecheck, lint and the x86 frontend build passed. Previous image and
+Compose snapshot remain under releases/frontend-065-rf for rollback.
